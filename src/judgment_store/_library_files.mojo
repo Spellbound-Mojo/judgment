@@ -30,7 +30,7 @@ comptime _O_DIRECTORY = (
     0x100000 if CompilationTarget.is_macos() else (0x10000 if CompilationTarget.is_x86() else 0x4000)
 )
 comptime _O_NOFOLLOW = (
-    0x100 if CompilationTarget.is_macos() else (0x20000 if CompilationTarget.is_x86() else 0x10000)
+    0x100 if CompilationTarget.is_macos() else (0x20000 if CompilationTarget.is_x86() else 0x8000)
 )
 comptime _O_CLOEXEC = 0x1000000 if CompilationTarget.is_macos() else 0x80000
 comptime _AT_FDCWD = -2 if CompilationTarget.is_macos() else -100

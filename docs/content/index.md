@@ -7,7 +7,7 @@ claims, build their proofs, and verify their validity.
 
 ### What `judgment` provides
 
-- **Zero-trust verification:** Every theorem (whether constructed by hand, tactics,
+- **Kernel-checked proofs:** Every theorem (whether constructed by hand, tactics,
   algebraic engines, or imported from a library) is checked by the HOL kernel. You
   can inspect its exact statement, `axioms()`, `admissions()`, and dependency
   closure at any time. Theorems can also be exported in OpenTheory format and

@@ -9,7 +9,7 @@ Apple Silicon macOS (`osx-arm64`)** with Mojo 1.2 and Python 3.
 
 ## What `judgment` provides
 
-- **Zero-trust verification:** Every theorem (whether constructed by hand,
+- **Kernel-checked proofs:** Every theorem (whether constructed by hand,
   tactics, algebraic engines, or imported from a library) is checked by the HOL
   kernel (`judgment_core`). Inspect `statement()`, `axioms()`, `admissions()`,
   and dependency closures at any time, or export proofs in OpenTheory v6 format

@@ -1,0 +1,464 @@
+{
+  "version": 1,
+  "examples": {
+    "docs/examples/first_proof.mojo": {
+      "stdout": "Proved: (P and Q) implies (Q and P)\nRemaining hypotheses: 0\n"
+    },
+    "docs/examples/definitions.mojo": {
+      "stdout": "Transparent definition: equal by conversion\nOpaque definition: equation proved, saved, and reused\n"
+    },
+    "docs/examples/checking_proofs.mojo": {
+      "stdout": "Accepted theorem: True and True\nRejected promised conclusion: False\n"
+    },
+    "docs/examples/scoped_work.mojo": {
+      "stdout": "Kept proof: candidate = candidate\nOld transaction handle: rejected\nDiscarded transaction handle: rejected\nChecked out base snapshot: candidate_refl absent\n"
+    },
+    "docs/examples/certified_rewrite.mojo": {
+      "stdout": "Accepted: f(a) = f(b), under a = b\nRejected: the same evidence for f(a) = f(c)\nRetained theorem: a = b implies f(a) = f(b)\nReuse still requires evidence for a = b\n"
+    },
+    "docs/examples/arithmetic.mojo": {
+      "stdout": "Rational literals: 1/2 + 1/3 = 5/6\nInverse of zero: left unevaluated\nPolynomial literals: (X[0] + 1)(X[0] - 1) = X[0]^2 - 1\nSymbolic distribution: requires a theorem\n"
+    },
+    "docs/examples/quantified_theorem.mojo": {
+      "stdout": "Lambda application: (lambda x. x)(x) = x\nSaved scheme: for every x of type a, x = x\nReused at Prop and at a function type\nMissing type argument: rejected\n"
+    },
+    "docs/examples/subset_type.mojo": {
+      "stdout": "Proved: there exists p:Prop with p = True\nDefined Singleton from that nonempty subset\nUsed generated fact: abs(rep(s)) = s\n"
+    },
+    "docs/examples/troubleshooting.mojo": {
+      "stdout": "NO_MATCH: declare a fact before looking it up\nWRONG_KERNEL: use the owning session, or rebuild in the receiving session\nKERNEL: rebuild discarded handles, or retain them in commit\nKERNEL: prove in the local's frame, then generalize\nLIMIT: unfinished; a rebuilt request with more work succeeds\n"
+    },
+    "docs/examples/library/compact_quantified_proof.mojo": {
+      "stdout": "[A] ⊢ ∀x:A. ∃y:A. y = x\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/library/quick_start_goal.mojo": {
+      "stdout": "⊢ P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/library/quick_start_calculation.mojo": {
+      "stdout": "a\n= b [ab: checked]\n= c [bc: checked]\n[A] ⊢ ∀a:A. ∀b:A. ∀c:A. a = b → b = c → a = c\n"
+    },
+    "docs/examples/library/logical_proofs.mojo": {
+      "stdout": "⊢ (P → Q) → ¬Q → ¬P\nDeferred directions: 1\n⊢ (P ↔ Q) → (Q ↔ P)\n"
+    },
+    "docs/examples/library/named_goals.mojo": {
+      "stdout": "Ambiguous short name refused: True\nRemaining branch: right / right\n⊢ P ∧ Q → Q ∧ P ∧ (P ∧ Q)\n"
+    },
+    "docs/examples/library/inferred_rewrites.mojo": {
+      "stdout": "[A, B] ⊢ ∀f:(A → B). ∀g:(B → A). (∀t:A. g(f(t)) = t) → (∀x:A. ∀y:A. f(x) = f(y) → x = y)\n[assuming 2 axioms] ⊢ ∀a:S. ∀b:S. ∀c:S. (a + b) * c = a * c + b * c\n  axioms: mul_comm, left_distrib\n"
+    },
+    "docs/examples/library/deferred_rewrites.mojo": {
+      "stdout": "Equality obligations: 3\n[assuming 4 axioms] ⊢ ∀a:S. ∀b:S. (a + b)**2 = a**2 + 2 * a * b + b**2\n  axioms: add_assoc, mul_comm, mul_one, left_distrib\n"
+    },
+    "docs/examples/library/choosing_disjuncts.mojo": {
+      "stdout": "⊢ P ∨ Q → Q ∨ P\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/library/proof_by_cases.mojo": {
+      "stdout": "⊢ P ∨ Q → (P → R) → (Q → R) → R\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/library/intermediate_claims.mojo": {
+      "stdout": "⊢ P ∧ Q → Q ∧ P\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/library/obtaining_witnesses.mojo": {
+      "stdout": "Witness: w\nIts property: P(w) ∧ Q(w)\n[A] ⊢ ∀P:(A → Prop). ∀Q:(A → Prop). (∃x:A. P(x) ∧ Q(x)) → (∃x:A. P(x))\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/library/quantified_proof.mojo": {
+      "stdout": "Remaining goal: a = a\n[A] ⊢ ∀x:A. ∃y:A. y = x\nAxiom dependencies: 0\n⊢ ∃y:Point. y = origin\n"
+    },
+    "docs/examples/library/reusing_theorems.mojo": {
+      "stdout": "⊢ ∀x:Point. ∀y:Point. x = y → map(map(x)) = map(map(y))\n"
+    },
+    "docs/examples/library/typed_proof.mojo": {
+      "stdout": "[A] ⊢ ∀a:A. ∀b:A. ∀f:(A → A). a = b → f(a) = f(b)\n"
+    },
+    "docs/examples/library/first_proof.mojo": {
+      "stdout": "⊢ P ∧ Q → Q ∧ P\n⊢ P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/library/targeted_rewrite.mojo": {
+      "stdout": "⊢ P = Q → (¬P ∧ R ∨ ¬P ∧ R) = (¬P ∧ R ∨ ¬Q ∧ R)\n"
+    },
+    "docs/examples/library/errors.mojo": {
+      "stdout": "KERNEL / MISMATCH\n"
+    },
+    "docs/examples/library/heads.mojo": {
+      "stdout": "head lookup and refresh: ok\n"
+    },
+    "docs/examples/library/views.mojo": {
+      "stdout": "term and type views: ok\n"
+    },
+    "docs/examples/library/builders.mojo": {
+      "stdout": "proposition and term builders: ok\n"
+    },
+    "docs/examples/library/show.mojo": {
+      "stdout": "bounded debug printing: ok\n"
+    },
+    "docs/examples/library/recipes.mojo": {
+      "stdout": "recipe execution and checking: ok\n"
+    },
+    "docs/examples/library/derived.mojo": {
+      "stdout": "derived rules and constructive laws: ok\n"
+    },
+    "docs/examples/library/labels.mojo": {
+      "stdout": "evidence labels and provenance: ok\n"
+    },
+    "docs/examples/library/store.mojo": {
+      "stdout": "matching, guarded theorem use, and bundles: ok\n"
+    },
+    "docs/examples/library/engines.mojo": {
+      "stdout": "conversions and checked engine candidates: ok\n"
+    },
+    "docs/examples/library/definitions.mojo": {
+      "stdout": "⊢ ∀x:Point. map(identity(identity(x))) = map(x)\n[A] ⊢ identity = (λvalue:A. value)\n⊢ Alias = P\n"
+    },
+    "docs/examples/library/sum_squared.mojo": {
+      "stdout": "[assuming 4 axioms] ⊢ ∀a:S. ∀b:S. (a + b)**2 = a**2 + 2 * a * b + b**2\n  axioms: add_assoc, mul_comm, mul_one, left_distrib\n"
+    },
+    "docs/examples/library/reusable_algebra.mojo": {
+      "stdout": "[assuming 4 axioms] ⊢ ∀a:C. ∀b:C. (a + b)**2 = a**2 + 2 * a * b + b**2\n  axioms: C.add_assoc, C.mul_comm, C.mul_one, C.left_distrib\n[assuming 3 axioms] ⊢ ∀a:M. ∀b:M. (a + b)**2 = a**2 + a * b + b * a + b**2\n  axioms: M.add_assoc, M.left_distrib, M.right_distrib\n[assuming 4 axioms] ⊢ ∀a:M. ∀b:M. a * b = b * a → (a + b)**2 = a**2 + 2 * a * b + b**2\n  axioms: M.add_assoc, M.mul_one, M.left_distrib, M.right_distrib\nCross-carrier law refused; commutation goal remains open\n"
+    },
+    "docs/examples/library/exact_arithmetic.mojo": {
+      "stdout": "[assuming 16 axioms] ⊢ 1/2 + 1/3 = 5/6\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+12 more)\n[assuming 16 axioms] ⊢ 123456789012345678901234567890 + 1 = 123456789012345678901234567891\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+12 more)\nReduced fraction: 5/6\nInverse of zero: Q.inv(0)\n"
+    },
+    "docs/examples/library/inspecting_proofs.mojo": {
+      "stdout": "swap: 1 obligation\n\ngoal 2 [deferred] first_component [claim / first_component]\n  h: [local] ⊢ P ∧ Q\n  ⊢ Q\nswap: ready to finish\n⊢ P ∧ Q → Q ∧ P\nswap: finished\n"
+    },
+    "docs/examples/library/applying_theorems.mojo": {
+      "stdout": "First premise: Q\nSecond premise: P\n⊢ P ∧ Q → Q ∧ P\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/library/application_troubleshooting.mojo": {
+      "stdout": "apply premise 1: expected Q; supplied P\nDeferred premise: premise_2 requires P\nFinish blocked: True\n⊢ P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/library/local_definitions.mojo": {
+      "stdout": "f(t) = f(f(x))\n⊢ ∀x:A. f(f(x)) = f(f(x))\n"
+    },
+    "docs/examples/library/calculation_chains.mojo": {
+      "stdout": "a\n= b [ab: checked]\n= c [last_step: deferred]\na\n= b [ab: checked]\n= c [last_step: solved]\n⊢ ∀a:A. ∀b:A. ∀c:A. a = b → b = c → a = c\n"
+    },
+    "docs/examples/library/partial_recipes.mojo": {
+      "stdout": "⊢ ∀P:Prop. ∀Q:Prop. P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/library/composed_tactics.mojo": {
+      "stdout": "solved\n⊢ ∀P:Prop. P → P ∧ P\n"
+    },
+    "docs/examples/library/quantifier_tactics.mojo": {
+      "stdout": "progress\nsolved\n[A] ⊢ ∀F:(A → Prop). ∀G:(A → Prop). (∃x:A. F(x) ∨ G(x)) → (∃x:A. F(x)) ∨ (∃x:A. G(x))\nprogress\nR(x) ∨ R(x_1)\n[B] ⊢ ∀R:(B → Prop). ∀a:B. ∀b:B. R(a) → R(a) ∨ R(b)\n"
+    },
+    "docs/examples/library/imported_theory.mojo": {
+      "stdout": "[axiom] ⊢ ∀x·1:nat. ¬(succ(x·1) = zero)\n  axioms: succ_ne_zero\n[assuming 1 axiom] ⊢ ¬(succ(zero) = zero)\n  axioms: succ_ne_zero\nsucc_ne_zero nat\nTrue\n"
+    },
+    "docs/examples/library/tactic_data.mojo": {
+      "stdout": "∃y:T. R(y) a ra\nno_match\nsolved\nsolved\n⊢ ∀a:T. R(a) → (∃y:T. R(y))\n"
+    },
+    "docs/examples/library/classes.mojo": {
+      "stdout": "[?0] ⊢ (∀x·2:a. ∀x·3:a. ∀x·4:a. times(times(x·2, x·3), x·4) = times(x·2, times(x·3, x·4))) → class.semigroup(TYPE[a])\n[g] ⊢ times = append\n[assuming 1 axiom] ⊢ class.semigroup(TYPE[list(list(N))])\n  axioms: append_assoc\n[m] ⊢ ∀p:m. times(times(p, p), p) = times(p, times(p, p))\n[assuming 1 axiom] ⊢ ∀q:list(N). times(times(q, q), q) = times(q, times(q, q))\n  axioms: append_assoc\nKERNEL\n"
+    },
+    "docs/examples/library/specifications.mojo": {
+      "stdout": "⊢ c = z\n⊢ default = z\n⊢ default = True\n⊢ default = z\n"
+    },
+    "docs/examples/library/theorem_discovery.mojo": {
+      "stdout": "Candidate: identity_refl\nRemaining premises: 0\n⊢ P = P\n"
+    },
+    "docs/examples/library/binder_rewrites.mojo": {
+      "stdout": "⊢ ∀a:A. ∀b:A. a = b → (∀x:A. x = a) = (∀x:A. x = b)\n"
+    },
+    "docs/examples/library/subset_types.mojo": {
+      "stdout": "⊢ ∀value:Singleton. Singleton_abs(Singleton_rep(value)) = value\n"
+    },
+    "docs/examples/library/explicit_admission.mojo": {
+      "stdout": "Deferred obligations: 1\n[admitted] ⊢ P → Q\nAdmissions (1):\n  missing_lemma: P → Q\n    reason: Awaiting the mathematical proof\n"
+    },
+    "docs/examples/library/theory_branches.mojo": {
+      "stdout": "left\n⊢ P = P\n"
+    },
+    "docs/examples/library/transactions.mojo": {
+      "stdout": "⊢ P = P\nRegistered theorems: 2\n"
+    },
+    "docs/examples/library/polynomial_arithmetic.mojo": {
+      "stdout": "[assuming 28 axioms] ⊢ (1*X[0] + 1) * (1*X[0] - 1) = -1 + 1*X[0]^2\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+24 more)\n"
+    },
+    "docs/examples/library/shared_polynomial_base.mojo": {
+      "stdout": "First carrier:\n[assuming 28 axioms] ⊢ (1*X[0] + 1) * (1*X[0] - 1) = -1 + 1*X[0]^2\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+24 more)\nSecond carrier:\n[assuming 40 axioms] ⊢ (1*X[0] + 1) * (1*X[0] - 1) = -1 + 1*X[0]^2\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+36 more)\nShared base: 16 axioms; original theorem still has 28 dependencies\nMixed polynomial carriers refused\n"
+    },
+    "docs/examples/library/conditional_rewrites.mojo": {
+      "stdout": "[claim, same_inputs_same_image] deferred : x = y → f(x) = f(y)\n[left, forward] open : f(x) = f(y) → x = y\n[left, backward] open : x = y → f(x) = f(y)\n[right, forward] open : f(x) = f(y) → x = y\n[right, backward] open : x = y → f(x) = f(y)\nRemaining: same_inputs_same_image [ deferred ]\n[A, B] ⊢ ∀f:(A → B). ∀g:(B → A). ∀h:(B → A). ∀D:(A → Prop). ∀E:(A → Prop). (∀t:A. D(t) → g(f(t)) = t) → (∀t:A. E(t) → h(f(t)) = t) → (∀x:A. ∀y:A. (D(x) ∧ D(y) → (f(x) = f(y) ↔ x = y)) ∧ (E(x) ∧ E(y) → (f(x) = f(y) ↔ x = y)))\n"
+    },
+    "docs/examples/library/long_algebra.mojo": {
+      "stdout": "Let u = (a + b) * (c + d)\nLet v = (e + f) * (g + h)\nAbbreviated goal: (u + v)**2 = u**2 + 2 * u * v + v**2\n(u + v)**2\n= (u + v) * (u + v) [square: checked]\n= u * (u + v) + v * (u + v) [right_distrib: checked]\n= u**2 + u * v + v * u + v**2 [distribute: open]\n= u**2 + 2 * u * v + v**2 [collect: open]\n[assuming 4 axioms] ⊢ ∀a:S. ∀b:S. ∀c:S. ∀d:S. ∀e:S. ∀f:S. ∀g:S. ∀h:S. ((a + b) * (c + d) + (e + f) * (g + h))**2 = ((a + b) * (c + d))**2 + 2 * ((a + b) * (c + d)) * ((e + f) * (g + h)) + ((e + f) * (g + h))**2\n  axioms: add_assoc, mul_comm, mul_one, left_distrib\n"
+    },
+    "docs/examples/library/conditional_calculations.mojo": {
+      "stdout": "f(f(x))\n= f(x) [fix at f(x): checked]\n= x [cancel: deferred]\nRequired premise: D(x)\n[A] ⊢ ∀f:(A → A). ∀D:(A → Prop). (∀t:A. D(t) → f(t) = t) → (∀x:A. D(f(x)) → D(x) → f(f(x)) = x)\n"
+    },
+    "docs/examples/library/composable_application.mojo": {
+      "stdout": "⊢ P → Q → P ∧ Q\nComposed: solved\n⊢ P → Q → P ∧ Q\nMissing premise: no_match\nDraft unchanged: True\n"
+    },
+    "docs/examples/library/checkpoint_retry.mojo": {
+      "stdout": "First occurrence: no_match\nRestored original goal: True\n⊢ P = Q → (P ∧ R ∨ P ∧ R) = (P ∧ R ∨ Q ∧ R)\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/scalar/build_foundation.mojo": {
+      "stdout": "Foundation: 8 definitions, 8 proofs, 1 finite session symbol\n"
+    },
+    "docs/examples/scalar/build_exact_arithmetic.mojo": {
+      "stdout": "Exact arithmetic: 1/2 + 1/3 = 5/6; 4 checked domain facts for 1/2\n"
+    },
+    "docs/examples/search/lemmas.mojo": {
+      "stdout": "identity replay ⊢ P → P\nconstant replay ⊢ P → Q → P\nweakened replay ⊢ Q → P → P\nregistered: ⊢ Q → P → P\n"
+    },
+    "docs/examples/search/first.mojo": {
+      "stdout": "selected: 1 solved replay\noutcomes: no_match solved\n⊢ ∀a:T. R(a) → (∃y:T. R(y))\n"
+    },
+    "docs/examples/nat/primrec.mojo": {
+      "stdout": "Rows: 36 then 41 arithmetic declarations\nInduction: nat.induct\nZero: demo.double(nat.zero) = nat.zero\nSuc: ∀demo.double.n.1:nat.nat. demo.double(nat.suc(demo.double.n.1)) = (λn:nat.nat. λr:nat.nat. nat.suc(nat.suc(r)))(demo.double.n.1)(demo.double(demo.double.n.1))\nAxioms in double.zero_eq: 2\n"
+    },
+    "docs/examples/store/publish_library.mojo": {
+      "stdout": "Published version 1 with 2 theorems\nSame exports, same version: True\nPublishing from a stale base: CONFLICT\nCURRENT names version 2: True\n"
+    },
+    "docs/examples/store/load_library.mojo": {
+      "stdout": "Rechecked 2 theorems\nFound pairs.both: pairs.both | unknown absent: True\nCited from snapshot: ⊢ True ∧ True\nMissing library refused: MISSING_DEPENDENCY\n"
+    },
+    "docs/examples/store/records_and_claims.mojo": {
+      "stdout": "Stored claim: x = x? from solver 1\nRechecked library theorem; plain citation has 0 claims\n"
+    },
+    "docs/examples/store/change_library.mojo": {
+      "stdout": "Created; theorems: 0\nAfter two changes; theorems: 2 | base is the previous version: True\nWithdrawing a theorem nothing cites: accepted\nWithdrawing a cited theorem: LIBRARY\nThe second writer: CONFLICT\nPublished over the first writer's version: True\n"
+    },
+    "docs/examples/store/import_articles.mojo": {
+      "stdout": "Article theorems: 1\nImported from library: theorem\n"
+    },
+    "docs/examples/python/certified_rewrite.py": {
+      "stdout": "Accepted: f(a) = f(b), under a = b\nRejected: the same evidence for f(a) = f(c)\nRetained theorem: a = b implies f(a) = f(b)\nReuse still requires evidence for a = b\n"
+    },
+    "docs/examples/python/checking_proofs.py": {
+      "stdout": "Accepted theorem: True and True\nRejected promised conclusion: False\n"
+    },
+    "docs/examples/python/definitions.py": {
+      "stdout": "Transparent definition: equal by conversion\nOpaque definition: equation proved, saved, and reused\n"
+    },
+    "docs/examples/python/first_proof.py": {
+      "stdout": "Proved: (P and Q) implies (Q and P)\nRemaining hypotheses: 0\n"
+    },
+    "docs/examples/python/library/application_troubleshooting.py": {
+      "stdout": "apply premise 1: expected Q; supplied P\nDeferred premise: premise_2 requires P\nFinish blocked: True\n⊢ P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/python/library/applying_theorems.py": {
+      "stdout": "First premise: Q\nSecond premise: P\n⊢ P ∧ Q → Q ∧ P\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/python/library/binder_rewrites.py": {
+      "stdout": "⊢ ∀a:A. ∀b:A. a = b → (∀x:A. x = a) = (∀x:A. x = b)\n"
+    },
+    "docs/examples/python/library/calculation_chains.py": {
+      "stdout": "a\n= b [ab: checked]\n= c [last_step: deferred]\na\n= b [ab: checked]\n= c [last_step: solved]\n⊢ ∀a:A. ∀b:A. ∀c:A. a = b → b = c → a = c\n"
+    },
+    "docs/examples/python/library/checkpoint_retry.py": {
+      "stdout": "First occurrence: no_match\nRestored original goal: True\n⊢ P = Q → (P ∧ R ∨ P ∧ R) = (P ∧ R ∨ Q ∧ R)\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/python/library/choosing_disjuncts.py": {
+      "stdout": "⊢ P ∨ Q → Q ∨ P\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/python/library/classes.py": {
+      "stdout": "[?0] ⊢ (∀x·2:a. ∀x·3:a. ∀x·4:a. times(times(x·2, x·3), x·4) = times(x·2, times(x·3, x·4))) → class.semigroup(TYPE[a])\n[g] ⊢ times = append\n[assuming 1 axiom] ⊢ class.semigroup(TYPE[list(list(N))])\n  axioms: append_assoc\n[m] ⊢ ∀p:m. times(times(p, p), p) = times(p, times(p, p))\n[assuming 1 axiom] ⊢ ∀q:list(N). times(times(q, q), q) = times(q, times(q, q))\n  axioms: append_assoc\nKERNEL\n"
+    },
+    "docs/examples/python/library/compact_quantified_proof.py": {
+      "stdout": "[A] ⊢ ∀x:A. ∃y:A. y = x\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/python/library/composable_application.py": {
+      "stdout": "⊢ P → Q → P ∧ Q\nComposed: solved\n⊢ P → Q → P ∧ Q\nMissing premise: no_match\nDraft unchanged: True\n"
+    },
+    "docs/examples/python/library/composed_tactics.py": {
+      "stdout": "solved\n⊢ ∀P:Prop. P → P ∧ P\n"
+    },
+    "docs/examples/python/library/conditional_calculations.py": {
+      "stdout": "f(f(x))\n= f(x) [fix at f(x): checked]\n= x [cancel: deferred]\nRequired premise: D(x)\n[A] ⊢ ∀f:(A → A). ∀D:(A → Prop). (∀t:A. D(t) → f(t) = t) → (∀x:A. D(f(x)) → D(x) → f(f(x)) = x)\n"
+    },
+    "docs/examples/python/library/conditional_rewrites.py": {
+      "stdout": "[claim, same_inputs_same_image] deferred : x = y → f(x) = f(y)\n[left, forward] open : f(x) = f(y) → x = y\n[left, backward] open : x = y → f(x) = f(y)\n[right, forward] open : f(x) = f(y) → x = y\n[right, backward] open : x = y → f(x) = f(y)\nRemaining: same_inputs_same_image [ deferred ]\n[A, B] ⊢ ∀f:(A → B). ∀g:(B → A). ∀h:(B → A). ∀D:(A → Prop). ∀E:(A → Prop). (∀t:A. D(t) → g(f(t)) = t) → (∀t:A. E(t) → h(f(t)) = t) → (∀x:A. ∀y:A. (D(x) ∧ D(y) → (f(x) = f(y) ↔ x = y)) ∧ (E(x) ∧ E(y) → (f(x) = f(y) ↔ x = y)))\n"
+    },
+    "docs/examples/python/library/definitions.py": {
+      "stdout": "⊢ ∀x:Point. map(identity(identity(x))) = map(x)\n[A] ⊢ identity = (λvalue:A. value)\n⊢ Alias = P\n"
+    },
+    "docs/examples/python/library/exact_arithmetic.py": {
+      "stdout": "[assuming 16 axioms] ⊢ 1/2 + 1/3 = 5/6\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+12 more)\n[assuming 16 axioms] ⊢ 123456789012345678901234567890 + 1 = 123456789012345678901234567891\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+12 more)\nReduced fraction: 5/6\nInverse of zero: Q.inv(0)\n"
+    },
+    "docs/examples/python/library/explicit_admission.py": {
+      "stdout": "Deferred obligations: 1\n[admitted] ⊢ P → Q\nAdmissions (1):\n  missing_lemma: P → Q\n    reason: Awaiting the mathematical proof\n"
+    },
+    "docs/examples/python/library/first_proof.py": {
+      "stdout": "⊢ P ∧ Q → Q ∧ P\n⊢ P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/python/library/imported_theory.py": {
+      "stdout": "[axiom] ⊢ ∀x·1:nat. ¬(succ(x·1) = zero)\n  axioms: succ_ne_zero\n[assuming 1 axiom] ⊢ ¬(succ(zero) = zero)\n  axioms: succ_ne_zero\nsucc_ne_zero nat\nTrue\n"
+    },
+    "docs/examples/python/library/inspecting_proofs.py": {
+      "stdout": "swap: 1 obligation\n\ngoal 2 [deferred] first_component [claim / first_component]\n  h: [local] ⊢ P ∧ Q\n  ⊢ Q\nswap: ready to finish\n⊢ P ∧ Q → Q ∧ P\nswap: finished\n"
+    },
+    "docs/examples/python/library/intermediate_claims.py": {
+      "stdout": "⊢ P ∧ Q → Q ∧ P\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/python/library/local_definitions.py": {
+      "stdout": "f(t) = f(f(x))\n⊢ ∀x:A. f(f(x)) = f(f(x))\n"
+    },
+    "docs/examples/python/library/logical_proofs.py": {
+      "stdout": "⊢ (P → Q) → ¬Q → ¬P\nDeferred directions: 1\n⊢ (P ↔ Q) → (Q ↔ P)\n"
+    },
+    "docs/examples/python/library/named_goals.py": {
+      "stdout": "Ambiguous short name refused: True\nRemaining branch: right / right\n⊢ P ∧ Q → Q ∧ P ∧ (P ∧ Q)\n"
+    },
+    "docs/examples/python/library/obtaining_witnesses.py": {
+      "stdout": "Witness: w\nIts property: P(w) ∧ Q(w)\n[A] ⊢ ∀P:(A → Prop). ∀Q:(A → Prop). (∃x:A. P(x) ∧ Q(x)) → (∃x:A. P(x))\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/python/library/partial_recipes.py": {
+      "stdout": "⊢ ∀P:Prop. ∀Q:Prop. P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/python/library/proof_by_cases.py": {
+      "stdout": "⊢ P ∨ Q → (P → R) → (Q → R) → R\nAxiom dependencies: 0\n"
+    },
+    "docs/examples/python/library/quantified_proof.py": {
+      "stdout": "Remaining goal: a = a\n[A] ⊢ ∀x:A. ∃y:A. y = x\nAxiom dependencies: 0\n⊢ ∃y:Point. y = origin\n"
+    },
+    "docs/examples/python/library/quantifier_tactics.py": {
+      "stdout": "progress\nsolved\n[A] ⊢ ∀F:(A → Prop). ∀G:(A → Prop). (∃x:A. F(x) ∨ G(x)) → (∃x:A. F(x)) ∨ (∃x:A. G(x))\nprogress\nR(x) ∨ R(x_1)\n[B] ⊢ ∀R:(B → Prop). ∀a:B. ∀b:B. R(a) → R(a) ∨ R(b)\n"
+    },
+    "docs/examples/python/library/quick_start_calculation.py": {
+      "stdout": "a\n= b [ab: checked]\n= c [bc: checked]\n[A] ⊢ ∀a:A. ∀b:A. ∀c:A. a = b → b = c → a = c\n"
+    },
+    "docs/examples/python/library/quick_start_goal.py": {
+      "stdout": "⊢ P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/python/library/reusing_theorems.py": {
+      "stdout": "⊢ ∀x:Point. ∀y:Point. x = y → map(map(x)) = map(map(y))\n"
+    },
+    "docs/examples/python/library/specifications.py": {
+      "stdout": "⊢ c = z\n⊢ default = z\n⊢ default = True\n⊢ default = z\n"
+    },
+    "docs/examples/python/library/subset_types.py": {
+      "stdout": "⊢ ∀value:Singleton. Singleton_abs(Singleton_rep(value)) = value\n"
+    },
+    "docs/examples/python/library/tactic_data.py": {
+      "stdout": "∃y:T. R(y) a ra\nno_match\nsolved\nsolved\n⊢ ∀a:T. R(a) → (∃y:T. R(y))\n"
+    },
+    "docs/examples/python/library/targeted_rewrite.py": {
+      "stdout": "⊢ P = Q → (¬P ∧ R ∨ ¬P ∧ R) = (¬P ∧ R ∨ ¬Q ∧ R)\n"
+    },
+    "docs/examples/python/library/theorem_discovery.py": {
+      "stdout": "Candidate: identity_refl\nRemaining premises: 0\n⊢ P = P\n"
+    },
+    "docs/examples/python/library/transactions.py": {
+      "stdout": "⊢ P = P\nRegistered theorems: 2\n"
+    },
+    "docs/examples/python/library/typed_proof.py": {
+      "stdout": "[A] ⊢ ∀a:A. ∀b:A. ∀f:(A → A). a = b → f(a) = f(b)\n"
+    },
+    "docs/examples/python/quantified_theorem.py": {
+      "stdout": "Lambda application: (lambda x. x)(x) = x\nSaved scheme: for every x of type a, x = x\nReused at Prop and at a function type\nMissing type argument: rejected\n"
+    },
+    "docs/examples/python/scoped_work.py": {
+      "stdout": "Kept proof: candidate = candidate\nOld transaction handle: rejected\nDiscarded transaction handle: rejected\nChecked out base snapshot: candidate_refl absent\n"
+    },
+    "docs/examples/python/subset_type.py": {
+      "stdout": "Proved: there exists p:Prop with p = True\nDefined Singleton from that nonempty subset\nUsed generated fact: abs(rep(s)) = s\n"
+    },
+    "docs/examples/python/troubleshooting.py": {
+      "stdout": "NO_MATCH: declare a fact before looking it up\nWRONG_KERNEL: use the owning session, or rebuild in the receiving session\nKERNEL: rebuild discarded handles, or retain them in commit\nKERNEL: prove in the local's frame, then generalize\nLIMIT: unfinished; a rebuilt request with more work succeeds\n"
+    },
+    "docs/examples/python/arithmetic.py": {
+      "stdout": "Rational literals: 1/2 + 1/3 = 5/6\nInverse of zero: left unevaluated\nPolynomial literals: (X[0] + 1)(X[0] - 1) = X[0]^2 - 1\nSymbolic distribution: requires a theorem\n"
+    },
+    "docs/examples/python/scalar/build_foundation.py": {
+      "stdout": "Foundation: 8 definitions, 8 proofs, 1 finite session symbol\n"
+    },
+    "docs/examples/python/library/polynomial_arithmetic.py": {
+      "stdout": "[assuming 28 axioms] ⊢ (1*X[0] + 1) * (1*X[0] - 1) = -1 + 1*X[0]^2\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+24 more)\n"
+    },
+    "docs/examples/python/library/shared_polynomial_base.py": {
+      "stdout": "First carrier:\n[assuming 28 axioms] ⊢ (1*X[0] + 1) * (1*X[0] - 1) = -1 + 1*X[0]^2\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+24 more)\nSecond carrier:\n[assuming 40 axioms] ⊢ (1*X[0] + 1) * (1*X[0] - 1) = -1 + 1*X[0]^2\n  axioms: Q.add_assoc, Q.add_comm, Q.add_zero, Q.mul_assoc, … (+36 more)\nShared base: 16 axioms; original theorem still has 28 dependencies\nMixed polynomial carriers refused\n"
+    },
+    "docs/examples/python/store/load_library.py": {
+      "stdout": "Rechecked 2 theorems\nFound pairs.both: pairs.both | unknown absent: True\nCited from snapshot: ⊢ True ∧ True\nMissing library refused: MISSING_DEPENDENCY\n"
+    },
+    "docs/examples/library/inspect_progress.mojo": {
+      "stdout": "After splitting:\nduplicate: 2 obligations\n\ngoal 2 [open] duplicate [left]\n  premise: [local] ⊢ P\n  ⊢ P\n\ngoal 3 [open] duplicate [right]\n  premise: [local] ⊢ P\n  ⊢ P\nAfter solving left and deferring right:\nduplicate: 1 obligation\n\ngoal 3 [deferred] duplicate [right]\n  premise: [local] ⊢ P\n  ⊢ P\nBefore finish:\nduplicate: ready to finish\nTheorem: ⊢ P → P ∧ P\nAxioms: 0 Admissions: 0\n"
+    },
+    "docs/examples/python/library/inspect_progress.py": {
+      "stdout": "After splitting:\nduplicate: 2 obligations\n\ngoal 2 [open] duplicate [left]\n  premise: [local] ⊢ P\n  ⊢ P\n\ngoal 3 [open] duplicate [right]\n  premise: [local] ⊢ P\n  ⊢ P\nAfter solving left and deferring right:\nduplicate: 1 obligation\n\ngoal 3 [deferred] duplicate [right]\n  premise: [local] ⊢ P\n  ⊢ P\nBefore finish:\nduplicate: ready to finish\nTheorem: ⊢ P → P ∧ P\nAxioms: 0 Admissions: 0\n"
+    },
+    "docs/examples/store/binary_roundtrip.mojo": {
+      "stdout": "Published theorems: 1\nReopened: ⊢ True = True\nReused: ⊢ True = True\n"
+    },
+    "docs/examples/python/store/binary_roundtrip.py": {
+      "stdout": "Published theorems: 1\nReopened: ⊢ True = True\nReused: ⊢ True = True\n"
+    },
+    "docs/examples/store/opentheory_roundtrip.mojo": {
+      "stdout": "Checked article theorems: 1\nImported statement: True = True\nRecorded as an import: True\nFrom checked binary snapshot: ⊢ True = True\n"
+    },
+    "docs/examples/python/store/opentheory_roundtrip.py": {
+      "stdout": "Checked article theorems: 1\nImported statement: True = True\nRecorded as an import: True\nFrom checked binary snapshot: ⊢ True = True\n"
+    },
+    "docs/examples/library/memory_and_spill.mojo": {
+      "stdout": "Memory cap enforced: LIMIT; earlier handle still valid\nAfter raising cap: declaration succeeded\nSpilled verified pages to disk and read symbol back: True\n"
+    },
+    "docs/examples/python/library/memory_and_spill.py": {
+      "stdout": "Memory cap enforced: LIMIT; earlier handle still valid\nAfter raising cap: declaration succeeded\nSpilled verified pages to disk and read symbol back: True\n"
+    },
+    "docs/examples/scalar/exact_and_library.mojo": {
+      "stdout": "Exact rational folding: 1/2 + 1/3 matches 5/6\nACU reflexivity: proved x + (y + 1) = (1 + x) + y\n1/0 theorem: scalar.inv(scalar.zero) = scalar.cinf\n0/0 theorem: scalar.times(scalar.zero, scalar.inv(scalar.zero)) = scalar.indet\n0 * inf theorem: scalar.times(scalar.zero, scalar.dinf(scalar.one)) = scalar.indet\nBuilt Scalar polynomial extension: ok\n"
+    },
+    "docs/examples/python/scalar/exact_and_library.py": {
+      "stdout": "Exact rational folding: 1/2 + 1/3 matches 5/6\nACU reflexivity: proved x + (y + 1) = (1 + x) + y\n1/0 theorem: scalar.inv(scalar.zero) = scalar.cinf\n0/0 theorem: scalar.times(scalar.zero, scalar.inv(scalar.zero)) = scalar.indet\n0 * inf theorem: scalar.times(scalar.zero, scalar.dinf(scalar.one)) = scalar.indet\nBuilt Scalar polynomial extension: ok\n"
+    },
+    "docs/examples/scalar/numeric_filter.mojo": {
+      "stdout": "At x = 1: lhs is Indeterminate, rhs encloses 2\nGuards: nonzero(1) HOLDS, nonzero(0) FAILS | unwound(i) HOLDS, unwound(4i) FAILS\nUnder finite(x) alone: REFUTED at x = 1\nUnder finite(x) and x - 1 != 0: PASSED (testing evidence, not a proof)\n"
+    },
+    "docs/examples/python/scalar/numeric_filter.py": {
+      "stdout": "At x = 1: lhs is Indeterminate, rhs encloses 2\nGuards: nonzero(1) HOLDS, nonzero(0) FAILS | unwound(i) HOLDS, unwound(4i) FAILS\nUnder finite(x) alone: REFUTED at x = 1\nUnder finite(x) and x - 1 != 0: PASSED (testing evidence, not a proof)\n"
+    },
+    "docs/examples/scalar/transfer_and_poly.mojo": {
+      "stdout": "Rational transfer guard atoms: 2\nTransfer guard: scalar.finite(x) and ¬(… = scalar.zero)\nGuard atom generic: True | class_split cases: 4 | literal_facts for 1/2: 4\nPolynomial reification atoms: 2\nPolynomial identity: proved (a + b)^2 = a^2 + 2ab + b^2 under finite(a) and finite(b)\n"
+    },
+    "docs/examples/python/scalar/transfer_and_poly.py": {
+      "stdout": "Rational transfer guard atoms: 2\nTransfer guard: scalar.finite(x) and ¬(… = scalar.zero)\nGuard atom generic: True | class_split cases: 4 | literal_facts for 1/2: 4\nPolynomial reification atoms: 2\nPolynomial identity: proved (a + b)^2 = a^2 + 2ab + b^2 under finite(a) and finite(b)\n"
+    },
+    "docs/examples/python/store/change_library.py": {
+      "stdout": "Created; theorems: 0\nAfter two changes; theorems: 2 | base is the previous version: True\nWithdrawing a theorem nothing cites: accepted\nWithdrawing a cited theorem: LIBRARY\nThe second writer: CONFLICT\nPublished over the first writer's version: True\n"
+    },
+    "docs/examples/library/term_transformations.mojo": {
+      "stdout": "Input: twice(a)\nOutput: f(a)\nChecked evidence: twice(a) = f(a)\nProved theorem: [assuming 1 axiom] ⊢ a = b → twice(a) = f(b)\n  axioms: f_idem\n"
+    },
+    "docs/examples/python/library/term_transformations.py": {
+      "stdout": "Input: twice(a)\nOutput: f(a)\nChecked evidence: twice(a) = f(a)\nProved theorem: [assuming 1 axiom] ⊢ a = b → twice(a) = f(b)\n  axioms: f_idem\n"
+    },
+    "docs/examples/library/classes_and_acu.mojo": {
+      "stdout": "Derived class membership via superclass and relation: pointed(N)\nParameterized subset type: IdentityFn(N)\nCustom ACU reflexivity: ∀x:M. ∀y:M. combine(x, combine(empty, y)) = combine(y, x)\n"
+    },
+    "docs/examples/python/library/classes_and_acu.py": {
+      "stdout": "Derived class membership via superclass and relation: pointed(N)\nParameterized subset type: IdentityFn(N)\nCustom ACU reflexivity: ∀x:M. ∀y:M. combine(x, combine(empty, y)) = combine(y, x)\n"
+    },
+    "docs/examples/library/tactic_combinators.mojo": {
+      "stdout": "Combinator pipeline: solved | ⊢ ∀x:A. ∀P:Prop. P → x = x ∧ (P ∧ f(x) = f(x))\nPending equality obligations: 2\nDeferred rewrites proved: ⊢ ∀a:A. ∀b:A. ∀c:A. a = b → b = c → f(a) = f(c)\n"
+    },
+    "docs/examples/python/library/tactic_combinators.py": {
+      "stdout": "Combinator pipeline: solved | ⊢ ∀x:A. ∀P:Prop. P → x = x ∧ (P ∧ f(x) = f(x))\nPending equality obligations: 2\nDeferred rewrites proved: ⊢ ∀a:A. ∀b:A. ∀c:A. a = b → b = c → f(a) = f(c)\n"
+    },
+    "docs/examples/library/budgets_and_forks.mojo": {
+      "stdout": "Budget accounting: spend and add_work exact\nProof fork solved independently; parent obligations: 1\nSignaled fork status: resource_exhausted | changed: False\nParent finished: ⊢ P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/python/library/budgets_and_forks.py": {
+      "stdout": "Budget accounting: spend and add_work exact\nProof fork solved independently; parent obligations: 1\nSignaled fork status: resource_exhausted | changed: False\nParent finished: ⊢ P ∧ Q → Q ∧ P\n"
+    },
+    "docs/examples/store/advanced_store_audit.mojo": {
+      "stdout": "Library categories: 2 | dependents of basics.truth_refl: 1\nReplaced derived.truth_pair and rechecked library: ok\nInstance dependency tracked: True | attached claims: 1\n"
+    },
+    "docs/examples/python/store/advanced_store_audit.py": {
+      "stdout": "Library categories: 2 | dependents of basics.truth_refl: 1\nReplaced derived.truth_pair and rechecked library: ok\nInstance dependency tracked: True | attached claims: 1\n"
+    },
+    "docs/examples/store/theory_interpretation.mojo": {
+      "stdout": "Transported type: Concrete | prepared syntax matches: True\nSource axioms: 1 | transported target axioms: 0\nIncomplete obligation refused: True\n"
+    },
+    "docs/examples/python/store/theory_interpretation.py": {
+      "stdout": "Transported type: Concrete | prepared syntax matches: True\nSource axioms: 1 | transported target axioms: 0\nIncomplete obligation refused: True\n"
+    },
+    "docs/examples/store/opentheory_isabelle.mojo": {
+      "stdout": "Proved: [A] ⊢ ∀f:(A → A → Prop). (∀g:(A → Prop). ∃x:A. f(x) = g) → False\nAxioms: 0 | Admissions: 0\nExported OpenTheory v6 theorems: 1\n"
+    },
+    "docs/examples/python/store/opentheory_isabelle.py": {
+      "stdout": "Proved: [A] ⊢ ∀f:(A → A → Prop). (∀g:(A → Prop). ∃x:A. f(x) = g) → False\nAxioms: 0 | Admissions: 0\nExported OpenTheory v6 theorems: 1\n"
+    }
+  }
+}

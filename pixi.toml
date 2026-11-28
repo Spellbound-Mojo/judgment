@@ -1,0 +1,85 @@
+[workspace]
+name = "judgment"
+version = "1.0.0"
+description = "Checked symbolic proofs, mathematical profiles, and optional persistence in Mojo"
+authors = ["Anatoly Vitold Stankyavichyus <anatolyvitold@outlook.com>"]
+license = "Apache-2.0 WITH LLVM-exception"
+channels = ["https://conda.modular.com/max", "https://repo.prefix.dev/modular-community", "conda-forge"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
+
+[tasks]
+package = { cmd = "python scripts/package.py", description = "Create one local binary bundle; add --with-store for optional persistence" }
+layering = { cmd = "python scripts/check_layering.py --api-gate", depends-on = ["binding-coverage"], description = "Every package imports only what the package graph allows and obeys the public API gate" }
+kernel-isolation = { cmd = "python scripts/check_kernel_isolation.py", description = "Fail when a checking module reaches the writer of termbank.dag (KC1.1)" }
+scripts-test = { cmd = "python -m unittest discover -s tests/scripts", description = "Package inventory and import-boundary regression checks" }
+build = { cmd = "python scripts/build.py --output build", description = "Precompile every package in build order" }
+docstrings = { cmd = "python scripts/check_docstrings.py", depends-on = ["build"], description = "Every public declaration of the packages has a docstring (scripts/check_docstrings.py)" }
+test = { cmd = "python scripts/suite.py --no-build", depends-on = ["layering", "scripts-test", "docstrings"], description = "Kernel, library, facade and Scalar regressions; Store integration is test-all" }
+docs-test = { cmd = "python scripts/verify_docs_examples.py", description = "Build and run every documentation example on both import routes" }
+binding-coverage = { cmd = "python bindings/generator/generate.py --check", description = "Prebuilt core coverage gate: every public facade overload in scope is bound or skipped with a reason, no binding names a non-public symbol, and the generated shims, client and ABI are current" }
+binding-abi-diff = { cmd = "python bindings/generator/generate.py --abi-diff", description = "Compare bindings/abi.json with a revision's (REV, default origin/main), ignoring signatures and the generator hash: empty for a refactor that keeps the ABI" }
+binding-generate = { cmd = "python bindings/generator/generate.py", description = "Regenerate the prebuilt core's shims, the Mojo client and bindings/abi.json from mojo doc JSON and the manifest" }
+build-core = { cmd = "python bindings/build_core.py", depends-on = ["build"], description = "Build the prebuilt core libjudgment (-O3, in parts; --jobs N) and prepare the Mojo client" }
+build-core-store = { cmd = "python bindings/build_core.py --variant store", depends-on = ["build-store"], description = "Build the prebuilt core's Store variant libjudgment_store (the default core's parts and the Store's)" }
+core-run = { cmd = "python bindings/build_core.py --run", depends-on = ["build"], description = "Build PROGRAM.mojo against the Mojo client and the prebuilt core, then run it (PROGRAM [-o BINARY] [ARGS])" }
+python-test = { cmd = "python -m unittest discover -s bindings/python/tests -p 'test_*.py' -v", env = { PYTHONPATH = "bindings/python" }, depends-on = ["build-core"], description = "The Python client over the prebuilt core: refusals, handles, threads, dispatch (bindings/python/tests)" }
+python-bench = { cmd = "python bindings/python/tests/bench_client.py", env = { PYTHONPATH = "bindings/python" }, depends-on = ["build-core"], description = "The Python client's import time, per-call cost and memory per session" }
+core-test = { cmd = "python bindings/core_test.py", depends-on = ["build-store"], description = "The prebuilt core gate: build or reuse both core variants (about 45 min the first time), then the Mojo and Python client tests and the Python documentation examples; not part of the default suite" }
+
+build-store = { cmd = "python scripts/build.py --with-store", description = "Build the system and optional persistence component" }
+bench-library-shape = { cmd = "mojo build --Werror -I build bench/bench_library_shape.mojo -o build/bench_library_shape && ./build/bench_library_shape", depends-on = ["build-store"], description = "Per-provider import and recheck costs and proof-row sharing of a proof-DAG library (bench/bench_library_shape.mojo; LIBRARY [--statements] [--through] [--limit N] [--tsv FILE])" }
+article-units = { cmd = "python scripts/store/article_units.py", description = "Measure how much of an article's conversion can run in parallel (units, dependencies, critical path, simulated speedup)" }
+convert-dag = { cmd = "mojo build --Werror -I build bench/convert_dag.mojo -o build/convert_dag && ./build/convert_dag", depends-on = ["build-store"], description = "Convert OpenTheory articles through termbank.dag, checked in parallel, into an ST9 partition (src/judgment_store/_convert_dag.mojo; --out DIR [--spill DIR] ARTICLE...)" }
+st9-recheck = { cmd = "mojo build --Werror -I build bench/st9_recheck.mojo -o build/st9_recheck && ./build/st9_recheck", depends-on = ["build-store"], description = "Load a published ST9 library and recheck it ([--workers N] [--profile none|classical|isabelle] LIBRARY)" }
+bench-check = { cmd = "python bench/check.py", depends-on = ["build-store"], description = "Compile every bench program without running it (bench/check.py)" }
+build-nat = { cmd = "python scripts/build.py --with-nat", description = "Build the system and the optional natural-number theory package" }
+docstrings-nat = { cmd = "python scripts/check_docstrings.py --with-nat", depends-on = ["build-nat"], description = "Check public docstrings including the optional natural-number package" }
+test-nat = { cmd = "python scripts/suite.py --no-build --with-nat --single tests/nat/", depends-on = ["docstrings-nat"], description = "The optional natural-number package's tests" }
+build-search = { cmd = "python scripts/build.py --with-search", description = "Build the system and the optional concurrent proof-search package" }
+docstrings-search = { cmd = "python scripts/check_docstrings.py --with-search", depends-on = ["build-search"], description = "Check public docstrings including the optional proof-search package" }
+test-search = { cmd = "python scripts/suite.py --no-build --with-search --single --jobs 1 tests/search/", depends-on = ["docstrings-search"], description = "The optional proof-search package's tests" }
+docstrings-store = { cmd = "python scripts/check_docstrings.py --with-store", depends-on = ["build-store"], description = "Check public docstrings including optional Store" }
+test-all = { cmd = "python scripts/suite.py --with-store", depends-on = ["layering", "scripts-test", "docstrings-store", "article-fixtures"], description = "All ordinary component and Store integration checks" }
+article-fixtures = { cmd = "python scripts/store/fetch_opentheory.py", description = "Fetch and verify pinned OpenTheory fixtures" }
+test-scalar-integration = { cmd = "python scripts/scalar/test_integration.py", depends-on = ["build-store"], description = "Scalar's HOL model, bridge, class and analysis gates against judgment_mathlib; no Isabelle" }
+fetch-judgment-mathlib = { cmd = "python scripts/fetch_judgment_mathlib.py", description = "Fetch judgment_mathlib into its default directory ($JUDGMENT_MATHLIB) and verify it" }
+isabelle-install = { cmd = "python scripts/isabelle/isabelle.py install", description = "Install the pinned Isabelle release for proof-article export" }
+isabelle-check = { cmd = "python scripts/isabelle/isabelle.py check", description = "Check the pinned Isabelle release and bridge for proof-article export" }
+isabelle-build = { cmd = "python scripts/isabelle/isabelle.py build", description = "Build the pinned bridge component for proof-article export" }
+isabelle = { cmd = "python scripts/isabelle/isabelle.py run", description = "Run an Isabelle command with the pinned bridge in the isolated home" }
+
+[activation.env]
+# judgment_mathlib's directory: an explicit JUDGMENT_MATHLIB, else the default under the user's data directory.
+JUDGMENT_MATHLIB = "${JUDGMENT_MATHLIB:-${XDG_DATA_HOME:-$HOME/.local/share}/judgment_mathlib}"
+
+[dependencies]
+mojo = "==1.2.0"
+apn_mojo = "==1.0.2"
+fp_mojo = "==1.0.2"
+python = ">=3.11"
+
+# Documentation site: the same pins as our other projects.
+[feature.docs.dependencies]
+python = "3.14.*"
+mkdocs = "==1.6.1"
+pygments = "==2.19.2"
+pymdown-extensions = "==12.1"
+
+[feature.docs.tasks]
+docs-build = "python -m mkdocs build --strict"
+docs-serve = "python -m mkdocs serve"
+docs-check = "python scripts/check_docs.py"
+
+[environments]
+reference = { features = ["reference"], no-default-feature = true }
+docs = { features = ["docs"], no-default-feature = true }
+
+[feature.reference.dependencies]
+python = "3.13.*"
+mpmath = "==1.4.1"
+
+[feature.reference.tasks]
+reference = "python tests/scalar_tests/reference/elementary_reference.py"
+judgment-mathlib-conventions = "python tests/judgment_mathlib/reference/conventions.py"
+analysis-values = "python scripts/scalar/generate_analysis_values.py --check"
+numeric-reference = "python tests/scalar_tests/reference/numeric_reference.py"

@@ -1,0 +1,413 @@
+"""The search's shared types, capacities and coordinator.
+
+`SearchLimits`, `SearchEvidence` and `SearchResult`, the capacities, and the coordinator that `_dag_first_io` runs
+(`_DagCoordinate`, `_DagFrontier`, `_DagSelection`, `_DagSummary`).
+"""
+
+from fp.algebra import tail_rec_m
+from fp.callables import OnceUnary, Unary
+from fp.data import Break, Continue, ControlFlow
+from fp.effects.async_runtime import Async, Fiber, IO, Queue, Supervisor
+from judgment_core import ErrorKind
+from judgment_shell import LibError, LibErrorKind, StopSignal, TacticData
+
+comptime MAX_CANDIDATES = 4096
+"""The most candidates one search accepts."""
+comptime MAX_WORKERS = 32
+"""The most candidates or jobs the session's search runs at once: each worker may hold two of the bank's 128 reader
+slots, so 32 leaves room for the parent and another search."""
+
+
+def _exhaustion(error: LibError) -> Bool:
+    # Running out outside a candidate's capped attempt (selecting its goal, compiling its program, or the session's own
+    # allowance) is exhaustion, not an error.
+    return error.kind == LibErrorKind.LIMIT or (
+        error.kind == LibErrorKind.KERNEL and Bool(error.kernel_kind) and error.kernel_kind.value() == ErrorKind.LIMIT)
+
+
+def _success(status: String) -> Bool:
+    # A candidate fails only by no_match or by exhausting its allowance.
+    return status == "solved" or status == "progress" or status == "no_change"
+
+
+struct SearchLimits(ImplicitlyCopyable, Movable):
+    """The worker count, capacities, aggregate ceiling, and deadline of one search."""
+
+    var workers: Int
+    """Candidates run at once, 1 to `MAX_WORKERS` (32); 1 is the sequential reference."""
+    var candidates: Int
+    """The most candidates accepted, at most 4,096."""
+    var work: UInt64
+    """The aggregate ceiling on the candidates' allowances and the replay."""
+    var deadline_ns: Optional[Int]
+    """A wall-clock bound on the whole search, in nanoseconds; it never decides the winner."""
+
+    def __init__(out self, workers: Int = 1, candidates: Int = 1024, work: UInt64 = UInt64.MAX,
+                 deadline_ns: Optional[Int] = None):
+        """Set the limits.
+
+        Args:
+            workers: Candidates run at once, 1 to `MAX_WORKERS` (32).
+            candidates: The candidate capacity, at most 4,096.
+            work: The aggregate ceiling, below the draft's own allowance.
+            deadline_ns: An optional bound on the whole search's wall-clock
+                time, at most 10¹⁸ nanoseconds.
+        """
+        self.workers = workers
+        self.candidates = candidates
+        self.work = work
+        self.deadline_ns = deadline_ns
+
+
+struct SearchEvidence(ImplicitlyCopyable, Movable, Equatable, Writable):
+    """How a selected candidate's result reaches the parent draft.
+
+    The forms are closed and numbered; a new form gets a new number. `REPLAY`
+    runs the selected program again in the parent, from the same snapshot,
+    where every step is a kernel-checked rule; the fork's report must equal
+    the parent's or nothing is committed. `ADOPTION` completes the draft
+    with the closed theorem the fork checked, without rerunning the program;
+    lemma batches use it when transferring checked worker proofs. Candidate
+    tactic search continues to report `REPLAY`.
+    """
+
+    var code: UInt8
+    """The form's number."""
+
+    comptime NONE = SearchEvidence(0)
+    """Nothing was committed."""
+    comptime REPLAY = SearchEvidence(1)
+    """The selected program was replayed in the parent."""
+    comptime ADOPTION = SearchEvidence(2)
+    """The parent adopted the theorem the fork checked."""
+
+    def __init__(out self, code: UInt8):
+        """Make a form from its number.
+
+        Args:
+            code: The number.
+        """
+        self.code = code
+
+    def __eq__(self, other: Self) -> Bool:
+        """Compare forms.
+
+        Args:
+            other: Another form.
+
+        Returns:
+            Whether the numbers are equal.
+        """
+        return self.code == other.code
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Write the form's name.
+
+        Args:
+            writer: The destination.
+        """
+        if self.code == 1:
+            writer.write("replay")
+        elif self.code == 2:
+            writer.write("adoption")
+        else:
+            writer.write("none")
+
+
+struct SearchResult(Movable):
+    """The committed outcome of a search: the selected candidate and its evidence."""
+
+    var _index: Int
+    var _status: String
+    var _goals: List[List[String]]
+    var _work: UInt64
+    var _program: Optional[TacticData]
+    var _evidence: SearchEvidence
+    var _statuses: List[String]
+
+    def __init__(out self, index: Int, var status: String, var goals: List[List[String]], work: UInt64,
+                 var program: Optional[TacticData], evidence: SearchEvidence, var statuses: List[String]):
+        """Internal constructor; produced by commit_first.
+
+        Args:
+            index: The selected index, or -1.
+            status: The selected candidate's status, or the search's failure.
+            goals: The goals the committed program leaves active.
+            work: The work charged to the draft's session.
+            program: The selected program.
+            evidence: How the result was committed.
+            statuses: The outcomes up to the selected index.
+        """
+        self._index = index
+        self._status = status^
+        self._goals = goals^
+        self._work = work
+        self._program = program^
+        self._evidence = evidence
+        self._statuses = statuses^
+
+    def index(self) -> Int:
+        """Read the selected candidate's input index.
+
+        Returns:
+            The lowest index whose outcome is a success, or -1 when none is.
+        """
+        return self._index
+
+    def status(self) -> String:
+        """Read the outcome.
+
+        Returns:
+            The selected candidate's status (solved, progress, or no_change);
+            otherwise no_match, or resource_exhausted when every candidate
+            exhausted its allowance or the deadline passed.
+        """
+        return self._status.copy()
+
+    def goals(self) -> List[List[String]]:
+        """Read the paths of the goals the committed program leaves active.
+
+        Returns:
+            As TacticReport.goals of the replay; empty when nothing was committed.
+        """
+        return self._goals.copy()
+
+    def work(self) -> UInt64:
+        """Read the work charged to the draft's session after the forks were made.
+
+        Returns:
+            The forks' spent work for every index up to the decided one (each
+            allowance in full after the deadline), plus the replay.
+        """
+        return self._work
+
+    def program(self) -> Optional[TacticData]:
+        """Read the selected program.
+
+        Returns:
+            The candidate's program as given, or None. Choice points are not
+            resolved: an or_else under then may take different branches on
+            different subgoals, which these data forms cannot fix.
+        """
+        return self._program
+
+    def evidence(self) -> SearchEvidence:
+        """Read how the result reached the draft.
+
+        Returns:
+            ADOPTION when a solved draft was completed with the fork's
+            theorem, REPLAY when the program ran again in the draft, otherwise
+            NONE.
+        """
+        return self._evidence
+
+    def statuses(self) -> List[String]:
+        """Read the outcomes of the candidates up to the selected index, in order.
+
+        Returns:
+            As SearchOutcome.statuses; the same for every worker count.
+        """
+        return self._statuses.copy()
+
+
+def _prefixed(error: LibError, index: Int) -> LibError:
+    var result = error.copy()
+    result.message = String("candidate ", index, ": ", error.message)
+    return result^
+
+
+struct _DagSummary(Movable):
+    # One candidate's outcome, as plain data: its status, the goals it leaves active, the work its fork spent, and its
+    # error, if it raised one.
+    var index: Int
+    var status: String
+    var goals: List[List[String]]
+    var work: UInt64
+    var error: Optional[LibError]
+
+    def __init__(out self, index: Int, var status: String, var goals: List[List[String]], work: UInt64,
+                 var error: Optional[LibError]):
+        self.index = index
+        self.status = status^
+        self.goals = goals^
+        self.work = work
+        self.error = error^
+
+
+@fieldwise_init
+struct _DagReport(OnceUnary):
+    # Send a finished candidate's summary to the coordinator.
+    var queue: Queue[_DagSummary]
+    comptime Arg = _DagSummary
+    comptime Out = IO[NoneType, Never]
+
+    def call_once(deinit self, var summary: _DagSummary) -> IO[NoneType, Never]:
+        return self.queue.offer[Never](summary^)
+
+
+@fieldwise_init
+struct _DagDrop(OnceUnary):
+    # A supervised worker is never joined: its result arrives on the queue.
+    comptime Arg = Fiber[NoneType, Never]
+    comptime Out = NoneType
+
+    def call_once(deinit self, var fiber: Fiber[NoneType, Never]) -> NoneType:
+        return None
+
+
+@fieldwise_init
+struct _DagSpawn(OnceUnary):
+    # Start one worker under the supervisor.
+    var supervisor: Supervisor[Never]
+    var worker: IO[NoneType, Never]
+    comptime Arg = NoneType
+    comptime Out = IO[NoneType, Never]
+
+    def call_once(deinit self, var unit: NoneType) -> IO[NoneType, Never]:
+        return self.supervisor.supervise(self.worker^).map(_DagDrop())
+
+
+@fieldwise_init
+struct _DagSelection(Movable):
+    # The coordinator's decision. kind: 0 a selected success, 1 an error, 2
+    # every candidate failed, 3 the deadline passed. `summaries` holds the
+    # outcomes of indices 0..index (every index for kind 2, none for 3).
+    var kind: Int
+    var index: Int
+    var summaries: List[_DagSummary]
+
+
+struct _DagFrontier(Movable):
+    # The coordinator's state: the lowest index without a decided failure,
+    # and the outcomes received so far, by index.
+    var next: Int
+    var outcomes: List[Optional[_DagSummary]]
+
+    def __init__(out self, count: Int):
+        self.next = 0
+        self.outcomes = List[Optional[_DagSummary]](capacity=count)
+        for _ in range(count):
+            self.outcomes.append(None)
+
+    def decided(deinit self, kind: Int, last: Int) -> _DagSelection:
+        var summaries = List[_DagSummary]()
+        for i in range(last + 1):
+            summaries.append(self.outcomes[i].take())
+        return _DagSelection(kind, last if kind != 2 else -1, summaries^)
+
+
+@fieldwise_init
+struct _DagRecord(OnceUnary):
+    # File a summary under its index and continue the loop.
+    var state: _DagFrontier
+    comptime Arg = _DagSummary
+    comptime Out = ControlFlow[_DagSelection, _DagFrontier]
+
+    def call_once(deinit self, var summary: _DagSummary) -> ControlFlow[_DagSelection, _DagFrontier]:
+        var state = self.state^
+        var index = summary.index
+        state.outcomes[index] = summary^
+        return ControlFlow[_DagSelection, _DagFrontier](Continue(state^))
+
+
+@fieldwise_init
+struct _DagCoordinate(Unary, Movable):
+    # One step of the coordinator loop (tail_rec_m, no recursion): decide at
+    # the frontier when its outcome is known, otherwise wait for one summary.
+    var queue: Queue[_DagSummary]
+    var stops: List[StopSignal]
+    comptime Arg = _DagFrontier
+    comptime Out = IO[ControlFlow[_DagSelection, _DagFrontier], Never]
+    comptime Error = Never
+
+    def call(self, var state: _DagFrontier) -> IO[ControlFlow[_DagSelection, _DagFrontier], Never]:
+        comptime Step = ControlFlow[_DagSelection, _DagFrontier]
+        var count = len(state.outcomes)
+        if state.next == count:
+            var last = count - 1
+            return IO[Step, Never].pure(Step(Break(state^.decided(2, last))))
+        if not state.outcomes[state.next]:
+            return self.queue.take[Never]().map(_DagRecord(state^))
+        ref summary = state.outcomes[state.next].value()
+        var index = state.next
+        if summary.error or _success(summary.status):
+            # Every higher index stops at its next tactic step; release then
+            # cancels them. No lower index is running: each reported.
+            for j in range(index + 1, len(self.stops)):
+                self.stops[j].request()
+            var kind = 1 if summary.error else 0
+            return IO[Step, Never].pure(Step(Break(state^.decided(kind, index))))
+        state.next += 1
+        return IO[Step, Never].pure(Step(Continue(state^)))
+
+
+@fieldwise_init
+struct _DagAfterSpawn(OnceUnary):
+    var loop: IO[_DagSelection, Never]
+    comptime Arg = NoneType
+    comptime Out = IO[_DagSelection, Never]
+
+    def call_once(deinit self, var unit: NoneType) -> IO[_DagSelection, Never]:
+        return self.loop^
+
+
+struct SearchOutcome(Movable):
+    """What the search program decided, as plain data, before anything is committed."""
+
+    var _selection: _DagSelection
+    var _programs: List[TacticData]
+    var _path: List[String]
+    var _revision: UInt64
+    var _allowance: UInt64
+
+    def __init__(out self, var selection: _DagSelection, var programs: List[TacticData], var path: List[String],
+                 revision: UInt64, allowance: UInt64):
+        """Internal constructor; produced by the program of first_io.
+
+        Args:
+            selection: The coordinator's decision.
+            programs: The candidate programs.
+            path: The goal's path.
+            revision: The goal's revision token.
+            allowance: Each candidate's allowance.
+        """
+        self._selection = selection^
+        self._programs = programs^
+        self._path = path^
+        self._revision = revision
+        self._allowance = allowance
+
+    def index(self) -> Int:
+        """Read the decided index.
+
+        Returns:
+            The selected or failing candidate's index; -1 when every
+            candidate failed or the deadline passed.
+        """
+        return self._selection.index
+
+    def statuses(self) -> List[String]:
+        """Read the outcomes of the candidates up to the decided index, in order.
+
+        Returns:
+            Each candidate's status, or "error" for one that raised; every
+            candidate when all failed; empty after the deadline.
+        """
+        var out = List[String]()
+        for i in range(len(self._selection.summaries)):
+            ref summary = self._selection.summaries[i]
+            out.append(String("error") if summary.error else summary.status.copy())
+        return out^
+
+
+@fieldwise_init
+struct _DagFinish(OnceUnary):
+    var programs: List[TacticData]
+    var path: List[String]
+    var revision: UInt64
+    var allowance: UInt64
+    comptime Arg = _DagSelection
+    comptime Out = SearchOutcome
+
+    def call_once(deinit self, var selection: _DagSelection) -> SearchOutcome:
+        return SearchOutcome(selection^, self.programs^, self.path^, self.revision, self.allowance)

@@ -1,0 +1,12 @@
+{
+  "server": "https://opentheory.gilith.com/opentheory/packages",
+  "packages": [
+    {"name":"bool-1.37","sha256":"402e843cb702ce5f116038c14748af4d965d5a1c277ffe303e79f78e11b1ebee"},
+    {"name":"bool-def-1.11","sha256":"5b304369d9a69712ff7c7cee4bb087f36ae0d15b48bd3cc6f7851c223c084c59"},
+    {"name":"bool-int-1.18","sha256":"525fe31820ce46db4b2ca14b107ed779c1e8b534c8e07e248d6b055446026368"},
+    {"name":"axiom-extensionality-1.9","sha256":"1bc917cd56bcd81851587607e42a83157d0d4661a4f5881430fb5a6c3e780de1"},
+    {"name":"bool-ext-1.12","sha256":"482eb555fff01cb536693e100d3af431fd99793282d7d871ee3e810eb0048c52"},
+    {"name":"axiom-choice-1.8","sha256":"2e505e74faa9cee6f580882a51335aa9aa9d34e655e6b4a968e93e6d4f7bbee8"},
+    {"name":"bool-class-1.26","sha256":"70232d64f18dca47ac9157f41292a10486a0d9155e63a99eab129cd4217bc39d"}
+  ]
+}

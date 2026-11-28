@@ -1,0 +1,24 @@
+# Library names for Isabelle long names that have no normalized name or whose
+# normalized names collide (Definitions L-3a and L-3b, ST9.9): a long name
+# (session, ".", full name), a tab, and its library name. Pass with
+# `convert_dag --names`; scripts/store/name_collisions.py lists the entries an
+# article needs.
+#
+# The bridge's eta axiom: its session's "1.9" has no normalized component.
+axiom-extensionality-1.9.eta	opentheory.axiom_extensionality.eta
+# The class Gcd (big operators) and gcd differ only in case.
+HOL.arity.Int.int.GCD.Gcd	hol.arity.int.int.gcd.big_gcd
+HOL.arity.Int.int.GCD.semiring_Gcd	hol.arity.int.int.gcd.semiring_big_gcd
+HOL.arity.Nat.nat.GCD.Gcd	hol.arity.nat.nat.gcd.big_gcd
+HOL.arity.Nat.nat.GCD.semiring_Gcd	hol.arity.nat.nat.gcd.semiring_big_gcd
+HOL.classrel.GCD.Gcd.Groups.times	hol.classrel.gcd.big_gcd.groups.times
+HOL.classrel.GCD.Gcd.Rings.dvd	hol.classrel.gcd.big_gcd.rings.dvd
+HOL-Computational_Algebra.arity.Formal_Power_Series.fps.GCD.Gcd	hol_computational_algebra.arity.formal_power_series.fps.gcd.big_gcd
+HOL-Computational_Algebra.arity.Formal_Power_Series.fps.GCD.semiring_Gcd	hol_computational_algebra.arity.formal_power_series.fps.gcd.semiring_big_gcd
+# Nat.Nat is the inductive set behind the type nat, whose rules are nat.induct.
+HOL.Nat.Nat.induct	hol.nat.nat_set.induct
+HOL.Nat.Nat.inducts	hol.nat.nat_set.inducts
+# Suc_leD and Suc_le_D are different theorems.
+HOL.Nat.Suc_leD	hol.nat.suc_led
+# The bridge's choice axiom: its session's "1.8" has no normalized component.
+axiom-choice-1.8.select	opentheory.axiom_choice.select

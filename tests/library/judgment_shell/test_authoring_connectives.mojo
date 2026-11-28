@@ -1,0 +1,170 @@
+"""Negation and equivalence preserve constructive evidence and exact goals."""
+
+from judgment_shell import LibErrorKind, Session, arrow, exists, forall, iff, implies
+from library.support.check import Checker
+
+
+def main() raises:
+    var c = Checker("authoring_connectives")
+    var s = Session()
+    var P = s.prop("P")
+    var Q = s.prop("Q")
+    var target = implies(implies(P, Q), implies(~Q, ~P))
+    var contraposition = s.theorem("contraposition", target)
+    var pq = contraposition.intro("pq")
+    var nq = contraposition.intro("nq")
+    var hp = contraposition.intro("hp")
+    c.check(contraposition.target().same_as(s.false_()), "introducing a negation leaves False")
+    contraposition.exact(contraposition.contradiction(nq, contraposition.use(pq, using=[hp])))
+    var result = contraposition.finish()
+    c.check(result.statement().same_as(target) and len(result.axioms()) == 0, "contraposition reconstructs its exact negated statement constructively")
+
+    var positive = s.theorem("double_negation", implies(P, ~~P))
+    hp = positive.intro()
+    var np = positive.intro()
+    positive.exact(positive.use(np, using=[hp]))
+    c.check(len(positive.finish().axioms()) == 0, "use eliminates a negative premise with checked evidence")
+
+    var reflexive = s.theorem("iff_reflexive", iff(P, P))
+    var t = reflexive.tactics()
+    c.check(reflexive.by(t.split().then(t.intro()).then(t.assumption()).require_closed()).status() == "solved", "equivalence works with composed split and intro tactics")
+    c.check(reflexive.finish().statement().same_as(iff(P, P)), "tactic completion retains iff instead of expanding its displayed statement")
+    var negative_tactic = s.theorem("negative_tactic", implies(~P, ~P))
+    np = negative_tactic.intro()
+    t = negative_tactic.tactics()
+    c.check(negative_tactic.by(t.intro()).status() == "progress", "intro tactic recognizes negation")
+    var negation_premises = negative_tactic.apply(np)
+    c.check(len(negation_premises) == 1 and negation_premises[0].target().same_as(P), "backward application of a negative fact exposes its positive premise")
+    negation_premises[0].assumption()
+    _ = negative_tactic.finish()
+
+    var symmetry = s.theorem("iff_symmetry", implies(iff(P, Q), iff(Q, P)))
+    var equivalence = symmetry.intro()
+    var directions = symmetry.split()
+    directions[0].exact(directions[0].right(equivalence))
+    directions[1].sorry()
+    var rejected = False
+    try:
+        _ = symmetry.finish()
+    except error:
+        rejected = error.kind == LibErrorKind.SHAPE
+    c.check(rejected, "a deferred equivalence direction blocks completion")
+    directions[1].resume()
+    directions[1].exact(directions[1].left(equivalence))
+    c.check(symmetry.finish().statement().same_as(implies(iff(P, Q), iff(Q, P))), "left and right expose the forward and backward implications")
+
+    # Real quantified proof, including independent witnesses in both directions.
+    var distributed = s.theorem("exists_or")
+    var A = distributed.type_var("A")
+    var F = distributed.var("F", arrow(A, s.prop_type()))
+    var G = distributed.var("G", arrow(A, s.prop_type()))
+    var x = distributed.bound_var("x", A)
+    distributed.goal(iff(exists(x, F(x) | G(x)), exists(x, F(x)) | exists(x, G(x))))
+    var halves = distributed.split()
+    var h = halves[0].intro()
+    var (w, hw) = halves[0].obtain(h)
+    var branches = halves[0].cases(hw)
+    branches[0].choose_left()
+    branches[0].witness(w)
+    branches[0].assumption()
+    branches[1].choose_right()
+    branches[1].witness(w)
+    branches[1].assumption()
+    h = halves[1].intro()
+    var sources = halves[1].cases(h)
+    var (u, hu) = sources[0].obtain(sources[0].fact(), "u")
+    sources[0].witness(u)
+    sources[0].choose_left()
+    sources[0].exact(hu)
+    var (v, hv) = sources[1].obtain(sources[1].fact(), "v")
+    sources[1].witness(v)
+    sources[1].choose_right()
+    sources[1].exact(hv)
+    c.check(len(distributed.finish().axioms()) == 0, "existential distribution over disjunction is proved as a genuine equivalence")
+
+    # New operations must compose with existing goal transport and checkpoints.
+    var alias = s.define("Negative", ~P, transparent=False)
+    var transported = s.theorem("transported", implies(~P, alias.symbol()))
+    np = transported.intro()
+    transported.unfold(alias)
+    var saved = transported.checkpoint()
+    _ = transported.intro()
+    transported.restore(saved)
+    hp = transported.intro()
+    transported.exact(transported.use(np, using=[hp]))
+    c.check(transported.finish().statement().same_as(implies(~P, alias.symbol())), "negation introduction preserves earlier transport across restore")
+
+    var generic = s.theorem("negative_rule")
+    var B = generic.type_var("B")
+    var y = generic.var("y", B)
+    var H = generic.var("H", arrow(B, s.prop_type()))
+    var negative = generic.given("negative", ~H(y))
+    var value = generic.given("value", H(y))
+    generic.goal(s.false_())
+    generic.exact(generic.contradiction(negative, value))
+    var negative_rule = generic.finish()
+    var consumer = s.theorem("consume_negative")
+    var C = consumer.type_var("C")
+    var z = consumer.var("z", C)
+    var K = consumer.var("K", arrow(C, s.prop_type()))
+    var hz = consumer.given("hz", K(z))
+    consumer.goal(implies(~K(z), s.false_()))
+    var nz = consumer.intro()
+    consumer.exact(consumer.use(negative_rule, terms=[z, K], using=[nz, hz]))
+    c.check(len(consumer.finish().axioms()) == 0, "generic negation evidence retains rigid consumer parameters")
+
+    var negative_identity = s.theorem("negative_identity")
+    var D = negative_identity.type_var("D")
+    var argument = negative_identity.var("argument", D)
+    var predicate = negative_identity.var("predicate", arrow(D, s.prop_type()))
+    var assumption = negative_identity.given("negative", ~predicate(argument))
+    negative_identity.goal(~predicate(argument))
+    negative_identity.exact(assumption)
+    var negative_fact = negative_identity.finish()
+    var Point = s.declare_type("Point")
+    var point = s.symbol("point", Point)
+    var predicate_ = s.symbol("predicate", arrow(Point, s.prop_type()))
+    var eliminate = s.theorem("generic_negative_elimination")
+    var npoint = eliminate.given("negative", ~predicate_(point))
+    var hpoint = eliminate.given("positive", predicate_(point))
+    eliminate.goal(s.false_())
+    eliminate.exact(eliminate.use(negative_fact, terms=[point, predicate_], using=[npoint, hpoint]))
+    c.check(len(eliminate.finish().axioms()) == 0, "use infers generic types while consuming a terminal negation")
+    var backward = s.theorem("generic_negative_application")
+    npoint = backward.given("negative", ~predicate_(point))
+    _ = backward.given("positive", predicate_(point))
+    backward.goal(s.false_())
+    var remaining = backward.apply(negative_fact, using=[npoint])
+    c.check(len(remaining) == 1 and remaining[0].target().same_as(predicate_(point)), "generic negative application infers from explicit premises and exposes the remaining condition")
+    remaining[0].assumption()
+    _ = backward.finish()
+
+    var invalid = s.theorem("invalid", P)
+    var local = s.proof()
+    np = local.assume(~P)
+    hp = local.assume(P)
+    rejected = False
+    try:
+        _ = invalid.contradiction(np, hp)
+    except error:
+        rejected = True
+    c.check(rejected and invalid.target().same_as(P), "contradiction refuses evidence from an unrelated proof context")
+    var mismatch = s.theorem("mismatched_contradiction")
+    np = mismatch.given("negative", ~P)
+    var hq = mismatch.given("positive", Q)
+    mismatch.goal(s.false_())
+    rejected = False
+    try:
+        _ = mismatch.contradiction(np, hq)
+    except error:
+        rejected = True
+    c.check(rejected and len(mismatch.obligations()) == 1, "contradiction checks the exact positive proposition")
+    var unproved = s.theorem("unproved", ~P)
+    _ = unproved.intro()
+    rejected = False
+    try:
+        unproved.exact(unproved.truth())
+    except error:
+        rejected = True
+    c.check(rejected and len(unproved.obligations()) == 1, "introducing negation does not prove its contradiction")
+    c.finish()

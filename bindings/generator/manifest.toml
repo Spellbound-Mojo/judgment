@@ -1,0 +1,204 @@
+# The prebuilt core's binding manifest (docs/content/spec/prebuilt-core.md, "Code generation").
+#
+# The generator reads the facade's API from `mojo doc` JSON of the modules
+# below and this manifest. Scope is every name the `judgment` facade imports
+# from `judgment_shell` and `scalar` (src/judgment/__init__.mojo), and the
+# Store names below (the "store" core variant). Every public overload of a
+# name in scope is bound, or listed in [skip] with a reason, or skipped by a
+# rule the generator states (internal constructors). The coverage gate
+# (`bindings/generator/generate.py --check`) fails otherwise.
+
+[abi]
+version = 6
+
+[source]
+package = "judgment_shell"
+facade = "src/judgment/__init__.mojo"
+modules = [
+    "tactic_data", "ws_session", "_ws_snapshots", "_ws_rows", "_ws_details", "_ws_transactions", "_ws_handles",
+    "_dag_proof", "_dag_proof_rules", "_dag_proof_state",
+    "_dag_proof_tactics", "_dag_refinement", "_dag_arithmetic", "_dag_authoring_builders", "_dag_constants",
+    "_dag_public", "stop",
+]
+
+# Other packages: their modules (`mojo doc` of `src/<package>/<module>.mojo`), the names in scope beyond the
+# facade's (`names`), and the core variant they need. A name's declaration is looked up in the module the
+# package's `__init__.mojo` imports it from.
+[source.packages.scalar]
+modules = ["_dag_api", "_dag_class_split", "_dag_natives", "_dag_numeric_api", "_filter_core", "_numeric_types"]
+
+[source.packages.judgment_core]
+modules = ["literal_values", "inspect"]
+
+[source.packages.judgment_store]
+modules = ["theorem_library", "_identity_types", "article_source", "_dag_interpret_terms", "_dag_interpret_proofs"]
+names = [
+    "Library", "LibraryChange", "Article", "write_article",
+    "TypeImage", "PreparedInterpretation", "prepare_interpretation",
+    "transport_term", "transport_type", "transport_scoped_term", "reuse",
+]
+variant = "store"
+
+# Ownership of every type that crosses the boundary, in handle-kind order (append only: the kind numbers are
+# part of the ABI).
+#   session   the session itself; its handle is a registry id
+#   movable   a session-owned value with one owner (a client object owns its slot)
+#   copyable  a session-owned immutable value (copies share one slot)
+#   data      a value that belongs to no session; it lives in the process-wide data arena
+#   object    a movable value that belongs to no session (a profile, a library); a process-wide table holds
+#             it, and a call claims it as it claims a session (`copy = true`: the type is Copyable, and a copy
+#             is a new object)
+#   record    a value struct with public fields, copied across the boundary in the value encoding; the
+#             clients mirror it field by field (`custom = true`: the core and the clients code it by hand)
+# `opaque = true` marks a type outside the facade's names that facade methods take or return; it crosses as a
+# handle and its own methods are not bound in version 1. `copy = false` marks a data type that is only movable:
+# it can be returned but not passed back in. `package` names a type's package when it is not the facade's;
+# `variant = "store"` puts the type, and every binding that uses it, in the Store variant of the core.
+[types]
+Session = { ownership = "session" }
+Expr = { ownership = "copyable" }
+TypeExpr = { ownership = "copyable" }
+Fact = { ownership = "copyable" }
+Step = { ownership = "copyable" }
+Frame = { ownership = "copyable" }
+Goal = { ownership = "copyable" }
+Focus = { ownership = "copyable" }
+BinderFocus = { ownership = "copyable" }
+Transformation = { ownership = "copyable" }
+Suggestion = { ownership = "copyable" }
+Tactic = { ownership = "copyable" }
+Tactics = { ownership = "copyable" }
+Checkpoint = { ownership = "copyable" }
+Class = { ownership = "copyable" }
+Constant = { ownership = "copyable" }
+Definition = { ownership = "copyable" }
+Specification = { ownership = "copyable" }
+Subset = { ownership = "copyable" }
+TypeConstructor = { ownership = "copyable" }
+Arithmetic = { ownership = "copyable" }
+ArithmeticLaws = { ownership = "copyable" }
+ProofRecipe = { ownership = "copyable" }
+TheorySnapshot = { ownership = "copyable" }
+Transaction = { ownership = "copyable" }
+Proof = { ownership = "movable" }
+Calculation = { ownership = "movable" }
+Refinement = { ownership = "movable" }
+Retained = { ownership = "movable" }
+AxiomBuilder = { ownership = "movable" }
+DefinitionBuilder = { ownership = "movable" }
+ClassBuilder = { ownership = "movable" }
+ConstantBuilder = { ownership = "movable" }
+SubsetBuilder = { ownership = "movable" }
+InstanceDefinitionBuilder = { ownership = "movable" }
+ExprData = { ownership = "data" }
+TypeData = { ownership = "data" }
+TacticData = { ownership = "data" }
+GoalData = { ownership = "data" }
+Candidate = { ownership = "data" }
+TacticReport = { ownership = "data" }
+Snapshot = { ownership = "data" }
+Declaration = { ownership = "copyable", opaque = true }
+ClaimAttachment = { ownership = "copyable", opaque = true }
+Dependency = { ownership = "data", opaque = true }
+TheoremExport = { ownership = "data", opaque = true }
+ProfileMarker = { ownership = "data", opaque = true }
+TheoremIdentity = { ownership = "data", opaque = true }
+StopSignal = { ownership = "data", opaque = true }
+ScalarProfile = { ownership = "object", package = "scalar" }
+PolyTheory = { ownership = "object", package = "scalar" }
+ScalarLibrary = { ownership = "object", package = "scalar" }
+ModelTheory = { ownership = "object", package = "scalar" }
+NativeNames = { ownership = "object", package = "scalar", copy = true }
+Library = { ownership = "object", package = "judgment_store", variant = "store" }
+ProfileLevel = { ownership = "record", package = "scalar" }
+GuardDecision = { ownership = "record", package = "scalar" }
+ScalarRelation = { ownership = "record", package = "scalar" }
+ScalarAtom = { ownership = "record", package = "scalar" }
+ExactValue = { ownership = "record", package = "scalar" }
+ExactPoint = { ownership = "record", package = "scalar" }
+FilterConfig = { ownership = "record", package = "scalar" }
+FilterVerdict = { ownership = "record", package = "scalar" }
+NumericValue = { ownership = "record", package = "scalar" }
+InfiniteClass = { ownership = "record", package = "scalar" }
+ComplexBall = { ownership = "record", package = "apn_mojo.complex_ball", custom = true }
+LiteralImpl = { ownership = "record", package = "judgment_core" }
+LiteralOp = { ownership = "record", package = "judgment_core" }
+LiteralLaw = { ownership = "record", package = "judgment_core" }
+LiteralValue = { ownership = "record", package = "judgment_core", custom = true }
+PolyTerm = { ownership = "record", package = "judgment_core", custom = true }
+PolyValue = { ownership = "record", package = "judgment_core", custom = true }
+Identity = { ownership = "record", package = "judgment_store", variant = "store" }
+Reference = { ownership = "record", package = "judgment_store", variant = "store" }
+TheoremInfo = { ownership = "record", package = "judgment_store", variant = "store" }
+LibraryRecheck = { ownership = "record", package = "judgment_store", variant = "store" }
+LibraryChange = { ownership = "object", package = "judgment_store", variant = "store" }
+Article = { ownership = "object", package = "judgment_store", variant = "store" }
+TransferResult = { ownership = "movable", package = "scalar" }
+Reified = { ownership = "record", package = "scalar" }
+ClassCase = { ownership = "record", package = "scalar" }
+TypeImage = { ownership = "record", package = "judgment_store", variant = "store", field_sessions = { constructor = "source", parameters = "target", body = "target" } }
+PreparedInterpretation = { ownership = "object", package = "judgment_store", variant = "store" }
+
+# Methods bound on a type outside the facade's names (its other methods wait for a later slice).
+[methods]
+StopSignal = ["__init__", "request", "requested"]
+Identity = ["from_hex"]
+
+# Generic methods: one substitution or a list. The first keeps the original C name;
+# additional specializations append their type names.
+[monomorphize]
+"Session.import_theorem(S, String)" = [{ S = "Library" }, { S = "Article" }]
+"Session.import_theorems(S, List[String])" = [{ S = "Library" }, { S = "Article" }]
+
+# Parts: shims that compile into their own object, by facade function or `Type.method` name (the heavy Scalar
+# entry points pull most of Scalar into their object; apart, the light shims' objects stay cached).
+[parts]
+scalar_build = ["build_scalar", "build_scalar_poly", "build_library", "session"]
+scalar_model = ["build_classical", "build_model", "build_bridges", "build_classes", "build_analysis"]
+scalar_numeric = ["evaluate", "decide", "refute"]
+scalar_symbolic = ["transfer", "reify", "identity", "literal_facts", "class_split", "to_guard", "is_generic"]
+store_publication = ["Library.create", "LibraryChange.base", "LibraryChange.add", "LibraryChange.add_snapshot",
+                     "LibraryChange.replace", "LibraryChange.withdraw", "LibraryChange.publish", "LibraryChange.rebase"]
+store_article = ["Article.open", "Article.write", "Article.theorems", "write_article", "LibraryChange.add_article"]
+store_interpret = ["prepare_interpretation", "PreparedInterpretation.type_", "PreparedInterpretation.term",
+                   "PreparedInterpretation.scoped_term", "PreparedInterpretation.bind_literal",
+                   "transport_type", "transport_term", "transport_scoped_term", "reuse"]
+
+# C names for overloads, replacing the generated suffix of argument types. Key: the overload key the generator
+# prints (`Type.method(argument types)`).
+[names]
+"session(ScalarProfile, List[String], UInt64)" = "jd_scalar_session"
+
+# Overloads not bound in version 1, with the reason. Keys as in [names].
+[skip]
+"ScalarLibrary.index(Session, Budget)" = "returns the library's internal index (LibraryIndex), which is not in the facade's names"
+"Library.resolve(List[String], Budget)" = "TheoremSource's import protocol; Session.import_theorem(s) calls it"
+"Library.declare(List[TheoremIdentity], DagWriter, ImportBase, Budget)" = "TheoremSource's import protocol; Session.import_theorem(s) calls it"
+
+"Library.open_io(String, Optional[Identity])" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"Library.create_io(String, String)" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"Library.is_current_io()" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"Library.snapshot_io(UInt64, Int)" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"Library.profile_snapshot_io(UInt64)" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"Library.recheck_io(UInt64, Int)" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"LibraryChange.__init__(Library)" = "use Library.change(), which shares the base version without consuming its handle"
+"LibraryChange.add_snapshot_io(Snapshot, String, UInt64)" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"LibraryChange.publish_io()" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"LibraryChange.rebase_io()" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"Article.__init__(Library, String)" = "internal ownership constructor; Article.open acquires and owns its temporary directory"
+"Article.open_io(String, String, String, String)" = "native fp_mojo IO composition; foreign clients use the synchronous adapter"
+"Article.resource(String, String, String, String)" = "native fp_mojo resource scope; foreign clients own Article's temporary files through its object lifetime"
+"Article.resolve(List[String], Budget)" = "TheoremSource's import protocol; Session.import_theorem(s) calls it"
+"Article.declare(List[TheoremIdentity], DagWriter, ImportBase, Budget)" = "TheoremSource's import protocol; Session.import_theorem(s) calls it"
+"PreparedInterpretation.bind_eliminated_rational(Session, Session, Snapshot, Declaration, EliminationRational, Budget)" = "takes internal EliminationRational conversion-elimination record, not in the facade's names"
+
+# Python: overloads one Python call could not tell apart, left out of the Python dispatch because another
+# overload takes every value they take, with the same result (the clients' tests check that it is the same).
+[python_shadowed]
+"Arithmetic.rational(Int, Int)" = "Arithmetic.rational(Integer, Integer)"
+
+# Python: a machine-integer overload and its apn twin, told apart by range: an `int` in the Int64 range calls
+# the first, as a Mojo integer literal would, and any other `int` the second. They differ in the facade
+# (`number(Int)` also builds symbolic numerals and charges no work), so neither may shadow the other.
+[python_ranged]
+"Arithmetic.number(Int)" = "Arithmetic.number(Integer)"

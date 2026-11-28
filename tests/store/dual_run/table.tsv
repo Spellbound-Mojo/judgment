@@ -1,0 +1,33 @@
+article	profile	old	dag	exports	note
+.cache/opentheory/axiom-choice-1.8/axiom-choice.art	classical	accept	accept	equal	-
+.cache/opentheory/axiom-choice-1.8/axiom-choice.art	none	accept	accept	differ	-
+.cache/opentheory/axiom-extensionality-1.9/axiom-extensionality.art	classical	accept	accept	equal	-
+.cache/opentheory/axiom-extensionality-1.9/axiom-extensionality.art	none	accept	accept	differ	-
+.cache/opentheory/bool-class-1.26/bool-class.art	classical	accept	accept	equal	-
+.cache/opentheory/bool-class-1.26/bool-class.art	none	accept	accept	differ	-
+.cache/opentheory/bool-def-1.11/bool-def.art	classical	accept	accept	equal	-
+.cache/opentheory/bool-def-1.11/bool-def.art	none	accept	accept	differ	-
+.cache/opentheory/bool-ext-1.12/bool-ext.art	classical	accept	accept	differ	old-reader assumption accounting: the old reader stops listing the article's axiom ⊢ ∀t. t ⇒ t (line 1473) as an assumption at line 1721; convert-dag declares it, as the article states it
+.cache/opentheory/bool-ext-1.12/bool-ext.art	none	accept	accept	differ	-
+.cache/opentheory/bool-int-1.18/bool-int.art	classical	accept	accept	equal	-
+.cache/opentheory/bool-int-1.18/bool-int.art	none	accept	accept	differ	-
+tests/store/corpus/article_checked_abs_erased_variable.art	classical	refuse FORMAT	accept	-	-
+tests/store/corpus/article_checked_abs_erased_variable.art	none	refuse FORMAT	accept	-	-
+tests/store/corpus/article_checked_expanded_choice.art	classical	accept	accept	equal	-
+tests/store/corpus/article_checked_expanded_choice.art	none	accept	accept	differ	-
+tests/store/corpus/article_checked_expanded_eta.art	classical	accept	accept	equal	-
+tests/store/corpus/article_checked_expanded_eta.art	none	accept	accept	differ	-
+tests/store/corpus/article_checked_extra_type.art	classical	refuse FORMAT	accept	-	-
+tests/store/corpus/article_checked_extra_type.art	none	refuse FORMAT	accept	-	-
+tests/store/corpus/article_checked_forall.art	classical	accept	accept	equal	-
+tests/store/corpus/article_checked_forall.art	none	accept	accept	differ	-
+tests/store/corpus/article_checked_pragma.art	classical	accept	accept	equal	-
+tests/store/corpus/article_checked_pragma.art	none	accept	accept	equal	-
+tests/store/corpus/article_checked_reuse_local.art	classical	accept	accept	equal	-
+tests/store/corpus/article_checked_reuse_local.art	none	accept	accept	equal	-
+tests/store/corpus/article_checked_specification.art	classical	accept	accept	equal	-
+tests/store/corpus/article_checked_specification.art	none	accept	accept	equal	-
+tests/store/corpus/article_checked_type_erased_parameter.art	classical	accept	accept	equal	-
+tests/store/corpus/article_checked_type_erased_parameter.art	none	accept	accept	equal	-
+tests/store/corpus/article_machine_whitespace_budget.art	classical	accept	accept	equal	-
+tests/store/corpus/article_machine_whitespace_budget.art	none	accept	accept	equal	-

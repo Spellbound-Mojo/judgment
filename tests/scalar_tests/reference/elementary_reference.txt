@@ -1,0 +1,114 @@
+== values on branch cuts
+log(-2.0) = 0.693147180559945 + 3.14159265358979i   [agrees with the above side]
+sqrt(-2.0) = 8.07511488935637e-62 + 1.4142135623731i   [agrees with the above side]
+arcsin(2.0) = 1.5707963267949 + -1.31695789692482i   [agrees with the below side]
+arcsin(-2.0) = -1.5707963267949 + 1.31695789692482i   [agrees with the above side]
+arccos(2.0) = 0.0 + 1.31695789692482i   [agrees with the below side]
+arccos(-2.0) = 3.14159265358979 + -1.31695789692482i   [agrees with the above side]
+arctan(0.0 + 2.0i) = 1.5707963267949 + 0.549306144334055i   [agrees with the right side]
+arctan(0.0 + -2.0i) = -1.5707963267949 + -0.549306144334055i   [agrees with the left side]
+arccot(0.0 + 0.5i) = -1.5707963267949 + -0.549306144334055i   [agrees with the left side]
+arccot(0.0 + -0.5i) = 1.5707963267949 + 0.549306144334055i   [agrees with the right side]
+arcsec(0.5) = 0.0 + 1.31695789692482i   [agrees with the above side]
+arcsec(-0.5) = 3.14159265358979 + -1.31695789692482i   [agrees with the below side]
+arccsc(0.5) = 1.5707963267949 + -1.31695789692482i   [agrees with the above side]
+arccsc(-0.5) = -1.5707963267949 + 1.31695789692482i   [agrees with the below side]
+arcsinh(0.0 + 2.0i) = 1.31695789692482 + 1.5707963267949i   [agrees with the right side]
+arcsinh(0.0 + -2.0i) = -1.31695789692482 + -1.5707963267949i   [agrees with the left side]
+arccosh(0.5) = 7.1893197954498e-62 + 1.0471975511966i   [agrees with the above side]
+arccosh(-0.5) = 1.35524297245498e-62 + 2.0943951023932i   [agrees with the above side]
+arccosh(-2.0) = 1.31695789692482 + 3.14159265358979i   [agrees with the above side]
+arctanh(2.0) = 0.549306144334055 + -1.5707963267949i   [agrees with the below side]
+arctanh(-2.0) = -0.549306144334055 + 1.5707963267949i   [agrees with the above side]
+arccoth(0.5) = 0.549306144334055 + -1.5707963267949i   [agrees with the above side]
+arccoth(-0.5) = -0.549306144334055 + 1.5707963267949i   [agrees with the below side]
+arcsech(2.0) = 7.1893197954498e-62 + 1.0471975511966i   [agrees with the below side]
+arcsech(-0.5) = 1.31695789692482 + 3.14159265358979i   [agrees with the below side]
+arcsech(-2.0) = 1.35524297245498e-62 + 2.0943951023932i   [agrees with the below side]
+arccsch(0.0 + 0.5i) = -1.31695789692482 + -1.5707963267949i   [agrees with the left side]
+arccsch(0.0 + -0.5i) = 1.31695789692482 + 1.5707963267949i   [agrees with the right side]
+== values at special points
+log(0.0) = -inf
+log(1.0) = 0.0
+log(-1.0) = 0.0 + 3.14159265358979i
+log(0.0 + 1.0i) = 0.0 + 1.5707963267949i
+sqrt(0.0) = 0.0
+sqrt(-1.0) = 5.70996849712435e-62 + 1.0i
+sqrt(0.0 + 1.0i) = 0.707106781186548 + 0.707106781186548i
+sqrt(0.0 + -1.0i) = 0.707106781186548 + -0.707106781186548i
+exp(0.0) = 1.0
+exp(0.0 + 3.14159265358979i) = -1.0 + 1.14199369942487e-61i
+sin(0.523598775598299) = 0.5
+cos(1.0471975511966) = 0.5
+tan(0.785398163397448) = 1.0
+arcsin(1.0) = 1.5707963267949
+arcsin(-1.0) = -1.5707963267949
+arccos(1.0) = 0.0
+arccos(-1.0) = 3.14159265358979
+arctan(1.0) = 0.785398163397448
+arccot(0.0) = 1.5707963267949
+arcsec(1.0) = 0.0
+arcsec(-1.0) = 3.14159265358979
+arccsc(1.0) = 1.5707963267949
+arccsc(-1.0) = -1.5707963267949
+arcsinh(0.0 + 1.0i) = 0.0 + 1.5707963267949i
+arcsinh(0.0 + -1.0i) = 0.0 + -1.5707963267949i
+arccosh(1.0) = 0.0
+arccosh(-1.0) = 0.0 + 3.14159265358979i
+arccosh(0.0) = 1.63018701190762e-123 + 1.5707963267949i
+arctanh(0.0) = 0.0
+arccoth(0.0) = 0.0 + 1.5707963267949i
+arcsech(1.0) = 0.0
+arcsech(0.0) = pole or undefined in mpmath (see the theory page)
+arccsch(0.0 + 1.0i) = 0.0 + -1.5707963267949i
+== identities on boundary rays: holds (the composite returns z) or fails
+arcsin(sin z) at z = 1.5707963267949 + -1.0i: holds
+arcsin(sin z) at z = 1.5707963267949 + 1.0i: fails
+arcsin(sin z) at z = -1.5707963267949 + 1.0i: holds
+arcsin(sin z) at z = -1.5707963267949 + -1.0i: fails
+arcsin(sin z) at z = 0.333333333333333 + 2.0i: holds
+arctan(tan z) at z = 1.5707963267949 + 1.0i: holds
+arctan(tan z) at z = 1.5707963267949 + -1.0i: fails
+arctan(tan z) at z = -1.5707963267949 + -1.0i: holds
+arctan(tan z) at z = -1.5707963267949 + 1.0i: fails
+arctan(tan z) at z = 0.333333333333333 + -2.0i: holds
+== limits along rays: f(r theta), r -> infinity
+function               plus_one              minus_one                 plus_i                minus_i                     q1                     q2                     q3                     q4      complex infinity
+exp                      D(1.0)                    0.0                    IND                    IND                   CINF                    0.0                    0.0                   CINF                   IND
+log                      D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                D(1.0)
+sqrt                     D(1.0)          D(0.0 + 1.0i) D(0.707106781186548 + 0.707106781186548i) D(0.707106781186548 + -0.707106781186548i) D(0.923879532511287 + 0.38268343236509i) D(0.38268343236509 + 0.923879532511287i) D(0.38268343236509 + -0.923879532511287i) D(0.923879532511287 + -0.38268343236509i)                  CINF
+sin                         IND                    IND          D(0.0 + 1.0i)         D(0.0 + -1.0i)                   CINF                   CINF                   CINF                   CINF                   IND
+cos                         IND                    IND                 D(1.0)                 D(1.0)                   CINF                   CINF                   CINF                   CINF                   IND
+tan                         IND                    IND             0.0 + 1.0i            0.0 + -1.0i             0.0 + 1.0i             0.0 + 1.0i            0.0 + -1.0i            0.0 + -1.0i                   IND
+cot                         IND                    IND            0.0 + -1.0i             0.0 + 1.0i            0.0 + -1.0i            0.0 + -1.0i             0.0 + 1.0i             0.0 + 1.0i                   IND
+sec                         IND                    IND                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                   IND
+csc                         IND                    IND                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                   IND
+sinh                     D(1.0)                D(-1.0)                    IND                    IND                   CINF                   CINF                   CINF                   CINF                   IND
+cosh                     D(1.0)                 D(1.0)                    IND                    IND                   CINF                   CINF                   CINF                   CINF                   IND
+tanh                        1.0                   -1.0                    IND                    IND                    1.0                   -1.0                   -1.0                    1.0                   IND
+coth                        1.0                   -1.0                    IND                    IND                    1.0                   -1.0                   -1.0                    1.0                   IND
+sech                        0.0                    0.0                    IND                    IND                    0.0                    0.0                    0.0                    0.0                   IND
+csch                        0.0                    0.0                    IND                    IND                    0.0                    0.0                    0.0                    0.0                   IND
+arcsin           D(0.0 + -1.0i)          D(0.0 + 1.0i)          D(0.0 + 1.0i)         D(0.0 + -1.0i)          D(0.0 + 1.0i)          D(0.0 + 1.0i)         D(0.0 + -1.0i)         D(0.0 + -1.0i)                  CINF
+arccos            D(0.0 + 1.0i)         D(0.0 + -1.0i)         D(0.0 + -1.0i)          D(0.0 + 1.0i)         D(0.0 + -1.0i)         D(0.0 + -1.0i)          D(0.0 + 1.0i)          D(0.0 + 1.0i)                  CINF
+arctan          1.5707963267949       -1.5707963267949        1.5707963267949       -1.5707963267949        1.5707963267949       -1.5707963267949       -1.5707963267949        1.5707963267949                   IND
+arccot                      0.0                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                   0.0
+arcsec          1.5707963267949        1.5707963267949        1.5707963267949        1.5707963267949        1.5707963267949        1.5707963267949        1.5707963267949        1.5707963267949       1.5707963267949
+arccsc                      0.0                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                   0.0
+arcsinh                  D(1.0)                D(-1.0)                 D(1.0)                D(-1.0)                 D(1.0)                D(-1.0)                D(-1.0)                 D(1.0)                  CINF
+arccosh                  D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                 D(1.0)                D(1.0)
+arctanh  0.0 + -1.5707963267949i 0.0 + 1.5707963267949i 0.0 + 1.5707963267949i 0.0 + -1.5707963267949i 0.0 + 1.5707963267949i 0.0 + 1.5707963267949i 0.0 + -1.5707963267949i 0.0 + -1.5707963267949i                   IND
+arccoth                     0.0                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                   0.0
+arcsech  0.0 + 1.5707963267949i 0.0 + 1.5707963267949i 0.0 + -1.5707963267949i 0.0 + 1.5707963267949i 0.0 + -1.5707963267949i 0.0 + -1.5707963267949i 0.0 + 1.5707963267949i 0.0 + 1.5707963267949i                   IND
+arccsch                     0.0                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                    0.0                   0.0
+== general powers at infinite exponents: z^(r theta), r -> infinity (raw limits)
+base                   plus_one              minus_one                 plus_i                minus_i                     q1                     q2                     q3                     q4      complex infinity
+2                        D(1.0)                    0.0                    IND                    IND                   CINF                    0.0                    0.0                   CINF                   IND
+1/2                         0.0                 D(1.0)                    IND                    IND                    0.0                   CINF                   CINF                    0.0                   IND
+-2                         CINF                    0.0                    0.0                   CINF                    0.0                    0.0                   CINF                   CINF                   IND
+-1/2                        0.0                   CINF                    0.0                   CINF                    0.0                    0.0                   CINF                   CINF                   IND
+e                        D(1.0)                    0.0                    IND                    IND                   CINF                    0.0                    0.0                   CINF                   IND
+i                           IND                    IND                    0.0                 D(1.0)                    0.0                    0.0                   CINF                   CINF                   IND
+2i                         CINF                    0.0                    0.0                   CINF                    0.0                    0.0                   CINF                   CINF                   IND
+-1                          IND                    IND                    0.0                 D(1.0)                    0.0                    0.0                   CINF                   CINF                   IND
+1                           1.0                    1.0                    1.0                    1.0                    1.0                    1.0                    1.0                    1.0                   1.0

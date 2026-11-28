@@ -1,0 +1,45 @@
+name: core-test
+
+# The prebuilt core's gate (docs/content/spec/prebuilt-core.md): build both core
+# variants, then the Mojo and Python clients' tests and the Python documentation
+# examples. On demand only (a user decision): start it from the Actions tab.
+# Building the cores takes about 50 minutes of compiler time the first time;
+# the compiled parts are cached between runs, and build_core.py reuses each
+# part whose own key (toolchain, packages, generated sources) still matches.
+on:
+  workflow_dispatch:
+
+jobs:
+  core-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        with:
+          pixi-version: v0.84.1
+          cache: true
+          locked: true
+      - name: Build the packages (with the Store)
+        run: pixi run build-store
+      # A part's object is reused when build_core.py's key for it matches; a key
+      # from an older run is only a starting point (stale objects are rebuilt and
+      # dropped), so any earlier cache is worth restoring.
+      - name: Restore the compiled core parts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/prebuilt-core/obj
+          key: prebuilt-core-obj-${{ hashFiles('pixi.lock', 'src/**/*.mojo', 'bindings/core/*.mojo') }}
+          restore-keys: prebuilt-core-obj-
+      # One compiler at a time: a part peaks at about 4.5 GiB, and a hosted
+      # runner for a private repository has about 7 GB.
+      - name: Build both cores
+        run: pixi run python bindings/build_core.py --variant all --jobs 1
+      - name: Save the compiled core parts
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/prebuilt-core/obj
+          key: prebuilt-core-obj-${{ hashFiles('pixi.lock', 'src/**/*.mojo', 'bindings/core/*.mojo') }}
+      - name: core-test (both variants)
+        run: pixi run core-test

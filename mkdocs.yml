@@ -1,0 +1,223 @@
+site_name: judgment
+site_description: A Mojo library for typed symbolic expressions, theories, and checked
+  mathematical proofs.
+site_url: https://spellbound-mojo.github.io/judgment/
+repo_url: https://github.com/Spellbound-Mojo/judgment
+docs_dir: docs/content
+site_dir: .cache/docs-site
+use_directory_urls: true
+strict: true
+theme:
+  name: null
+  custom_dir: docs/theme
+  static_templates:
+  - 404.html
+plugins:
+- search:
+    lang: en
+    min_search_length: 2
+hooks:
+- docs/hooks.py
+markdown_extensions:
+- admonition
+- attr_list
+- md_in_html
+- def_list
+- fenced_code
+- tables
+- pymdownx.arithmatex:
+    generic: true
+- toc:
+    permalink: true
+- codehilite:
+    guess_lang: false
+not_in_nav: '/search.md
+
+  /library/search.md
+
+  /scalar/search.md
+
+  /store/search.md
+
+  '
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+watch:
+- src
+- docs/examples
+- docs/examples.json
+nav:
+- Welcome: index.md
+- Get Started:
+  - Why HOL?: architecture/why-hol.md
+  - Getting started: guides/getting-started.md
+  - Use in your project: guides/your-project.md
+  - Proofs from Python: guides/python.md
+  - The prebuilt core: guides/prebuilt-core.md
+  - Capabilities and limits: guides/status.md
+  - Troubleshooting: guides/troubleshooting.md
+- Tutorials:
+  - Overview & learning paths: tutorials/index.md
+  - Part 1 — Core proofs:
+    - 1.1 Prove your first theorem: tutorials/first-proof.md
+    - 1.2 Prove by cases: tutorials/proof-by-cases.md
+    - 1.3 Talk about arbitrary values: tutorials/quantified-theorems.md
+    - 1.4 Rewrite with a reason: tutorials/rewriting.md
+    - 1.5 Write an equality calculation: tutorials/calculations.md
+    - 1.6 Reuse a theorem: tutorials/reusing-theorems.md
+    - 1.7 Define names and track assumptions: tutorials/theories.md
+    - 1.8 Inspect and repair a proof: tutorials/proof-debugging.md
+    - 1.9 See what remains to prove: tutorials/inspecting-progress.md
+  - Part 2 — Structuring proofs & automation:
+    - 2.1 Negation, equivalence, and witnesses: tutorials/logic-and-witnesses.md
+    - 2.2 Claims, abbreviations, and binders: tutorials/structuring-proofs.md
+    - 2.3 Conditional rewrites and calculations: tutorials/conditional-algebra.md
+    - 2.4 Tactics, proof holes, and discovery: tutorials/tactics-and-automation.md
+    - 2.5 Tactic combinators and deferred rewrites: tutorials/tactic-combinators.md
+    - 2.6 Checked term transformations: tutorials/term-transformations.md
+    - 2.7 Admissions and sealed theories: tutorials/admissions-and-snapshots.md
+  - Part 3 — Types & type classes:
+    - 3.1 Instantiate polymorphic theorems: tutorials/polymorphic-reuse.md
+    - 3.2 Define nonempty subset types: tutorials/subset-types.md
+    - 3.3 Specifications, overloading, and classes: tutorials/classes-and-overloading.md
+    - 3.4 Class hierarchies, subsets, and custom ACU: tutorials/classes-and-acu.md
+  - Part 4 — Symbolic math, Scalar & naturals:
+    - 4.1 Exact arithmetic and polynomials: tutorials/arithmetic.md
+    - 4.1a Arithmetic law setup: tutorials/arithmetic-setup.md
+    - 4.2 Extended complex numbers with Scalar: tutorials/scalar-basics.md
+    - 4.3 Guarded algebra, polynomials, and library: tutorials/scalar-algebra-and-library.md
+    - 4.4 Numeric evaluation and refutation: tutorials/scalar-numeric-filter.md
+    - 4.5 Natural numbers and primitive recursion: tutorials/natural-numbers.md
+  - Part 5 — Concurrency, libraries & integration:
+    - 5.1 Transactions, snapshots, and forks: tutorials/scoped-work.md
+    - 5.2 Work budgets, proof forks, and cancellation: tutorials/budgets-and-forks.md
+    - 5.3 Concurrent proof search and lemmas: tutorials/concurrent-search.md
+    - 5.4 Save and reopen a binary library: tutorials/saving-libraries.md
+    - 5.5 Evolve a library and external claims: tutorials/evolving-libraries.md
+    - 5.6 Snapshot publication, replace, and auditing: tutorials/advanced-store-audit.md
+    - 5.7 Exchange proofs with OpenTheory: tutorials/opentheory.md
+    - 5.8 Verify an exported proof in Isabelle/HOL: tutorials/verify-in-isabelle.md
+    - 5.9 Transport theorems with interpretations: tutorials/theory-interpretations.md
+    - 5.10 Check a symbolic transformation: tutorials/certified-rewrite.md
+    - 5.11 Check a promised conclusion: tutorials/checking-proofs.md
+    - 5.12 Memory limits, spill, and judgment_mathlib: tutorials/scale-and-mathlib.md
+- How-to Guides:
+  - Quick reference: guides/quick-reference.md
+  - Writing proofs: library/guides/proof-authoring.md
+  - Scalar workflows: guides/scalar-workflows.md
+  - Proof libraries & OpenTheory:
+    - Overview: store/guides/index.md
+    - What a proof library is: store/guides/concepts.md
+    - Publishing a library: store/guides/publishing.md
+    - Loading a library: store/guides/loading.md
+    - Changing a library: store/guides/changing.md
+    - External claims: store/guides/claims.md
+    - Re-checking: store/guides/rechecking.md
+    - Importing articles: store/guides/importing-articles.md
+    - Operating a library: store/guides/operations.md
+  - Using judgment_mathlib:
+    - Overview: judgment_mathlib/index.md
+    - Proof correspondence: judgment_mathlib/proof-correspondence.md
+- API Reference:
+  - Using the API: guides/api.md
+  - Core facade (judgment / judgment_shell): library/reference/judgment_shell.md
+  - Scalar:
+    - Scalar API: scalar/reference/scalar.md
+    - Numeric semantics: scalar/reference/numeric.md
+    - Theorem library: scalar/reference/library.md
+  - Store (judgment_store): store/reference/judgment_store.md
+  - Optional packages:
+    - judgment_nat: reference/judgment_nat.md
+    - judgment_search: reference/judgment_search.md
+  - Low-level kernel & storage:
+    - judgment_core: reference/judgment_core.md
+    - termbank: reference/termbank.md
+- Concepts & Theory:
+  - Concepts overview: guides/concepts.md
+  - Logic & kernel theory:
+    - Overview: theory/index.md
+    - Syntax: theory/syntax.md
+    - Typing: theory/typing.md
+    - Deduction: theory/deduction.md
+    - Sequents: theory/sequents.md
+    - Semantics: theory/semantics.md
+    - Conversion: theory/conversion.md
+    - Type definitions, overloading, and classes: theory/classes.md
+    - The scalar carrier: theory/scalar.md
+    - Polynomials: theory/polynomials.md
+    - Checking at the boundary: theory/checking.md
+    - Local checking: theory/local-checking.md
+    - Certificates: theory/certificates.md
+    - Analysis: theory/analysis.md
+    - Natural numbers: theory/naturals.md
+    - References: theory/references.md
+  - Scalar mathematical theory:
+    - Overview: scalar/theory/index.md
+    - The carrier: scalar/theory/carrier.md
+    - Axioms: scalar/theory/axioms.md
+    - Order and domains: scalar/theory/order.md
+    - Powers and roots: scalar/theory/powers.md
+    - Exponential and logarithm: scalar/theory/exp-log.md
+    - Elementary functions: scalar/theory/elementary.md
+    - Polynomials over Scalar: scalar/theory/polynomials.md
+    - Indexed algebraic library: scalar/theory/library.md
+    - Numeric semantics: scalar/theory/numeric.md
+    - The HOL model and bridges: scalar/theory/bridges.md
+    - References: scalar/theory/references.md
+  - Proof authoring theory:
+    - Overview: library/theory/index.md
+    - Recipes: library/theory/recipes.md
+    - Derived rules: library/theory/derived-rules.md
+    - Matching and metavariables: library/theory/matching.md
+    - Guards and supports: library/theory/guards.md
+    - The theorem store: library/theory/store.md
+    - Evidence labels and external claims: library/theory/labels.md
+    - Conversions: library/theory/conversions.md
+    - Law bundles: library/theory/bundles.md
+    - References: library/theory/references.md
+  - Proof library & interchange theory:
+    - Overview: store/theory/index.md
+    - Identity across kernels: store/theory/identity.md
+    - Bundles and import: store/theory/bundles.md
+    - Theory interpretations: store/theory/interpretations.md
+    - Eliminating conversion: store/theory/elimination.md
+    - OpenTheory export and import: store/theory/opentheory.md
+    - Proof libraries: store/theory/library.md
+    - References: store/theory/references.md
+- Architecture & Wire Format:
+  - System architecture:
+    - Overview: architecture/overview.md
+    - Architecture note: architecture/note.md
+    - Design principles: architecture/principles.md
+    - Packages and dependencies: architecture/packages.md
+    - Integration contracts: architecture/integration.md
+    - The logic: architecture/logic.md
+    - The scalar profile: architecture/semantics.md
+    - Checking and evidence: architecture/checking.md
+    - The trusted base: architecture/trusted-base.md
+    - Kernel retained storage: architecture/kernel-retained-storage.md
+    - One judgment for sequent and ND rows: architecture/bridge-rules.md
+  - Component architecture:
+    - Proof authoring & library: library/architecture/overview.md
+    - Scalar architecture: scalar/architecture/overview.md
+    - Scalar conformance checklist: scalar/architecture/conformance.md
+    - Store overview: store/architecture/overview.md
+    - Subject placement and publication: store/architecture/subject-layout.md
+    - Article conversion: store/architecture/article-conversion.md
+    - Publication: store/architecture/page-publication.md
+    - Bounded parallel article file input: store/architecture/parallel-file-input.md
+  - Binary library wire format:
+    - Overview and conformance: store/format/index.md
+    - Primitive encodings: store/format/primitives.md
+    - The container: store/format/container.md
+    - Declarations and terms: store/format/syntax.md
+    - Identities: store/format/identities.md
+    - Partitions: store/format/partitions.md
+    - The manifest and the directory: store/format/library.md
+    - Loading a library: store/format/loading.md

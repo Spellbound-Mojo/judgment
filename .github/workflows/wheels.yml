@@ -1,0 +1,132 @@
+name: Python Wheels
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish built wheels to PyPI (public repository only)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            platform_tag: manylinux_2_34_x86_64
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            platform_tag: manylinux_2_34_aarch64
+          - name: macos-arm64
+            os: macos-15
+            platform_tag: macosx_13_0_arm64
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        with:
+          pixi-version: v0.84.1
+          cache: true
+          locked: true
+
+      - name: Build Store packages
+        run: pixi run build-store
+
+      - name: Build libjudgment_store
+        run: pixi run python bindings/build_core.py --variant store --jobs 1
+
+      - name: Build Python wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            pixi exec --spec patchelf -- \
+              pixi run python bindings/build_wheel.py \
+                --out dist \
+                --platform-tag "${{ matrix.platform_tag }}"
+          else
+            pixi run python bindings/build_wheel.py \
+              --out dist \
+              --platform-tag "${{ matrix.platform_tag }}"
+          fi
+          ls -lh dist/
+
+      - name: Test wheel in clean Python environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          pixi exec --spec uv -- bash -euo pipefail -c '
+            uvx twine check dist/*.whl
+            uv venv /tmp/wheel-test-venv --python 3.12
+            uv pip install --python /tmp/wheel-test-venv/bin/python dist/*.whl
+          '
+          env -i PATH="/tmp/wheel-test-venv/bin:/usr/bin:/bin" HOME="/tmp" \
+            /tmp/wheel-test-venv/bin/python docs/examples/python/library/quick_start_goal.py
+          env -i PATH="/tmp/wheel-test-venv/bin:/usr/bin:/bin" HOME="/tmp" \
+            /tmp/wheel-test-venv/bin/python docs/examples/python/store/binary_roundtrip.py
+          env -i PATH="/tmp/wheel-test-venv/bin:/usr/bin:/bin" HOME="/tmp" \
+            /tmp/wheel-test-venv/bin/judgment-fetch-mathlib --help >/dev/null
+          env -i PATH="/tmp/wheel-test-venv/bin:/usr/bin:/bin" HOME="/tmp" \
+            /tmp/wheel-test-venv/bin/python - <<'PY'
+          from fractions import Fraction
+          from pathlib import Path
+          import tempfile
+          import judgment
+
+          assert "/tmp/wheel-test-venv/" in judgment.__file__
+          assert "/tmp/wheel-test-venv/" in judgment._core._lib._name
+          budget = judgment.Budget(10_000_000)
+          profile = judgment.build_scalar(budget, judgment.ProfileLevel.FOUNDATION)
+          ev = judgment.ExactValue(Fraction(3, 2))
+          with tempfile.TemporaryDirectory() as td:
+              lib = judgment.Library.create(str(Path(td) / "lib"), "none")
+              try:
+                  judgment.fetch_mathlib(td)
+                  raise AssertionError("expected non-library refusal")
+              except FileExistsError:
+                  pass
+          print("WHEEL SMOKE OK:", len(profile.theorems()), ev)
+          PY
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.name }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    if: >-
+      !github.event.repository.private &&
+      (startsWith(github.ref, 'refs/tags/v') || inputs.publish == true)
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/judgment-prover
+    permissions:
+      id-token: write
+    steps:
+      - name: Download all wheel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish wheels to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist

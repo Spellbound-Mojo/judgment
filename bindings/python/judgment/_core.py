@@ -224,8 +224,11 @@ _SHLIB_EXT = '.dylib' if sys.platform == 'darwin' else '.so'
 
 
 def _installed_library():
-    """Find `libjudgment_store` or `libjudgment` in an installed conda/Python prefix."""
-    candidates = [Path(sys.prefix) / 'lib']
+    """Find `libjudgment_store` or `libjudgment` in a bundled wheel or installed conda/Python prefix."""
+    candidates = [
+        Path(__file__).resolve().parent / '_lib',
+        Path(sys.prefix) / 'lib',
+    ]
     conda_prefix = os.environ.get('CONDA_PREFIX', '').strip()
     if conda_prefix:
         candidates.append(Path(conda_prefix) / 'lib')
@@ -285,6 +288,36 @@ def _store_is_current(repo, lib):
         return False
 
 
+_RUNTIME_PRELOADED = []
+
+
+def _preload_mojo_runtime():
+    """Preload Modular's Mojo runtime libraries from site-packages/modular/lib or an active prefix."""
+    candidates = [
+        Path(__file__).resolve().parents[1] / 'modular' / 'lib',
+        Path(sys.prefix) / 'lib',
+    ]
+    conda_prefix = os.environ.get('CONDA_PREFIX', '').strip()
+    if conda_prefix:
+        candidates.append(Path(conda_prefix) / 'lib')
+    libs = (
+        f'libMSupportGlobals{_SHLIB_EXT}',
+        f'libAsyncRTRuntimeGlobals{_SHLIB_EXT}',
+        f'libKGENCompilerRTShared{_SHLIB_EXT}',
+    )
+    for directory in candidates:
+        if not directory.is_dir():
+            continue
+        if not (directory / libs[-1]).is_file():
+            continue
+        for name in libs:
+            lib_path = directory / name
+            if lib_path.is_file():
+                _RUNTIME_PRELOADED.append(ctypes.CDLL(str(lib_path), mode=ctypes.RTLD_GLOBAL))
+        return True
+    return False
+
+
 def _load():
     path = _library_path()
     if not path.is_file():
@@ -292,7 +325,12 @@ def _load():
             f'libjudgment{_SHLIB_EXT} not found at {path}. Build it with `pixi run build-core`, or set JUDGMENT_CORE '
             'to its path. The prebuilt core is not relocatable in version 1: it must stay where the build put it, '
             'inside the pixi environment that built it.')
-    return ctypes.CDLL(str(path))
+    try:
+        return ctypes.CDLL(str(path))
+    except OSError:
+        if _preload_mojo_runtime():
+            return ctypes.CDLL(str(path))
+        raise
 
 
 _lib = _load()

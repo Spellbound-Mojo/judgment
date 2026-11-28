@@ -31,7 +31,25 @@ Apple Silicon macOS (`osx-arm64`)** with Mojo 1.2 and Python 3.
 
 ## Quick start
 
-### Install with Pixi (`modular-community`)
+### Install for Python (PyPI)
+
+Install `judgment-prover` with `pip` or `uv` (Python 3.10+ on Linux `x86_64` / `aarch64` and Apple Silicon macOS):
+
+```sh
+pip install judgment-prover
+# or: uv add judgment-prover
+```
+
+The wheel ships the full Store-enabled shared library (`libjudgment_store`), the Python package (`import judgment`), and the `judgment-fetch-mathlib` CLI:
+
+```sh
+python -c "import judgment; s = judgment.Session(); print(s.prop('P').format())"
+
+# Optional: download the 589 MiB verified Isabelle math library (judgment_mathlib)
+judgment-fetch-mathlib
+```
+
+### Install for Mojo + Python with Pixi (`modular-community`)
 
 Once the `modular-community` channel pull request merges, add `judgment` to any
 [Pixi](https://pixi.sh/latest/installation/) project with the `max`,

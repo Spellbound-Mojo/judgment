@@ -15,26 +15,30 @@ along with Python keyword arguments, arbitrary-precision `int`s, and
 
 ## Requirements
 
-- **Platform:** **Linux (`linux-64`, `linux-aarch64`) or Apple Silicon macOS (`osx-arm64`)**,
-  and [Pixi](https://pixi.sh/latest/installation/).
-- **From `modular-community` (once merged):** `pixi add judgment` installs
-  `libjudgment_store`, the Mojo client, and the Python package ready to import
-  with no `PYTHONPATH` and no `JUDGMENT_CORE` (`pixi run python my_proof.py`).
-- **From a source checkout:** one-time core build of ~40–50 minutes on 4 cores
-  (~10 GB RAM with 2 workers, or ~5 GB with `--jobs 1`), cached under
-  `.cache/prebuilt-core/`. After that, Python starts in ~30 ms and calls
-  straight into the shared library without compiling anything.
+- **Platform:** **Linux (`x86_64`, `aarch64`, glibc 2.34+) or Apple Silicon macOS (`arm64`)**.
+- **From PyPI (recommended for Python):** Python 3.10+ with `pip` or `uv` — `pip install judgment-prover` installs `import judgment`, the full Store-enabled `libjudgment_store`, and `judgment-fetch-mathlib` with no Pixi, no `PYTHONPATH`, and no `JUDGMENT_CORE`.
+- **From `modular-community` (once merged):** `pixi add judgment` installs `libjudgment_store`, the Mojo client, and the Python package ready to import (`pixi run python my_proof.py`).
+- **From a source checkout:** [Pixi](https://pixi.sh/latest/installation/) and a one-time core build of ~40–50 minutes on 4 cores (~10 GB RAM with 2 workers, or ~5 GB with `--jobs 1`), cached under `.cache/prebuilt-core/`. After that, Python starts in ~30 ms and calls straight into the shared library without compiling anything.
 
 ## 1. Install or build the core { #build-the-core-from-a-source-checkout }
 
-Once the `modular-community` pull request merges, install with Pixi:
+### From PyPI (`pip` / `uv`)
+
+```sh
+pip install judgment-prover
+python -c "import judgment; s = judgment.Session(); print(s.prop('P').format())"
+```
+
+### With Pixi (`modular-community`)
+
+Once the `modular-community` pull request merges:
 
 ```sh
 pixi add judgment
 pixi run python -c "import judgment; s = judgment.Session(); print(s.prop('P').format())"
 ```
 
-From a source checkout:
+### From a source checkout
 
 ```sh
 git clone https://github.com/Spellbound-Mojo/judgment.git

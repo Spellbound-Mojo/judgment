@@ -9,7 +9,28 @@ recompiling the library on user edits.
     The **Mojo** / **Python** toggle above any code example or API signature
     applies across the site and persists in browser storage.
 
-## 1. Install with Pixi (recommended)
+## 1. Install
+
+### Python (`pip` / `uv`)
+
+For Python 3.10+ on Linux (`x86_64`, `aarch64`) and Apple Silicon macOS, install
+[`judgment-prover`](https://pypi.org/project/judgment-prover/) directly from PyPI
+(no Pixi or compilation required):
+
+```sh
+pip install judgment-prover
+# or: uv add judgment-prover
+```
+
+The wheel bundles the full Store-enabled core (`libjudgment_store`), the Python
+package (`import judgment`), and `judgment-fetch-mathlib`:
+
+```sh
+python my_proof.py
+judgment-fetch-mathlib   # optional: download judgment_mathlib (589 MiB)
+```
+
+### Mojo + Python with Pixi (`modular-community`)
 
 Once the `modular-community` channel pull request merges, add `judgment` to any
 [Pixi](https://pixi.sh/latest/installation/) project configured with the `max`,
@@ -33,8 +54,8 @@ pixi run python my_proof.py
 ```
 
 To download the optional verified Isabelle math library (`judgment_mathlib`,
-591 MiB) on demand, call `judgment.fetch_mathlib()` from Mojo or Python, or run
-`pixi run judgment-fetch-mathlib`.
+589 MiB) on demand, call `judgment.fetch_mathlib()` from Mojo or Python, or run
+`judgment-fetch-mathlib`.
 
 ## 2. Or build the core from a source checkout { #build-the-prebuilt-core-mojo-and-python }
 

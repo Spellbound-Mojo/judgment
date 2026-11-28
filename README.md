@@ -1,4 +1,4 @@
-# judgment
+# Judgment
 
 **Higher-order logic theorem prover for Mojo and Python.**
 

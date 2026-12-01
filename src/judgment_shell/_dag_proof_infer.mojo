@@ -181,11 +181,20 @@ struct _DagInference(Movable):
         return _term_type(self.proof[].session, self.proof[].session[].syntax[row].node)
 
     def _types(mut self, pattern: UInt32, actual: UInt32) raises LibError:
+        var seen = Dict[UInt64, Bool]()
+        self._types_seen(pattern, actual, seen)
+
+    def _types_seen(mut self, pattern: UInt32, actual: UInt32, mut seen: Dict[UInt64, Bool]) raises LibError:
         # Match a type against an instance, binding the theorem's unbound parameters; a parameter already bound must
         # meet its instance again, and every other node its own. The bindings are committed only when the whole
-        # type matches. One unit per pair of nodes visited.
+        # type matches. Repeated canonical pairs are skipped within one match; failed calls publish nothing.
         var state = self.proof[].session.copy()
+        var root_key = (UInt64(pattern) << 32) | UInt64(actual)
+        if root_key in seen:
+            state[].fmt_charge(1)
+            return
         var updates = Dict[Int, UInt32]()
+        var local_seen = Dict[UInt64, Bool]()
         var pending: List[Tuple[UInt32, UInt32]] = [(pattern, actual)]
         var failed = False
         while len(pending) and not failed:
@@ -193,6 +202,10 @@ struct _DagInference(Movable):
             var pair = pending.pop()
             var a = pair[0]
             var b = pair[1]
+            var key = (UInt64(a) << 32) | UInt64(b)
+            if key in seen or key in local_seen:
+                continue
+            local_seen[key] = True
             if a == NONE or b == NONE:
                 failed = True
                 break
@@ -208,31 +221,41 @@ struct _DagInference(Movable):
                 else:
                     updates[Int(a)] = b
                 continue
-            var kids_a = List[NodeId]()
-            var kids_b = List[NodeId]()
             var same_head: Bool
+            var arity = 0
             try:
                 var view = state[].engine.w[].view()
                 var ra = view.node(NodeId(a))
                 var rb = view.node(NodeId(b))
                 same_head = ra.head == rb.head and ra.payload == rb.payload and ra.arity == rb.arity
-                if same_head and a != b:
-                    view.children(NodeId(a), kids_a)
-                    view.children(NodeId(b), kids_b)
+                if same_head and (a != b or len(self.parameters) > 0):
+                    arity = Int(ra.arity)
             except e:
                 raise _kernel_error("reading a type: ", e)
             if not same_head:
                 failed = True
                 break
-            for i in range(len(kids_a)):
-                pending.append((kids_a[i].index, kids_b[i].index))
+            if arity > 0:
+                state[].fmt_charge(UInt64(arity))
+                try:
+                    var view = state[].engine.w[].view()
+                    for i in range(arity - 1, -1, -1):
+                        var ka = view.child(NodeId(a), i).index
+                        var kb = view.child(NodeId(b), i).index
+                        var ckey = (UInt64(ka) << 32) | UInt64(kb)
+                        if ckey not in seen and ckey not in local_seen:
+                            pending.append((ka, kb))
+                except e:
+                    raise _kernel_error("reading a type: ", e)
         if failed:
             raise LibError(LibErrorKind.NO_MATCH, "types do not match")
-        state[].fmt_charge(UInt64(len(updates)) + 1)
+        state[].fmt_charge(UInt64(len(updates)) + UInt64(len(local_seen)) + 1)
         for item in updates.items():
             self.proof[]._rigid_scope(item.value)
         for item in updates.items():
             self.type_map[item.key] = item.value
+        for item in local_seen.items():
+            seen[item.key] = True
 
     def _term(mut self, variable: Int, actual: Int) raises LibError:
         var state = self.proof[].session.copy()
@@ -243,19 +266,28 @@ struct _DagInference(Movable):
         _in_scope(state, self.frame, Expr(state, state[].epoch, actual))
         self.proof[]._visible(self.frame, Expr(state, state[].epoch, actual))
         self.proof[]._rigid_scope(state[].syntax[actual].node)
-        self.term_map[variable] = actual
+        if not known:
+            self.term_map[variable] = actual
 
     def match(mut self, pattern: Int, actual: Int) raises LibError:
-        # Matching over authored rows: a variable takes its instance; equal nodes match; otherwise the forms
-        # and their parts, logical connectives by label. Each pair charged; a row's parts are finitely many.
+        # Matching over authored rows: a variable takes its first compatible instance (preserving deterministic
+        # authored representatives under DAG memoization); equal nodes match after type checking; otherwise the
+        # forms and their parts, logical connectives by label. Distinct authored pairs are visited once in
+        # left-to-right pre-order.
         var state = self.proof[].session.copy()
+        var seen = Dict[UInt64, Bool]()
+        var seen_types = Dict[UInt64, Bool]()
         var pending: List[Tuple[Int, Int]] = [(pattern, actual)]
         while len(pending):
             state[].fmt_charge(1)
             var pair = pending.pop()
             var a = pair[0]
             var b = pair[1]
-            self._types(self._type_of(a), self._type_of(b))
+            var key = (UInt64(UInt32(a)) << 32) | UInt64(UInt32(b))
+            if key in seen:
+                continue
+            seen[key] = True
+            self._types_seen(self._type_of(a), self._type_of(b), seen_types)
             if a in self.unknowns:
                 self._term(a, b)
                 continue
@@ -278,14 +310,22 @@ struct _DagInference(Movable):
                 if not rigid:
                     raise LibError(LibErrorKind.NO_MATCH, "rigid expression atoms do not match")
             else:
-                if _logical(form, state[].syntax[a].label):
-                    if state[].syntax[a].label != state[].syntax[b].label:
-                        raise LibError(LibErrorKind.NO_MATCH, "logical heads do not match")
-                else:
-                    pending.append((state[].syntax[a].function, state[].syntax[b].function))
-                for i in range(len(state[].syntax[a].args)):
+                var logical = _logical(form, state[].syntax[a].label)
+                if logical and state[].syntax[a].label != state[].syntax[b].label:
+                    raise LibError(LibErrorKind.NO_MATCH, "logical heads do not match")
+                for i in range(len(state[].syntax[a].args) - 1, -1, -1):
                     state[].fmt_charge(1)
-                    pending.append((state[].syntax[a].args[i], state[].syntax[b].args[i]))
+                    var ca = state[].syntax[a].args[i]
+                    var cb = state[].syntax[b].args[i]
+                    var ckey = (UInt64(UInt32(ca)) << 32) | UInt64(UInt32(cb))
+                    if ckey not in seen:
+                        pending.append((ca, cb))
+                if not logical:
+                    var fa = state[].syntax[a].function
+                    var fb = state[].syntax[b].function
+                    var fkey = (UInt64(UInt32(fa)) << 32) | UInt64(UInt32(fb))
+                    if fkey not in seen:
+                        pending.append((fa, fb))
 
     def arguments(mut self, terms: List[Expr], using: List[Step]) raises LibError:
         var state = self.proof[].session.copy()

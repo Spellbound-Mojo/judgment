@@ -1,6 +1,6 @@
 # Getting started
 
-`judgment` v1.0.0 supports **Linux (`linux-64`, `linux-aarch64`) and Apple
+`judgment` v1.0.1 supports **Linux (`linux-64`, `linux-aarch64`) and Apple
 Silicon macOS (`osx-arm64`)** with Mojo 1.2 and Python 3. Both languages call
 the same compiled shared library ([prebuilt core](prebuilt-core.md)) without
 recompiling the library on user edits.

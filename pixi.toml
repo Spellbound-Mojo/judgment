@@ -1,6 +1,6 @@
 [workspace]
 name = "judgment"
-version = "1.0.0"
+version = "1.0.1"
 description = "Checked symbolic proofs, mathematical profiles, and optional persistence in Mojo"
 authors = ["Anatoly Vitold Stankyavichyus <anatolyvitold@outlook.com>"]
 license = "Apache-2.0 WITH LLVM-exception"

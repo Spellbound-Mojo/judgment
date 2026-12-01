@@ -1,6 +1,6 @@
 # Use judgment in your project
 
-This guide covers integrating `judgment` v1.0.0 into a standalone Mojo project
+This guide covers integrating `judgment` v1.0.1 into a standalone Mojo project
 on **Linux (`linux-64`, `linux-aarch64`) or Apple Silicon macOS (`osx-arm64`)**.
 
 ## 1. Install with Pixi (`modular-community`, recommended)

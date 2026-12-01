@@ -2,7 +2,7 @@
 
 **Higher-order logic theorem prover for Mojo and Python.**
 
-With `judgment` (v1.0.0), you write ordinary Mojo or Python programs that state
+With `judgment` (v1.0.1), you write ordinary Mojo or Python programs that state
 mathematical claims, construct derivations, and verify them through a small
 polymorphic HOL kernel. Supported on **Linux (`linux-64`, `linux-aarch64`) and
 Apple Silicon macOS (`osx-arm64`)** with Mojo 1.2 and Python 3.

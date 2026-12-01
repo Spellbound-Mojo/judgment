@@ -1,6 +1,6 @@
 {
  "abi_version": 6,
- "generator_hash": "93df10785f9862a4",
+ "generator_hash": "74c21735e272d035",
  "statuses": {
   "OK": 0,
   "ERROR": 1,
@@ -37134,7 +37134,7 @@
    "reason": "internal constructor (rule)"
   },
   {
-   "key": "ExprData.__init__(ArcPointer[_ExprNode])",
+   "key": "ExprData.__init__(Indirect[_ExprNode])",
    "reason": "internal constructor (rule)"
   },
   {
@@ -37206,7 +37206,7 @@
    "reason": "internal constructor (rule)"
   },
   {
-   "key": "Tactic.__init__(ArcPointer[_DagState], ArcPointer[_DagTacticNode], UInt64)",
+   "key": "Tactic.__init__(ArcPointer[_DagState], Indirect[_DagTacticNode], UInt64)",
    "reason": "internal constructor (rule)"
   },
   {
@@ -37214,7 +37214,7 @@
    "reason": "internal constructor (rule)"
   },
   {
-   "key": "TacticData.__init__(ArcPointer[_TacticDataNode])",
+   "key": "TacticData.__init__(Indirect[_TacticDataNode])",
    "reason": "internal constructor (rule)"
   },
   {
@@ -37246,7 +37246,7 @@
    "reason": "internal constructor (rule)"
   },
   {
-   "key": "TypeData.__init__(ArcPointer[_TypeNode])",
+   "key": "TypeData.__init__(Indirect[_TypeNode])",
    "reason": "internal constructor (rule)"
   },
   {

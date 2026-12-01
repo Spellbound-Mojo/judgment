@@ -7,6 +7,7 @@ from .errors import _is_limit
 from ._construction_types import Constructor
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphFoldHandler, GraphView, dag_fold
 from termbank import Budget
 from termbank.dag import (
     CtxId, DagView, DECL_LITERAL_KIND, DeclId, DSetId, HeadId, HSetId, LocalId, NodeId, NONE, PoolId, proof_layout,
@@ -94,6 +95,128 @@ def _check_base(store: ArcPointer[_SnapshotStore]) raises LibError -> UInt64:
         raise _kernel_error("checking the committed prefix: ", e)
 
 
+struct _ExportDepsGraphView(GraphView, Movable):
+    comptime Node = Tuple[Int, UInt32]
+    comptime Error = LibError
+    var view: DagView
+    var core_local: UInt32
+    var first_local: UInt32
+    var end_local: UInt32
+
+    def __init__(out self, view: DagView, core_local: UInt32, first_local: UInt32, end_local: UInt32):
+        self.view = view.copy()
+        self.core_local = core_local
+        self.first_local = first_local
+        self.end_local = end_local
+
+    @always_inline
+    def node_key(self, node: Tuple[Int, UInt32]) -> UInt64:
+        return (UInt64(node[0]) << 32) | UInt64(node[1])
+
+    def _local_of(self, payload: UInt64) raises LibError -> UInt32:
+        if payload < UInt64(self.first_local) or payload >= UInt64(self.end_local):
+            raise LibError(LibErrorKind.KERNEL, "a local node of no local of the session")
+        return UInt32(payload)
+
+    def _proof_deps(self, id: UInt32) raises LibError -> List[Tuple[Int, UInt32]]:
+        var out = List[Tuple[Int, UInt32]]()
+        var row = self.view.proof(ProofId(id))
+        var ops = List[UInt32]()
+        for i in range(Int(self.view.proof_ops_count(ProofId(id)))):
+            ops.append(self.view.proof_operand(ProofId(id), i))
+        var tables = operand_tables(proof_layout(row.rule), ops)
+        for i in range(len(ops)):
+            if tables[i] >= 0:
+                out.append((tables[i], ops[i]))
+        return out^
+
+    def child_count(self, node: Tuple[Int, UInt32]) raises LibError -> Int:
+        var table = node[0]
+        var id = node[1]
+        if table == T_NODE:
+            var n = self.view.node(NodeId(id))
+            var extra = 1 if (n.head.index == self.core_local or self.view.head(n.head).payload_kind == 2) else 0
+            return extra + Int(n.arity)
+        if table == T_LOCAL:
+            return 2
+        if table == T_CONTEXT:
+            return 2 if self.view.context(CtxId(id)).entry_kind != 0 else 0
+        if table == T_HSET:
+            return self.view.hset_count(HSetId(id))
+        if table == T_DSET:
+            return self.view.dset_count(DSetId(id))
+        if table == T_PROOF:
+            return len(self._proof_deps(id))
+        if table == T_POOL:
+            return 0
+        raise LibError(LibErrorKind.KERNEL, String("a row of table ", table, " in the closure"))
+
+    def child(self, node: Tuple[Int, UInt32], index: Int) raises LibError -> Tuple[Int, UInt32]:
+        # Reverse order matches the LIFO emission order of the explicit dependency stack.
+        var table = node[0]
+        var id = node[1]
+        if table == T_NODE:
+            var n = self.view.node(NodeId(id))
+            var is_local = n.head.index == self.core_local
+            var is_pool = not is_local and self.view.head(n.head).payload_kind == 2
+            var extra = 1 if (is_local or is_pool) else 0
+            var total = extra + Int(n.arity)
+            var pos = total - 1 - index
+            if extra == 1 and pos == 0:
+                if is_local:
+                    return (T_LOCAL, self._local_of(n.payload))
+                return (T_POOL, UInt32(n.payload))
+            return (T_NODE, self.view.child(NodeId(id), pos - extra).index)
+        if table == T_LOCAL:
+            var l = self.view.local(LocalId(id))
+            return (T_NODE, l.type.index) if index == 0 else (T_POOL, l.name.index)
+        if table == T_CONTEXT:
+            var c = self.view.context(CtxId(id))
+            if index == 0:
+                return (T_LOCAL if c.entry_kind == 1 else T_NODE, c.entry)
+            return (T_CONTEXT, c.parent.index)
+        if table == T_HSET:
+            var pos = self.view.hset_count(HSetId(id)) - 1 - index
+            return (T_NODE, self.view.hset_item(HSetId(id), pos).index)
+        if table == T_DSET:
+            var pos = self.view.dset_count(DSetId(id)) - 1 - index
+            var item = self.view.dset_item(DSetId(id), pos)
+            return (dependency_tag_table(item >> 32), UInt32(item & 0xFFFF_FFFF))
+        var deps = self._proof_deps(id)
+        return deps[len(deps) - 1 - index]
+
+
+struct _ExportEmitFold[eo: MutOrigin](GraphFoldHandler, Movable):
+    comptime Node = Tuple[Int, UInt32]
+    comptime Result = UInt8
+    comptime Error = LibError
+    var exp: Pointer[_Exporter, Self.eo]
+
+    def __init__(out self, exp: Pointer[_Exporter, Self.eo]):
+        self.exp = exp
+
+    @always_inline
+    def enter(mut self, node: Tuple[Int, UInt32], state: NoneType) raises LibError -> Optional[UInt8]:
+        var table = node[0]
+        var id = node[1]
+        if table == T_DECL or id < self.exp[].core[table]:
+            return UInt8(0)
+        var key = (table << 32) | Int(id)
+        if key in self.exp[].own:
+            return UInt8(0)
+        return None
+
+    @always_inline
+    def fold(mut self, node: Tuple[Int, UInt32], state: NoneType, children: Span[UInt8, _]) raises LibError -> UInt8:
+        var table = node[0]
+        var id = node[1]
+        var key = (table << 32) | Int(id)
+        if key not in self.exp[].own:
+            self.exp[].out.rows.append(ExportRow(UInt8(table), self.exp[].fields(table, id)))
+            self.exp[].own[key] = export_ref(REF_OWN, UInt32(len(self.exp[].out.rows) - 1))
+        return UInt8(0)
+
+
 struct _Exporter(Movable):
     # The closure walk of `export`: rows above the core, the profile and the imports, each emitted after its
     # references, iteratively.
@@ -169,25 +292,9 @@ struct _Exporter(Movable):
             return self.decl_ref(id)
         if id < self.core[table]:
             return export_ref(REF_CORE, id)
-        var stack = List[Tuple[Int, UInt32]]()
-        stack.append((table, id))
-        while len(stack) > 0:
-            var top = stack[len(stack) - 1]
-            var key = (top[0] << 32) | Int(top[1])
-            if key in self.own:
-                _ = stack.pop()
-                continue
-            var deps = self.deps(top[0], top[1])
-            var pending = False
-            for dep in deps:
-                if dep[0] != T_DECL and dep[1] >= self.core[dep[0]] and ((dep[0] << 32) | Int(dep[1])) not in self.own:
-                    stack.append(dep)
-                    pending = True
-            if pending:
-                continue
-            _ = stack.pop()
-            self.out.rows.append(ExportRow(UInt8(top[0]), self.fields(top[0], top[1])))
-            self.own[key] = export_ref(REF_OWN, UInt32(len(self.out.rows) - 1))
+        var graph = _ExportDepsGraphView(self.view, self.core_local, self.first_local, self.end_local)
+        var handler = _ExportEmitFold(Pointer(to=self))
+        _ = dag_fold(graph, (table, id), handler, None)
         return self.own[(table << 32) | Int(id)]
 
     def ref(mut self, table: Int, id: UInt32) raises LibError -> UInt64:
@@ -203,45 +310,6 @@ struct _Exporter(Movable):
         if payload < UInt64(self.first_local) or payload >= UInt64(self.end_local):
             raise LibError(LibErrorKind.KERNEL, "a local node of no local of the session")
         return UInt32(payload)
-
-    def deps(self, table: Int, id: UInt32) raises LibError -> List[Tuple[Int, UInt32]]:
-        var out = List[Tuple[Int, UInt32]]()
-        if table == T_NODE:
-            var n = self.view.node(NodeId(id))
-            if n.head.index == self.core_local:
-                out.append((T_LOCAL, self.local_of(n.payload)))
-            elif self.view.head(n.head).payload_kind == 2:
-                out.append((T_POOL, UInt32(n.payload)))
-            for i in range(Int(n.arity)):
-                out.append((T_NODE, self.view.child(NodeId(id), i).index))
-        elif table == T_LOCAL:
-            var l = self.view.local(LocalId(id))
-            out.append((T_POOL, l.name.index))
-            out.append((T_NODE, l.type.index))
-        elif table == T_CONTEXT:
-            var c = self.view.context(CtxId(id))
-            if c.entry_kind != 0:
-                out.append((T_CONTEXT, c.parent.index))
-                out.append((T_LOCAL if c.entry_kind == 1 else T_NODE, c.entry))
-        elif table == T_HSET:
-            for i in range(self.view.hset_count(HSetId(id))):
-                out.append((T_NODE, self.view.hset_item(HSetId(id), i).index))
-        elif table == T_DSET:
-            for i in range(self.view.dset_count(DSetId(id))):
-                var item = self.view.dset_item(DSetId(id), i)
-                out.append((dependency_tag_table(item >> 32), UInt32(item & 0xFFFF_FFFF)))
-        elif table == T_PROOF:
-            var row = self.view.proof(ProofId(id))
-            var ops = List[UInt32]()
-            for i in range(Int(self.view.proof_ops_count(ProofId(id)))):
-                ops.append(self.view.proof_operand(ProofId(id), i))
-            var tables = operand_tables(proof_layout(row.rule), ops)
-            for i in range(len(ops)):
-                if tables[i] >= 0:
-                    out.append((tables[i], ops[i]))
-        elif table != T_POOL:
-            raise LibError(LibErrorKind.KERNEL, String("a row of table ", table, " in the closure"))
-        return out^
 
     def fields(mut self, table: Int, id: UInt32) raises LibError -> List[UInt64]:
         var out = List[UInt64]()

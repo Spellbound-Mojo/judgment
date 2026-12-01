@@ -10,10 +10,10 @@ the constant's ACU operator declarations, in declaration order, whose declared i
 instance's, and its declared unit at those arguments must be the unit slot's constant.
 """
 from std.collections import Dict
-from fp.adt import GraphScratch, GraphVisitor, dag_visit_memoized
+from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
-    DECL_ACU_OPERATOR, DECL_AXIOM, DECL_CLASS_RELATION, DECL_FACT, DECL_PROVEN, DeclId, NONE, T_DECL,
+    DECL_ACU_OPERATOR, DECL_AXIOM, DECL_CLASS_RELATION, DECL_FACT, DECL_PROVEN, DagView, DeclId, NONE, T_DECL,
 )
 
 from .errors import LibError, LibErrorKind, _kernel_error
@@ -690,44 +690,102 @@ def validate(session: Session, bundle: LawBundle, schema: BundleSchema, mut budg
             raise LibError(LibErrorKind.SHAPE, String("Misstated law slot: ", slot[0]))
 
 
+struct _ClassClosureGraphView[vo: ImmOrigin, ro: ImmOrigin](GraphView, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var relations: Pointer[List[Tuple[UInt32, UInt32]], Self.ro]
+
+    def __init__(out self, view: Pointer[DagView, Self.vo], relations: Pointer[List[Tuple[UInt32, UInt32]], Self.ro]):
+        self.view = view
+        self.relations = relations
+
+    @always_inline
+    def node_key(self, node: UInt32) -> UInt64:
+        return UInt64(node)
+
+    def child_count(self, node: UInt32) raises LibError -> Int:
+        var supers = Int(self.view[].decl_operand(DeclId(node), 1))
+        var rels = 0
+        for rel in self.relations[]:
+            if rel[0] == node:
+                rels += 1
+        return supers + rels
+
+    def child(self, node: UInt32, index: Int) raises LibError -> UInt32:
+        var supers = Int(self.view[].decl_operand(DeclId(node), 1))
+        if index < supers:
+            return self.view[].decl_operand(DeclId(node), 2 + index)
+        var target = index - supers
+        var seen = 0
+        for rel in self.relations[]:
+            if rel[0] == node:
+                if seen == target:
+                    return rel[1]
+                seen += 1
+        return node
+
+
+struct _ClassClosureVisitor[vo: ImmOrigin, ro: MutOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var result: Pointer[Dict[UInt32, Bool], Self.ro]
+    var budget: Pointer[Budget, Self.bo]
+    var relation_count: Int
+    var exhausted: Bool
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        result: Pointer[Dict[UInt32, Bool], Self.ro],
+        budget: Pointer[Budget, Self.bo],
+        relation_count: Int,
+    ):
+        self.view = view
+        self.result = result
+        self.budget = budget
+        self.relation_count = relation_count
+        self.exhausted = False
+
+    def visit(mut self, node: UInt32) raises LibError -> Bool:
+        if self.exhausted:
+            return False
+        try:
+            self.budget[].charge(1)
+        except:
+            self.exhausted = True
+            return False
+        # A class's operands (`S*D;*D;R`): its name, its superclasses, its parameters, its axiom.
+        var supers = Int(self.view[].decl_operand(DeclId(node), 1))
+        var params = Int(self.view[].decl_operand(DeclId(node), 2 + supers))
+        for i in range(params):
+            self.result[][self.view[].decl_operand(DeclId(node), 3 + supers + i)] = True
+        try:
+            self.budget[].charge(UInt64(supers + params + self.relation_count))
+        except:
+            self.exhausted = True
+            return False
+        return True
+
+
 def _closure(st: _DagState, count: Int, classes: List[UInt32], mut result: Dict[UInt32, Bool],
              mut budget: Budget) raises LibError -> Bool:
-    # The closure's parameters into `result`, charging each popped class and its operands as it goes; False when the
+    # The closure's parameters into `result`, charging each visited class and its operands as it goes; False when the
     # allowance runs out first.
     var view = st.ws[][].view()
-    var work = 0
     var relations = List[Tuple[UInt32, UInt32]]()
     for i in range(count):
         if view.decl_kind(DeclId(UInt32(i))) == DECL_CLASS_RELATION:
             relations.append((view.decl_operand(DeclId(UInt32(i)), 0), view.decl_operand(DeclId(UInt32(i)), 1)))
-    var seen = Dict[UInt32, Bool]()
-    var pending = classes.copy()
-    while len(pending):
-        var c = pending.pop()
-        work += 1
-        try:
-            budget.charge(1)
-        except:
+    var graph = _ClassClosureGraphView(Pointer(to=view), Pointer(to=relations))
+    var visitor = _ClassClosureVisitor(Pointer(to=view), Pointer(to=result), Pointer(to=budget), len(relations))
+    var scratch = GraphScratch[UInt8]()
+    for c in classes:
+        if visitor.exhausted:
             return False
-        if c in seen:
-            continue
-        seen[c] = True
-        # A class's operands (`S*D;*D;R`): its name, its superclasses, its parameters, its axiom.
-        var supers = Int(view.decl_operand(DeclId(c), 1))
-        for i in range(supers):
-            pending.append(view.decl_operand(DeclId(c), 2 + i))
-        var params = Int(view.decl_operand(DeclId(c), 2 + supers))
-        for i in range(params):
-            result[view.decl_operand(DeclId(c), 3 + supers + i)] = True
-        work += supers + params + len(relations)
-        try:
-            budget.charge(UInt64(supers + params + len(relations)))
-        except:
-            return False
-        for rel in relations:
-            if rel[0] == c:
-                pending.append(rel[1])
-    return True
+        dag_visit_memoized(graph, c, visitor, scratch, keep_memo=True)
+    return not visitor.exhausted
 
 
 def _class_parameters(d: Session, classes: List[UInt32],

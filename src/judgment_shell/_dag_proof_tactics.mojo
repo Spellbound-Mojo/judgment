@@ -15,6 +15,7 @@ handles translated) read their stop signals before each interpreter step; checkp
 """
 from std.collections import Array
 from std.memory import ArcPointer
+from fp.adt import Cases, FoldHandler, Indirect, InductiveUnion, Value, bottom_up_fold_mut
 from termbank import Budget
 from termbank.dag import NONE, TABLES, DeclId, HeadId, DECL_DEFINITION
 
@@ -23,7 +24,9 @@ from .stop import StopSignal
 from .tactic_data import (
     _DATA_APPLY, _DATA_ASSUMPTION, _DATA_CASES, _DATA_CHANGE, _DATA_DEFINE, _DATA_EXACT, _DATA_HAVE, _DATA_INTRO,
     _DATA_INTRO_VAR, _DATA_LEFT, _DATA_OBTAIN, _DATA_RFL, _DATA_RIGHT, _DATA_RW, _DATA_SKIP, _DATA_SORRY,
-    _DATA_SPLIT, _DATA_UNFOLD, _DATA_WITNESS, _DataPrimitive, ExprData, TacticData, TypeData,
+    _DATA_SPLIT, _DATA_UNFOLD, _DATA_WITNESS, _DataPrimitive, _ExprApp, _ExprBinder, _ExprInfix, _ExprInt,
+    _ExprName, _ExprPower, _ExprPrefix, _ExprRational, _TDAllGoals, _TDOrElse, _TDRepeat, _TDRequireClosed,
+    _TDStep, _TDThen, _TypeArrow, _TypeName, _TypeProp, ExprData, TacticData, TypeData,
 )
 from ._ws_state import _DagState, _alive, _fact_key, _rollback
 from ._ws_rows import TypeExpr, _same
@@ -91,14 +94,56 @@ def _form(code: Int, var names: List[String] = List[String](), fresh: Bool = Fal
 
 
 @fieldwise_init
-struct _DagTacticNode(Movable):
-    # A primitive step (kind 0, its form and construction charge), or a combinator over shared subprograms: 1 then,
-    # 2 or_else, 3 repeat (to `bound`), 4 all_goals, 5 require_closed.
-    var kind: Int
-    var form: Optional[_DagForm]
+struct _TPrimitive(Movable):
+    var form: _DagForm
     var weight: UInt64
-    var children: List[ArcPointer[_DagTacticNode]]
+
+
+@fieldwise_init
+struct _TThen(Movable):
+    var first: Indirect[_DagTacticNode]
+    var second: Indirect[_DagTacticNode]
+
+
+@fieldwise_init
+struct _TOrElse(Movable):
+    var first: Indirect[_DagTacticNode]
+    var alternative: Indirect[_DagTacticNode]
+
+
+@fieldwise_init
+struct _TRepeat(Movable):
+    var body: Indirect[_DagTacticNode]
     var bound: Int
+
+
+@fieldwise_init
+struct _TAllGoals(Movable):
+    var body: Indirect[_DagTacticNode]
+
+
+@fieldwise_init
+struct _TRequireClosed(Movable):
+    var body: Indirect[_DagTacticNode]
+
+
+struct _DagTacticNode(InductiveUnion, Movable):
+    # A primitive step or a combinator over shared subprograms, with iterative teardown.
+    comptime Cases = Cases[_TPrimitive, _TThen, _TOrElse, _TRepeat, _TAllGoals, _TRequireClosed]
+    comptime Child = Indirect[Self]
+    var _value: Self.Cases.Subject
+
+    @always_inline
+    def __init__[C: Value](out self, var value: C):
+        self._value = Self.Cases.Subject(value^)
+
+    @always_inline
+    def tag(self) -> Int:
+        return Self.Cases.tag(self._value)
+
+    @always_inline
+    def get[o: ImmOrigin, //, i: Int](ref[o] self) -> ref[o] Self.Cases.Case[i]:
+        return Self.Cases.project[i](self)
 
 
 def _add_weight(a: UInt64, b: UInt64) -> UInt64:
@@ -106,32 +151,41 @@ def _add_weight(a: UInt64, b: UInt64) -> UInt64:
     return UInt64.MAX if a > UInt64.MAX - b else a + b
 
 
-def _charge_tactic(state: ArcPointer[_DagState], tree: ArcPointer[_DagTacticNode], weight: UInt64) raises LibError:
+struct _TacticCharger[so: ImmOrigin](FoldHandler, Movable):
+    comptime Result = UInt8
+    comptime Error = LibError
+    var state: Pointer[ArcPointer[_DagState], Self.so]
+
+    def __init__(out self, state: Pointer[ArcPointer[_DagState], Self.so]):
+        self.state = state
+
+    @always_inline
+    def fold[C: Value](mut self, ref payload: C, children: Span[UInt8, _]) raises LibError -> UInt8:
+        comptime if C == _TPrimitive:
+            self.state[][].fmt_charge(rebind[_TPrimitive](payload).weight)
+        else:
+            self.state[][].fmt_charge(1)
+        return 0
+
+
+def _charge_tactic(state: ArcPointer[_DagState], tree: Indirect[_DagTacticNode], weight: UInt64) raises LibError:
     # Charge each instruction in left-to-right post-order, as copying a program did. When the whole total is
     # affordable the one charge leaves the same remainder; otherwise the walk fails at the same instruction.
     if weight != UInt64.MAX and state[].budget.remaining >= weight:
         state[].fmt_charge(weight)
         return
-    var work: List[Tuple[ArcPointer[_DagTacticNode], Bool]] = [(tree, False)]
-    while len(work):
-        var task = work.pop()
-        var node = task[0]
-        if task[1] or len(node[].children) == 0:
-            state[].fmt_charge(node[].weight if node[].kind == 0 else 1)
-            continue
-        work.append((node, True))
-        for i in range(len(node[].children) - 1, -1, -1):
-            work.append((node[].children[i], False))
+    var charger = _TacticCharger(Pointer(to=state))
+    _ = bottom_up_fold_mut(tree.deref(), charger)
 
 
 struct Tactic(ImplicitlyCopyable):
     """A bounded explicit tactic program of a `Session`, as `Tactic`; running it adds no trusted inference."""
 
     var _session: ArcPointer[_DagState]
-    var _tree: ArcPointer[_DagTacticNode]
+    var _tree: Indirect[_DagTacticNode]
     var _weight: UInt64
 
-    def __init__(out self, session: ArcPointer[_DagState], var tree: ArcPointer[_DagTacticNode], weight: UInt64):
+    def __init__(out self, session: ArcPointer[_DagState], var tree: Indirect[_DagTacticNode], weight: UInt64):
         """Internal constructor; obtain primitives through `_DagProof.tactics`.
 
         Args:
@@ -154,10 +208,6 @@ struct Tactic(ImplicitlyCopyable):
         self._session[].fmt_charge(1)
         return weight
 
-    def _combine(self, kind: Int, var children: List[ArcPointer[_DagTacticNode]], weight: UInt64,
-                 bound: Int = 0) -> Self:
-        return Self(self._session, ArcPointer(_DagTacticNode(kind, None, 1, children^, bound)), weight)
-
     def then(self, next: Self) raises LibError -> Self:
         """Sequence the next tactic on every resulting active subgoal.
 
@@ -171,7 +221,7 @@ struct Tactic(ImplicitlyCopyable):
             LibError: For foreign tactics or exhausted construction work.
         """
         var weight = self._charged(next)
-        return self._combine(1, [self._tree, next._tree], weight)
+        return Self(self._session, Indirect(_DagTacticNode(_TThen(self._tree, next._tree))), weight)
 
     def or_else(self, alternative: Self) raises LibError -> Self:
         """Try an alternative only when this tactic reports no match.
@@ -186,7 +236,7 @@ struct Tactic(ImplicitlyCopyable):
             LibError: For foreign tactics or exhausted construction work.
         """
         var weight = self._charged(alternative)
-        return self._combine(2, [self._tree, alternative._tree], weight)
+        return Self(self._session, Indirect(_DagTacticNode(_TOrElse(self._tree, alternative._tree))), weight)
 
     def repeat(self, max_steps: Int = 64) raises LibError -> Self:
         """Repeat with an explicit bound and a logical-progress check.
@@ -203,7 +253,7 @@ struct Tactic(ImplicitlyCopyable):
         if max_steps < 0:
             raise LibError(LibErrorKind.SHAPE, "repeat requires a nonnegative bound")
         var weight = self._charged()
-        return self._combine(3, [self._tree], weight, max_steps)
+        return Self(self._session, Indirect(_DagTacticNode(_TRepeat(self._tree, max_steps))), weight)
 
     def all_goals(self) raises LibError -> Self:
         """Apply this tactic to every active goal in the draft.
@@ -215,7 +265,7 @@ struct Tactic(ImplicitlyCopyable):
             LibError: On exhausted construction work.
         """
         var weight = self._charged()
-        return self._combine(4, [self._tree], weight)
+        return Self(self._session, Indirect(_DagTacticNode(_TAllGoals(self._tree))), weight)
 
     def require_closed(self) raises LibError -> Self:
         """Require the entire draft to have no open or deferred obligations.
@@ -227,7 +277,7 @@ struct Tactic(ImplicitlyCopyable):
             LibError: On exhausted construction work.
         """
         var weight = self._charged()
-        return self._combine(5, [self._tree], weight)
+        return Self(self._session, Indirect(_DagTacticNode(_TRequireClosed(self._tree))), weight)
 
 
 struct Tactics(ImplicitlyCopyable):
@@ -246,7 +296,7 @@ struct Tactics(ImplicitlyCopyable):
     def _primitive(self, var form: _DagForm, name: String = "", extra: UInt64 = 0) raises LibError -> Tactic:
         var weight = UInt64(name.byte_length()) + extra + 1
         self._session[].fmt_charge(weight)
-        var node = ArcPointer(_DagTacticNode(0, Optional(form^), weight, List[ArcPointer[_DagTacticNode]](), 0))
+        var node = Indirect(_DagTacticNode(_TPrimitive(form^, weight)))
         return Tactic(self._session, node^, weight)
 
     def _named(self, name: String) raises LibError -> _DagSource:
@@ -327,7 +377,7 @@ struct Tactics(ImplicitlyCopyable):
         form.type_args = type_args.copy()
         form.terms = terms.copy()
         form.using = using.copy()
-        var node = ArcPointer(_DagTacticNode(0, Optional(form^), weight, List[ArcPointer[_DagTacticNode]](), 0))
+        var node = Indirect(_DagTacticNode(_TPrimitive(form^, weight)))
         return Tactic(self._session, node^, weight)
 
     def apply(self, theorem: Fact, type_args: List[TypeExpr] = List[TypeExpr](),
@@ -779,44 +829,52 @@ struct Tactics(ImplicitlyCopyable):
         return self._primitive(_form(_DATA_SORRY))
 
 
-def _dag_compile(session: ArcPointer[_DagState], data: TacticData) raises LibError -> Tactic:
-    # Combinators are translated as they stand; each step stays data until it runs.
-    var factory = Tactics(session)
-    var tasks: List[Tuple[TacticData, Bool]] = [(data, False)]
-    var results = List[Tactic]()
-    while len(tasks):
-        session[].fmt_charge(1)
-        var task = tasks.pop()
-        ref node = task[0]._node[]
-        if node.kind == 0:
-            var primitive = node.primitive.value()
+struct _TacticDataCompiler(FoldHandler, Movable):
+    comptime Result = Tactic
+    comptime Error = LibError
+    var session: ArcPointer[_DagState]
+    var factory: Tactics
+
+    def __init__(out self, session: ArcPointer[_DagState]):
+        self.session = session.copy()
+        self.factory = Tactics(session)
+
+    @always_inline
+    def enter[C: Value](mut self, ref payload: C) raises LibError -> Optional[Tactic]:
+        self.session[].fmt_charge(1)
+        return None
+
+    def fold[C: Value](mut self, ref payload: C, children: Span[Tactic, _]) raises LibError -> Tactic:
+        comptime if C == _TDStep:
+            var primitive = rebind[_TDStep](payload).primitive.copy()
             var weight = UInt64(0)
             for name in primitive[].names:
                 weight += UInt64(name.byte_length())
             weight += UInt64(len(primitive[].exprs)) + UInt64(len(primitive[].types))
             var form = _form(_FORM_DATA)
-            form.data = primitive
-            results.append(factory._primitive(form^, extra=weight))
-            continue
-        if not task[1]:
-            tasks.append((task[0], True))
-            for i in range(len(node.children) - 1, -1, -1):
-                tasks.append((task[0]._child(i), False))
-            continue
-        if node.kind == 1 or node.kind == 2:
-            var second = results.pop()
-            var first = results.pop()
-            results.append(first.then(second) if node.kind == 1 else first.or_else(second))
-        elif node.kind == 3:
-            var body = results.pop()
-            results.append(body.repeat(node.bound))
-        elif node.kind == 4:
-            var body = results.pop()
-            results.append(body.all_goals())
+            form.data = primitive^
+            return self.factory._primitive(form^, extra=weight)
+        elif C == _TDThen:
+            self.session[].fmt_charge(1)
+            return children[0].then(children[1])
+        elif C == _TDOrElse:
+            self.session[].fmt_charge(1)
+            return children[0].or_else(children[1])
+        elif C == _TDRepeat:
+            self.session[].fmt_charge(1)
+            return children[0].repeat(rebind[_TDRepeat](payload).bound)
+        elif C == _TDAllGoals:
+            self.session[].fmt_charge(1)
+            return children[0].all_goals()
         else:
-            var body = results.pop()
-            results.append(body.require_closed())
-    return results.pop()
+            self.session[].fmt_charge(1)
+            return children[0].require_closed()
+
+
+def _dag_compile(session: ArcPointer[_DagState], data: TacticData) raises LibError -> Tactic:
+    # Combinators are translated as they stand; each step stays data until it runs.
+    var compiler = _TacticDataCompiler(session)
+    return bottom_up_fold_mut(data._node.deref(), compiler)
 
 
 struct TacticReport(ImplicitlyCopyable):
@@ -881,7 +939,7 @@ struct TacticReport(ImplicitlyCopyable):
 struct _DagEvent(Copyable):
     # Stage 0 runs `node`; 8 maps `node` over the active goals and 5 continues that map; 1 follows a sequence's first
     # part with `node`; 2 retries with the alternative `node`; 3 repeats `node` up to `bound` times; 4 checks closure.
-    var node: ArcPointer[_DagTacticNode]
+    var node: Indirect[_DagTacticNode]
     var stage: Int
     var goals: List[Int]
     var saved: Optional[ArcPointer[_DagProofState]]
@@ -890,7 +948,7 @@ struct _DagEvent(Copyable):
     var bound: Int
 
 
-def _event(node: ArcPointer[_DagTacticNode], stage: Int) -> _DagEvent:
+def _event(node: Indirect[_DagTacticNode], stage: Int) -> _DagEvent:
     return _DagEvent(node, stage, List[Int](), None, 0, 0, 0)
 
 
@@ -1003,36 +1061,43 @@ def _interpret(mut run: _DagRun) raises LibError:
                     run.status = 1
 
 
-def _instruction(mut run: _DagRun, node: ArcPointer[_DagTacticNode]) raises LibError:
+def _instruction(mut run: _DagRun, node: Indirect[_DagTacticNode]) raises LibError:
     # One instruction: a primitive in every active goal, or a combinator's events.
-    var kind = node[].kind
+    ref n = node.deref()
+    var kind = n.tag()
     if kind == 0:
-        _primitive(run, node[].form.value(), node[].weight)
+        ref p = n.get[0]()
+        _primitive(run, p.form, p.weight)
     elif kind == 1:
-        run.events.append(_event(node[].children[1], 1))
-        run.events.append(_event(node[].children[0], 0))
+        ref t = n.get[1]()
+        run.events.append(_event(t.second, 1))
+        run.events.append(_event(t.first, 0))
     elif kind == 2:
+        ref o = n.get[2]()
         var saved = _copy_proof(run.staged)
         run._charge(UInt64(len(run.active)))
-        run.events.append(_DagEvent(node[].children[1], 2, run.active.copy(), saved, run.changes, 1, 0))
-        run.events.append(_event(node[].children[0], 0))
+        run.events.append(_DagEvent(o.alternative, 2, run.active.copy(), saved, run.changes, 1, 0))
+        run.events.append(_event(o.first, 0))
     elif kind == 3:
-        if node[].bound == 0 or len(run.active) == 0:
+        ref r = n.get[3]()
+        if r.bound == 0 or len(run.active) == 0:
             return
         var saved = _copy_proof(run.staged)
         run._charge(UInt64(len(run.active)))
-        run.events.append(_DagEvent(node[].children[0], 3, run.active.copy(), saved, run.changes, 1, node[].bound))
-        run.events.append(_event(node[].children[0], 8))
+        run.events.append(_DagEvent(r.body, 3, run.active.copy(), saved, run.changes, 1, r.bound))
+        run.events.append(_event(r.body, 8))
     elif kind == 4:
+        ref a = n.get[4]()
         run.active = List[Int]()
         for i in range(len(run.staged[].goals)):
             run._charge()
             if run.staged[].goals[i].is_open():
                 run.active.append(i)
-        run.events.append(_event(node[].children[0], 8))
+        run.events.append(_event(a.body, 8))
     else:
-        run.events.append(_event(node[].children[0], 4))
-        run.events.append(_event(node[].children[0], 0))
+        ref c = n.get[5]()
+        run.events.append(_event(c.body, 4))
+        run.events.append(_event(c.body, 0))
 
 
 def _primitive(mut run: _DagRun, form: _DagForm, weight: UInt64) raises LibError:
@@ -1371,16 +1436,6 @@ struct _DataValue(Copyable):
         self.denominator = 1
 
 
-@fieldwise_init
-struct _DataTask(Copyable):
-    # op 0 resolves `data`; 1 applies to `count` results; 2 the infix of `data`; 3 its prefix; 4 closes the binder
-    # whose variable is `variable`; 5 a power.
-    var data: ExprData
-    var op: Int
-    var count: Int
-    var variable: Optional[Expr]
-
-
 def _data_numeric(value: _DataValue, partner: Expr) raises LibError -> Expr:
     if value.expr:
         return value.expr.value()
@@ -1436,37 +1491,47 @@ def _variable_named(proof: ArcPointer[_DagProofState], goal: Int, name: String) 
         return None
 
 
-def _data_type(proof: ArcPointer[_DagProofState], goal: Int, data: TypeData) raises LibError -> Optional[TypeExpr]:
-    # Resolve a type description in the goal's proof; None for an absent name.
-    var state = proof[].session.copy()
-    var d = proof[]._session()
-    var pending: List[Tuple[TypeData, Bool]] = [(data, False)]
-    var results = List[TypeExpr]()
-    while len(pending):
-        state[].fmt_charge(1)
-        var item = pending.pop()
-        ref node = item[0]._node[]
-        if node.kind == 2:
-            results.append(d.prop_type())
-        elif node.kind == 1:
-            if not item[1]:
-                pending.append((item[0], True))
-                pending.append((item[0]._child(1), False))
-                pending.append((item[0]._child(0), False))
-                continue
-            var codomain = results.pop()
-            var domain = results.pop()
-            results.append(dag_arrow(domain, codomain))
+struct _DataTypeResolver(FoldHandler, Movable):
+    comptime Result = Optional[TypeExpr]
+    comptime Error = LibError
+    var proof: ArcPointer[_DagProofState]
+    var state: ArcPointer[_DagState]
+    var d: Session
+    var goal: Int
+    var missing: Bool
+
+    def __init__(out self, proof: ArcPointer[_DagProofState], goal: Int):
+        self.proof = proof.copy()
+        self.state = proof[].session.copy()
+        self.d = proof[]._session()
+        self.goal = goal
+        self.missing = False
+
+    @always_inline
+    def enter[C: Value](mut self, ref payload: C) raises LibError -> Optional[Optional[TypeExpr]]:
+        if self.missing:
+            return Optional(Optional[TypeExpr](None))
+        self.state[].fmt_charge(1)
+        return None
+
+    def fold[C: Value](mut self, ref payload: C, children: Span[Optional[TypeExpr], _]) raises LibError -> Optional[TypeExpr]:
+        if self.missing:
+            return None
+        comptime if C == _TypeProp:
+            return Optional(self.d.prop_type())
+        elif C == _TypeArrow:
+            self.state[].fmt_charge(1)
+            return Optional(dag_arrow(children[0].value(), children[1].value()))
         else:
-            state[].fmt_charge(UInt64(node.name.byte_length()) + 1)
-            var param = _param_named(proof, node.name)
+            ref name = rebind[_TypeName](payload).name
+            self.state[].fmt_charge(UInt64(name.byte_length()) + 1)
+            var param = _param_named(self.proof, name)
             if param:
-                results.append(param.value())
-                continue
+                return param
             var variable = False
-            var sel = goal
+            var sel = self.goal
             try:
-                _ = _p_variable(proof, sel, False, node.name)
+                _ = _p_variable(self.proof, sel, False, name)
                 variable = True
             except error:
                 if error.kind == LibErrorKind.SHAPE:
@@ -1475,18 +1540,18 @@ def _data_type(proof: ArcPointer[_DagProofState], goal: Int, data: TypeData) rai
                     raise error^
             if variable:
                 raise LibError(LibErrorKind.SHAPE, "a data program uses a variable's name as a type")
-            if not proof[]._declared(node.name):
+            if not self.proof[]._declared(name):
+                self.missing = True
                 return None
             try:
-                results.append(d.import_type(node.name))
-                continue
+                return Optional(self.d.import_type(name))
             except error:
                 if error.kind != LibErrorKind.NO_MATCH:
                     raise error^
             # A name the session declares as something else (a constant) is refused; an absent one does not match.
             var other = True
             try:
-                _ = d.import_symbol(node.name)
+                _ = self.d.import_symbol(name)
             except error:
                 if error.kind == LibErrorKind.NO_MATCH:
                     other = False
@@ -1494,8 +1559,14 @@ def _data_type(proof: ArcPointer[_DagProofState], goal: Int, data: TypeData) rai
                     raise error^
             if other:
                 raise LibError(LibErrorKind.SHAPE, "a type name in a data program names something else")
+            self.missing = True
             return None
-    return results.pop()
+
+
+def _data_type(proof: ArcPointer[_DagProofState], goal: Int, data: TypeData) raises LibError -> Optional[TypeExpr]:
+    # Resolve a type description in the goal's proof; None for an absent name.
+    var resolver = _DataTypeResolver(proof, goal)
+    return bottom_up_fold_mut(data._node.deref(), resolver)
 
 
 def _declared(d: Session, name: String) raises LibError -> Bool:
@@ -1525,99 +1596,72 @@ def _declared(d: Session, name: String) raises LibError -> Bool:
     return False
 
 
-def _data_expr(proof: ArcPointer[_DagProofState], goal: Int, data: ExprData) raises LibError -> Optional[Expr]:
-    # Resolve an expression description in the goal's context; None for an absent name. A binder's variable is
-    # fixed on the goal's chain, so its name may repeat the session's variables'.
-    var state = proof[].session.copy()
-    var d = proof[]._session()
-    var tasks: List[_DataTask] = [_DataTask(data, 0, 0, None)]
-    var results = List[_DataValue]()
-    var scope = List[Tuple[String, Expr]]()
-    var binder_frame = proof[].goals[goal].frame
-    while len(tasks):
-        state[].fmt_charge(1)
-        var task = tasks.pop()
-        ref node = task.data._node[]
-        if task.op == 1:
-            var args = List[Expr]()
-            for i in range(task.count):
-                var value = results[len(results) - task.count + i].copy()
-                if not value.expr:
-                    raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
-                args.append(value.expr.value())
-            for _ in range(task.count):
-                _ = results.pop()
-            var function = results.pop()
-            if not function.expr:
-                raise LibError(LibErrorKind.SHAPE, "a numeral is not a function")
-            state[].fmt_charge(UInt64(len(args)) + 1)
-            results.append(_DataValue(function.expr.value().apply(args), None))
-            continue
-        if task.op == 2:
-            var right = results.pop()
-            var left = results.pop()
-            results.append(_DataValue(_data_infix(node.text, left, right), None))
-            continue
-        if task.op == 3:
-            var operand = results.pop()
-            if not operand.expr:
-                raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
-            if node.text == "¬":
-                results.append(_DataValue(~operand.expr.value(), None))
-            elif node.text == "-":
-                results.append(_DataValue(-operand.expr.value(), None))
-            else:
-                raise LibError(LibErrorKind.SHAPE, "a data program uses an unknown prefix symbol")
-            continue
-        if task.op == 4:
-            var body = results.pop()
-            _ = scope.pop()
-            if not body.expr:
-                raise LibError(LibErrorKind.SHAPE, "a binder's body is not a numeral")
-            var variable = task.variable.value()
-            state[].fmt_charge(UInt64(node.text.byte_length()))
-            if _declared(d, node.text):
-                # A bound variable may not reuse a declared name.
-                raise LibError(LibErrorKind.SHAPE,
-                               "binder name now shadows a global declaration; create a fresh bound_var")
-            var bound: Expr
-            if node.symbol == "∀":
-                bound = forall(variable, body.expr.value())
-            elif node.symbol == "∃":
-                bound = dag_exists(variable, body.expr.value())
-            else:
-                bound = dag_lambda(variable, body.expr.value())
-            results.append(_DataValue(bound, None))
-            continue
-        if task.op == 5:
-            var base = results.pop()
-            if not base.expr:
-                raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
-            if node.number < 0:
-                raise LibError(LibErrorKind.SHAPE, "a power's exponent is not negative")
-            results.append(_DataValue(base.expr.value() ** node.number, None))
-            continue
-        if node.kind == 0:
-            state[].fmt_charge(UInt64(node.text.byte_length()) + 1)
+struct _DataExprResolver(FoldHandler, Movable):
+    comptime Result = _DataValue
+    comptime Error = LibError
+    var proof: ArcPointer[_DagProofState]
+    var state: ArcPointer[_DagState]
+    var d: Session
+    var goal: Int
+    var scope: List[Tuple[String, Expr]]
+    var binder_frame: Frame
+    var missing: Bool
+
+    def __init__(out self, proof: ArcPointer[_DagProofState], goal: Int):
+        self.proof = proof.copy()
+        self.state = proof[].session.copy()
+        self.d = proof[]._session()
+        self.goal = goal
+        self.scope = List[Tuple[String, Expr]]()
+        self.binder_frame = proof[].goals[goal].frame
+        self.missing = False
+
+    def enter[C: Value](mut self, ref payload: C) raises LibError -> Optional[_DataValue]:
+        if self.missing:
+            return Optional(_DataValue(None, None))
+        self.state[].fmt_charge(1)
+        comptime if C == _ExprBinder:
+            ref b = rebind[_ExprBinder](payload)
+            var kind = _data_type(self.proof, self.goal, TypeData(shared=b.type))
+            if not kind:
+                self.missing = True
+                return Optional(_DataValue(None, None))
+            self.state[].fmt_charge(UInt64(b.variable.byte_length()) + 1)
+            if b.variable.byte_length() == 0:
+                raise LibError(LibErrorKind.SHAPE, "a bound variable in a data program has a name")
+            self.proof[]._rigid_scope(self.state[].types[kind.value()._row].node)
+            var fixed = _fix_variable(
+                self.d, self.binder_frame, b.variable, self.state[].types[kind.value()._row].node
+            )
+            self.binder_frame = fixed[0]
+            self.scope.append((b.variable.copy(), fixed[1]))
+        return None
+
+    def fold[C: Value](mut self, ref payload: C, children: Span[_DataValue, _]) raises LibError -> _DataValue:
+        if self.missing:
+            comptime if C == _ExprBinder:
+                _ = self.scope.pop()
+            return _DataValue(None, None)
+        comptime if C == _ExprName:
+            ref name = rebind[_ExprName](payload).name
+            self.state[].fmt_charge(UInt64(name.byte_length()) + 1)
             var bound = -1
-            for i in range(len(scope)):
-                state[].fmt_charge(1)
-                if scope[i][0] == node.text:
+            for i in range(len(self.scope)):
+                self.state[].fmt_charge(1)
+                if self.scope[i][0] == name:
                     bound = i
             if bound >= 0:
-                results.append(_DataValue(scope[bound][1], None))
-                continue
-            if _param_named(proof, node.text):
+                return _DataValue(self.scope[bound][1], None)
+            if _param_named(self.proof, name):
                 raise LibError(LibErrorKind.SHAPE, "a data program uses a type parameter's name as an expression")
-            var local = _variable_named(proof, goal, node.text)
+            var local = _variable_named(self.proof, self.goal, name)
             if local:
-                results.append(_DataValue(local.value(), None))
-                continue
-            if not proof[]._declared(node.text):
-                return None
+                return _DataValue(local.value(), None)
+            if not self.proof[]._declared(name):
+                self.missing = True
+                return _DataValue(None, None)
             try:
-                results.append(_DataValue(d.import_symbol(node.text), None))
-                continue
+                return _DataValue(self.d.import_symbol(name), None)
             except error:
                 if error.kind == LibErrorKind.UNSUPPORTED:
                     raise LibError(LibErrorKind.UNSUPPORTED,
@@ -1627,46 +1671,85 @@ def _data_expr(proof: ArcPointer[_DagProofState], goal: Int, data: ExprData) rai
             # A name the session declares as something else (a type) is refused; an absent one does not match.
             var other = True
             try:
-                _ = d.import_type(node.text)
+                _ = self.d.import_type(name)
             except error:
                 if error.kind != LibErrorKind.NO_MATCH and error.kind != LibErrorKind.KERNEL:
                     raise error^
                 other = error.kind == LibErrorKind.KERNEL
             if other:
                 raise LibError(LibErrorKind.SHAPE, "a name in a data program names something other than a constant")
-            return None
-        elif node.kind == 1:
-            tasks.append(_DataTask(task.data, 1, len(node.children) - 1, None))
-            for i in range(len(node.children) - 1, -1, -1):
-                tasks.append(_DataTask(task.data._child(i), 0, 0, None))
-        elif node.kind == 2:
-            var kind = _data_type(proof, goal, task.data._type())
-            if not kind:
-                return None
-            state[].fmt_charge(UInt64(node.text.byte_length()) + 1)
-            if node.text.byte_length() == 0:
-                raise LibError(LibErrorKind.SHAPE, "a bound variable in a data program has a name")
-            proof[]._rigid_scope(state[].types[kind.value()._row].node)
-            var fixed = _fix_variable(d, binder_frame, node.text, state[].types[kind.value()._row].node)
-            binder_frame = fixed[0]
-            scope.append((node.text.copy(), fixed[1]))
-            tasks.append(_DataTask(task.data, 4, 0, fixed[1]))
-            tasks.append(_DataTask(task.data._child(0), 0, 0, None))
-        elif node.kind == 3:
-            tasks.append(_DataTask(task.data, 2, 0, None))
-            tasks.append(_DataTask(task.data._child(1), 0, 0, None))
-            tasks.append(_DataTask(task.data._child(0), 0, 0, None))
-        elif node.kind == 4:
-            tasks.append(_DataTask(task.data, 3, 0, None))
-            tasks.append(_DataTask(task.data._child(0), 0, 0, None))
-        elif node.kind == 5:
-            results.append(_DataValue(None, node.number))
-        elif node.kind == 6:
+            self.missing = True
+            return _DataValue(None, None)
+        elif C == _ExprInt:
+            return _DataValue(None, rebind[_ExprInt](payload).value)
+        elif C == _ExprRational:
             raise LibError(LibErrorKind.UNSUPPORTED, "rational numerals in data programs are not supported yet")
+        elif C == _ExprApp:
+            self.state[].fmt_charge(1)
+            var args = List[Expr](capacity=len(children) - 1)
+            for i in range(1, len(children)):
+                ref value = children[i]
+                if not value.expr:
+                    raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
+                args.append(value.expr.value())
+            ref function = children[0]
+            if not function.expr:
+                raise LibError(LibErrorKind.SHAPE, "a numeral is not a function")
+            self.state[].fmt_charge(UInt64(len(args)) + 1)
+            return _DataValue(function.expr.value().apply(args), None)
+        elif C == _ExprInfix:
+            self.state[].fmt_charge(1)
+            return _DataValue(_data_infix(rebind[_ExprInfix](payload).symbol, children[0], children[1]), None)
+        elif C == _ExprPrefix:
+            self.state[].fmt_charge(1)
+            ref operand = children[0]
+            if not operand.expr:
+                raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
+            ref sym = rebind[_ExprPrefix](payload).symbol
+            if sym == "¬":
+                return _DataValue(~operand.expr.value(), None)
+            if sym == "-":
+                return _DataValue(-operand.expr.value(), None)
+            raise LibError(LibErrorKind.SHAPE, "a data program uses an unknown prefix symbol")
+        elif C == _ExprBinder:
+            self.state[].fmt_charge(1)
+            ref b = rebind[_ExprBinder](payload)
+            var entry = self.scope.pop()
+            ref body = children[0]
+            if not body.expr:
+                raise LibError(LibErrorKind.SHAPE, "a binder's body is not a numeral")
+            var variable = entry[1]
+            self.state[].fmt_charge(UInt64(b.variable.byte_length()))
+            if _declared(self.d, b.variable):
+                # A bound variable may not reuse a declared name.
+                raise LibError(LibErrorKind.SHAPE,
+                               "binder name now shadows a global declaration; create a fresh bound_var")
+            var bound: Expr
+            if b.symbol == "∀":
+                bound = forall(variable, body.expr.value())
+            elif b.symbol == "∃":
+                bound = dag_exists(variable, body.expr.value())
+            else:
+                bound = dag_lambda(variable, body.expr.value())
+            return _DataValue(bound, None)
         else:
-            tasks.append(_DataTask(task.data, 5, 0, None))
-            tasks.append(_DataTask(task.data._child(0), 0, 0, None))
-    var result = results.pop()
+            self.state[].fmt_charge(1)
+            ref base = children[0]
+            if not base.expr:
+                raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
+            var exp = rebind[_ExprPower](payload).exponent
+            if exp < 0:
+                raise LibError(LibErrorKind.SHAPE, "a power's exponent is not negative")
+            return _DataValue(base.expr.value() ** exp, None)
+
+
+def _data_expr(proof: ArcPointer[_DagProofState], goal: Int, data: ExprData) raises LibError -> Optional[Expr]:
+    # Resolve an expression description in the goal's context; None for an absent name. A binder's variable is
+    # fixed on the goal's chain, so its name may repeat the session's variables'.
+    var resolver = _DataExprResolver(proof, goal)
+    var result = bottom_up_fold_mut(data._node.deref(), resolver)
+    if resolver.missing:
+        return None
     if not result.expr:
         raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
     return result.expr.value()

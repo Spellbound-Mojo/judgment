@@ -7,11 +7,12 @@ from .errors import _is_limit
 from judgment_core import ErrorKind
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from termbank import Budget
 from apn_mojo import Integer, Rational
 from termbank.dag import (
-    CtxId, DECL_ACU_OPERATOR, DECL_DEFINITION, DECL_TYPE_CONSTRUCTOR, DECL_TYPE_DEFINITION, DeclId, HeadId, NodeId,
-    NONE, ProofId, T_CONTEXT, T_DECL, T_HEAD, T_PROOF, T_THEORY, TABLES, TheoryId,
+    CtxId, DECL_ACU_OPERATOR, DECL_DEFINITION, DECL_TYPE_CONSTRUCTOR, DECL_TYPE_DEFINITION, DagView, DeclId, HeadId,
+    NodeId, NONE, ProofId, T_CONTEXT, T_DECL, T_HEAD, T_PROOF, T_THEORY, TABLES, TheoryId,
 )
 from termbank.dag import DEP_HYP, DEP_LOCAL
 from judgment_core import compare_refs, LiteralValue, PolyValue, Scratch, ScratchLimits, UNKNOWN
@@ -21,12 +22,12 @@ from .errors import _kernel_error, LibError, LibErrorKind
 from .dependency_class import DependencyClass
 from ._ws_state import (
     _operation, _operation_after,
-    _alive, _begin, _claim_size, _DagArithmeticData, _DagState, _DagTypeArgument, _DagTypeSyntax, _fact_key, _failed,
-    _mark, _OP_AND, _OP_APPLY, _OP_EQ, _OP_EXISTS, _OP_FORALL, _OP_IFF, _OP_IMP, _OP_LAMBDA, _OP_NOT, _OP_OR,
-    _registered, _rollback, _start, _undone,
+    _alive, _begin, _claim_size, _DagArithmeticData, _DagState, _DagSyntax, _DagTypeArgument, _DagTypeSyntax,
+    _fact_key, _failed, _mark, _OP_AND, _OP_APPLY, _OP_EQ, _OP_EXISTS, _OP_FORALL, _OP_IFF, _OP_IMP, _OP_LAMBDA,
+    _OP_NOT, _OP_OR, _registered, _rollback, _start, _undone,
 )
 from ._ws_rows import (
-    _published_type,
+    _published_type, _DagNodeGraphView, _SyntaxGraphView, _fmt_charge_budget,
     _arrow_node, _at_base, _atom_row, _class_definition_row, _constant_instance, _declaration_header, _has_local, _live,
     _node_type, _pool, _predicate_row, _same, _settle, _token_row, TypeExpr,
 )
@@ -438,6 +439,79 @@ def _definition_type(state: ArcPointer[_DagState], argument: _DagTypeArgument) r
     return TypeExpr(state, argument.generation, argument.row)
 
 
+struct _DefDepsGraphView[so: ImmOrigin](GraphView, Movable):
+    comptime Node = Int
+    comptime Error = Never
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+
+    @always_inline
+    def __init__(out self, syntax: Pointer[List[_DagSyntax], Self.so]):
+        self.syntax = syntax
+
+    @always_inline
+    def node_key(self, node: Int) -> UInt64:
+        return UInt64(node)
+
+    def child_count(self, node: Int) -> Int:
+        ref row = self.syntax[][node]
+        var n = 0
+        if row.function >= 0 and self.syntax[][row.function].definition_dependencies:
+            n += 1
+        if row.binder >= 0 and self.syntax[][row.binder].definition_dependencies:
+            n += 1
+        for child in row.args:
+            if self.syntax[][child].definition_dependencies:
+                n += 1
+        return n
+
+    def child(self, node: Int, index: Int) -> Int:
+        ref row = self.syntax[][node]
+        var at = index
+        if row.function >= 0 and self.syntax[][row.function].definition_dependencies:
+            if at == 0:
+                return row.function
+            at -= 1
+        if row.binder >= 0 and self.syntax[][row.binder].definition_dependencies:
+            if at == 0:
+                return row.binder
+            at -= 1
+        for child in row.args:
+            if self.syntax[][child].definition_dependencies:
+                if at == 0:
+                    return child
+                at -= 1
+        return node
+
+
+struct _DefDepsVisitor[so: ImmOrigin, bo: MutOrigin, ao: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var budget: Pointer[Budget, Self.bo]
+    var collected: Pointer[List[_DagTypeArgument], Self.ao]
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        budget: Pointer[Budget, Self.bo],
+        collected: Pointer[List[_DagTypeArgument], Self.ao],
+    ):
+        self.syntax = syntax
+        self.budget = budget
+        self.collected = collected
+
+    def visit(mut self, row: Int) raises LibError -> Bool:
+        _fmt_charge_budget(self.budget[], 1)
+        ref entry = self.syntax[][row]
+        if entry.definition_args:
+            ref actual = entry.definition_args.value()[]
+            _fmt_charge_budget(self.budget[], UInt64(len(actual)))
+            for argument in actual:
+                self.collected[].append(argument)
+        _fmt_charge_budget(self.budget[], UInt64(len(entry.args)) + 2)
+        return True
+
+
 def _check_definition_arguments(mut st: _DagState, root: Int) raises LibError:
     """Validate erased arguments, including those below authored compounds (G6).
 
@@ -447,29 +521,13 @@ def _check_definition_arguments(mut st: _DagState, root: Int) raises LibError:
     if not st.syntax[root].definition_dependencies:
         return
     st.fmt_charge(1)
-    var todo: List[Int] = [root]
-    var seen = Dict[Int, Bool]()
-    while len(todo):
-        var row = todo.pop()
-        if row in seen:
-            continue
-        st.fmt_charge(1)
-        seen[row] = True
-        var actual = st.syntax[row].definition_args.copy()
-        if actual:
-            st.fmt_charge(UInt64(len(actual.value()[])))
-            for argument in actual.value()[]:
-                _require_definition_argument(st, argument)
-        st.fmt_charge(UInt64(len(st.syntax[row].args)) + 2)
-        var function = st.syntax[row].function
-        if function >= 0 and st.syntax[function].definition_dependencies:
-            todo.append(function)
-        var binder = st.syntax[row].binder
-        if binder >= 0 and st.syntax[binder].definition_dependencies:
-            todo.append(binder)
-        for child in st.syntax[row].args:
-            if st.syntax[child].definition_dependencies:
-                todo.append(child)
+    var collected = List[_DagTypeArgument]()
+    var graph = _DefDepsGraphView(Pointer(to=st.syntax))
+    var visitor = _DefDepsVisitor(Pointer(to=st.syntax), Pointer(to=st.budget), Pointer(to=collected))
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, root, visitor, scratch)
+    for argument in collected:
+        _require_definition_argument(st, argument)
 
 
 struct Expr(ImplicitlyCopyable):
@@ -2685,24 +2743,38 @@ struct InstanceDefinitionBuilder(Movable):
         return Session(_state=self._state.copy()).instance_definition(self._constant, type_args, body)
 
 
+struct _TypeOccursVisitor[bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var budget: Pointer[Budget, Self.bo]
+    var target: UInt32
+    var found: Bool
+
+    def __init__(out self, budget: Pointer[Budget, Self.bo], target: UInt32):
+        self.budget = budget
+        self.target = target
+        self.found = False
+
+    @always_inline
+    def visit(mut self, node: UInt32) raises LibError -> Bool:
+        if self.found:
+            return False
+        self.budget[].charge(1)
+        if node == self.target:
+            self.found = True
+            return False
+        return True
+
+
 def _type_occurs(mut st: _DagState, x: UInt32, t: UInt32) raises LibError -> Bool:
     # Whether the type node x occurs in the type node t: a walk over t's distinct nodes, charged one unit each to the
     # session's allowance (G3; a shared type has exponentially many paths).
     var view = st.engine.w[].view()
-    var seen = Dict[Int, Bool]()
-    var pending: List[UInt32] = [t]
-    while len(pending):
-        var n = pending.pop()
-        if Int(n) in seen:
-            continue
-        seen[Int(n)] = True
-        st.budget.charge(1)
-        if n == x:
-            return True
-        var row = view.node(NodeId(n))
-        for i in range(Int(row.arity)):
-            pending.append(view.child(NodeId(n), i).index)
-    return False
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var visitor = _TypeOccursVisitor(Pointer(to=st.budget), x)
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, t, visitor, scratch)
+    return visitor.found
 
 
 struct Step(ImplicitlyCopyable, Writable):
@@ -2995,28 +3067,45 @@ def _sources(step: Step) -> List[Int]:
     return out^
 
 
+struct _AuthorInstanceVisitor[so: ImmOrigin, bo: MutOrigin, to: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var budget: Pointer[Budget, Self.bo]
+    var terms: Pointer[Dict[Int, Int], Self.to]
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        budget: Pointer[Budget, Self.bo],
+        terms: Pointer[Dict[Int, Int], Self.to],
+    ):
+        self.syntax = syntax
+        self.budget = budget
+        self.terms = terms
+
+    @always_inline
+    def visit(mut self, row: Int) raises LibError -> Bool:
+        if row < 0:
+            return False
+        _fmt_charge_budget(self.budget[], 1)
+        var node = Int(self.syntax[][row].node)
+        if node not in self.terms[]:
+            self.terms[][node] = row
+        return True
+
+
 def _author_instance(mut st: _DagState, mut a: _Author, conclusion: UInt32, terms: List[Expr]) raises LibError -> Int:
     # A fact's instance as the kernel concludes it (`use`), authored over the caller's `_Author` (made at the frame):
     # the terms' rows stand for their nodes, so their text and fixed variables are kept, and the remaining universals
     # are fixed under the frame, on one chain with them. One unit per term row read; `a.unsupported` as
     # `_author_term`.
-    var pending = List[Int]()
+    var graph = _SyntaxGraphView(Pointer(to=st.syntax))
+    var visitor = _AuthorInstanceVisitor(Pointer(to=st.syntax), Pointer(to=st.budget), Pointer(to=a.terms))
+    var scratch = GraphScratch[UInt8]()
     for t in terms:
-        pending.append(t._row)
-    var seen = Dict[Int, Bool]()
-    while len(pending) > 0:
-        var r = pending.pop()
-        if r < 0 or r in seen:
-            continue
-        seen[r] = True
-        st.fmt_charge(1)
-        var node = Int(st.syntax[r].node)
-        if node not in a.terms:
-            a.terms[node] = r
-        if st.syntax[r].form == 1:
-            pending.append(st.syntax[r].function)
-        for x in st.syntax[r].args:
-            pending.append(x)
+        if t._row >= 0:
+            dag_visit_memoized(graph, t._row, visitor, scratch, keep_memo=True)
     return _author_term(st, a, conclusion)
 
 

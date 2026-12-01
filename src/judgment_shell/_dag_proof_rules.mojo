@@ -6,6 +6,7 @@ proof's `change` and `unfold`.
 """
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphFoldHandler, dag_fold
 from termbank import Budget
 from termbank.dag import (
     NONE, CtxId, DeclId, HeadId, LocalId, NodeId, PoolId, ProofId, TheoryId, DECL_DEFINITION, DECL_PROVEN, T_DECL,
@@ -17,10 +18,10 @@ from judgment_core import ErrorKind, RefusalKind
 from ._authored_format import format_syntax, format_type
 from .errors import LibError, LibErrorKind, _kernel_error
 from ._ws_state import (
-    _DagState, _OP_APPLY, _OP_EQ, _OP_NOT, _begin, _fact_key, _failure, _rollback, _DagTypeSyntax, _pool_string, _start,
-    _undone, _failed,
+    _DagState, _DagSyntax, _OP_APPLY, _OP_EQ, _OP_NOT, _begin, _fact_key, _failure, _rollback, _DagTypeSyntax,
+    _pool_string, _start, _undone, _failed,
 )
-from ._ws_rows import TypeExpr, _atom_row, _node_type, _pool, _same, _settle
+from ._ws_rows import TypeExpr, _SyntaxGraphView, _atom_row, _fmt_charge_budget, _node_type, _pool, _same, _settle
 from ._ws_terms import (
     _build_expr, _deepest_free, _first_tvars, _infix, _label_op, _substitute, _substitute_all, _substitute_types,
     _arith_form, _rebuild_arith_app,
@@ -855,6 +856,145 @@ def _p_apply_checked(proof: ArcPointer[_DagProofState], mut sel: Int, root: Bool
     return result^
 
 
+struct _FocusSelectFold[so: ImmOrigin, bo: MutOrigin](GraphFoldHandler, Movable):
+    comptime Node = Int
+    comptime Result = UInt8
+    comptime State = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var budget: Pointer[Budget, Self.bo]
+    var want: UInt32
+    var occurrence: Int
+    var path: List[Int]
+    var found: List[Int]
+    var count: Int
+    var skipped_binder: Bool
+    var done: Bool
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        budget: Pointer[Budget, Self.bo],
+        want: UInt32,
+        occurrence: Int,
+        initial_path: List[Int],
+    ):
+        self.syntax = syntax
+        self.budget = budget
+        self.want = want
+        self.occurrence = occurrence
+        self.path = initial_path.copy()
+        self.found = List[Int]()
+        self.count = 0
+        self.skipped_binder = False
+        self.done = False
+
+    @always_inline
+    def enter(mut self, id: Int, slot: Int) raises LibError -> Optional[UInt8]:
+        if self.done:
+            return UInt8(0)
+        if slot != -2:
+            self.path.append(slot)
+        _fmt_charge_budget(self.budget[], 1)
+        ref row = self.syntax[][id]
+        if row.node == self.want:
+            self.count += 1
+            if self.occurrence == self.count or self.occurrence == 0:
+                _fmt_charge_budget(self.budget[], UInt64(len(self.path)))
+                self.found = self.path.copy()
+            if self.occurrence == self.count:
+                self.done = True
+                if slot != -2:
+                    _ = self.path.pop()
+                return UInt8(0)
+            if self.occurrence == 0 and self.count > 1:
+                raise LibError(LibErrorKind.SHAPE, "ambiguous occurrence: supply a one-based occurrence")
+            if _binder(row.form):
+                if slot != -2:
+                    _ = self.path.pop()
+                return UInt8(0)
+        elif _binder(row.form):
+            self.skipped_binder = True
+            if slot != -2:
+                _ = self.path.pop()
+            return UInt8(0)
+        var children = len(row.args) + (1 if row.form == 1 else 0)
+        if children > 0:
+            _fmt_charge_budget(self.budget[], (UInt64(len(self.path)) + 1) * UInt64(children))
+        return None
+
+    @always_inline
+    def child_state(self, id: Int, state: Int, index: Int, child: Int) -> Int:
+        if self.syntax[][id].form == 1:
+            return -1 if index == 0 else index - 1
+        return index
+
+    @always_inline
+    def fold(mut self, id: Int, slot: Int, children: Span[UInt8, _]) -> UInt8:
+        if slot != -2:
+            _ = self.path.pop()
+        return UInt8(0)
+
+
+struct _FocusFoldPaths[so: ImmOrigin, bo: MutOrigin, po: MutOrigin](GraphFoldHandler, Movable):
+    comptime Node = Int
+    comptime Result = UInt8
+    comptime State = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var budget: Pointer[Budget, Self.bo]
+    var target: UInt32
+    var path: List[Int]
+    var paths: Pointer[List[List[Int]], Self.po]
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        budget: Pointer[Budget, Self.bo],
+        target: UInt32,
+        initial_path: List[Int],
+        paths: Pointer[List[List[Int]], Self.po],
+    ):
+        self.syntax = syntax
+        self.budget = budget
+        self.target = target
+        self.path = initial_path.copy()
+        self.paths = paths
+
+    @always_inline
+    def enter(mut self, id: Int, slot: Int) raises LibError -> Optional[UInt8]:
+        if slot != -2:
+            self.path.append(slot)
+        _fmt_charge_budget(self.budget[], 1)
+        ref row = self.syntax[][id]
+        if row.node == self.target:
+            _fmt_charge_budget(self.budget[], UInt64(len(self.path)) + 1)
+            self.paths[].append(self.path.copy())
+            if slot != -2:
+                _ = self.path.pop()
+            return UInt8(0)
+        if _binder(row.form):
+            if slot != -2:
+                _ = self.path.pop()
+            return UInt8(0)
+        var children = len(row.args) + (1 if row.form == 1 else 0)
+        if children > 0:
+            _fmt_charge_budget(self.budget[], (UInt64(len(self.path)) + 1) * UInt64(children))
+        return None
+
+    @always_inline
+    def child_state(self, id: Int, state: Int, index: Int, child: Int) -> Int:
+        if self.syntax[][id].form == 1:
+            return -1 if index == 0 else index - 1
+        return index
+
+    @always_inline
+    def fold(mut self, id: Int, slot: Int, children: Span[UInt8, _]) -> UInt8:
+        if slot != -2:
+            _ = self.path.pop()
+        return UInt8(0)
+
+
 struct Focus(Copyable):
     """A versioned occurrence within a `_DagProof` goal's authored syntax, as `Focus`.
 
@@ -968,44 +1108,16 @@ struct Focus(Copyable):
         if occurrence < 0:
             raise LibError(LibErrorKind.SHAPE, "occurrence is one-based; omit it for a unique match")
         var want = state[].syntax[expression._row].node
-        var pending: List[Tuple[Int, List[Int]]] = [(root._row, self._path.copy())]
-        var found = List[Int]()
-        var count = 0
-        var skipped_binder = False
-        while len(pending):
-            state[].fmt_charge(1)
-            var item = pending.pop()
-            var id = item[0]
-            if state[].syntax[id].node == want:
-                count += 1
-                if occurrence == count or occurrence == 0:
-                    state[].fmt_charge(UInt64(len(item[1])))
-                    found = item[1].copy()
-                if occurrence == count:
-                    break
-                if occurrence == 0 and count > 1:
-                    raise LibError(LibErrorKind.SHAPE, "ambiguous occurrence: supply a one-based occurrence")
-                if _binder(state[].syntax[id].form):
-                    continue
-            elif _binder(state[].syntax[id].form):
-                skipped_binder = True
-                continue
-            var n = len(state[].syntax[id].args)
-            for offset in range(n):
-                state[].fmt_charge(UInt64(len(item[1])) + 1)
-                var slot = n - offset - 1
-                var path = item[1].copy()
-                path.append(slot)
-                pending.append((state[].syntax[id].args[slot], path^))
-            if state[].syntax[id].form == 1:
-                state[].fmt_charge(UInt64(len(item[1])) + 1)
-                var function_path = item[1].copy()
-                function_path.append(-1)
-                pending.append((state[].syntax[id].function, function_path^))
-        if count == 0 or (occurrence > 0 and count < occurrence):
-            if skipped_binder:
+        var graph = _SyntaxGraphView(Pointer(to=state[].syntax))
+        var handler = _FocusSelectFold(
+            Pointer(to=state[].syntax), Pointer(to=state[].budget), want, occurrence, self._path
+        )
+        _ = dag_fold(graph, root._row, handler, -2)
+        if handler.count == 0 or (occurrence > 0 and handler.count < occurrence):
+            if handler.skipped_binder:
                 raise LibError(LibErrorKind.UNSUPPORTED, "selection inside a binder is not yet supported")
             raise LibError(LibErrorKind.NO_MATCH, "subexpression occurrence was not found")
+        var found = handler.found.copy()
         _in_scope(state, frame, expression)
         return Self(self._state.copy(), self._goal, found^, self._revision)
 
@@ -1632,30 +1744,12 @@ def _focus_fold(focus: Focus, symbol: Expr, all: Bool) raises LibError -> Focus:
         # Deterministic preorder over original occurrences, stopping at a match or an opaque binder. The authored
         # tree is finite; shared nodes are deliberately visited per occurrence. Every visit and path copy is paid.
         proof[]._charge(UInt64(len(focus._path)) + 1)
-        var pending: List[Tuple[Int, List[Int]]] = [(selected._row, focus._path.copy())]
         var paths = List[List[Int]]()
-        while len(pending):
-            proof[]._charge()
-            var item = pending.pop()
-            var node = item[0]
-            if state[].syntax[node].node == target:
-                proof[]._charge(UInt64(len(item[1])) + 1)
-                paths.append(item[1].copy())
-                continue
-            if _binder(state[].syntax[node].form):
-                continue
-            var n = len(state[].syntax[node].args)
-            for offset in range(n):
-                proof[]._charge(UInt64(len(item[1])) + 1)
-                var slot = n - offset - 1
-                var path = item[1].copy()
-                path.append(slot)
-                pending.append((state[].syntax[node].args[slot], path^))
-            if state[].syntax[node].form == 1:
-                proof[]._charge(UInt64(len(item[1])) + 1)
-                var path = item[1].copy()
-                path.append(-1)
-                pending.append((state[].syntax[node].function, path^))
+        var graph = _SyntaxGraphView(Pointer(to=state[].syntax))
+        var handler = _FocusFoldPaths(
+            Pointer(to=state[].syntax), Pointer(to=state[].budget), target, focus._path, Pointer(to=paths)
+        )
+        _ = dag_fold(graph, selected._row, handler, -2)
         if len(paths) == 0:
             raise LibError(LibErrorKind.NO_MATCH, "selected scope contains no occurrence of the local definition's body")
         if UInt64(len(paths)) > UInt64.MAX - focus._revision:

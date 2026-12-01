@@ -1449,7 +1449,7 @@ struct _ExprDataFold(GraphFoldHandler, Movable):
             var exp_data = _numeral_data(exp_str)
             if not exp_data:
                 raise LibError(LibErrorKind.SHAPE, "malformed power exponent in authored syntax")
-            return ExprData.power(children[0], exp_data.value()._node[].number)
+            return ExprData.power(children[0], exp_data.value()._int_value())
         if form == 6:
             return ExprData.prefix(row.label, children[0])
         var binder = self.state[].syntax[row.binder].label.copy()

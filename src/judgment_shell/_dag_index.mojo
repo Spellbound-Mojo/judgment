@@ -11,13 +11,14 @@ from .errors import _charge as _charge_work
 
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphFoldHandler, dag_fold
 from termbank import Budget
-from termbank.dag import HeadId, NodeId
+from termbank.dag import DagView, HeadId, NodeId
 from termbank.dag import K_TVAR
 
 from .errors import LibError, LibErrorKind, _kernel_error
 from ._ws_state import _DagState
-from ._ws_rows import _same
+from ._ws_rows import _DagNodeGraphView, _same
 from ._ws_handles import Expr, acu_constants
 from .ws_session import Session
 from ._theorem_ids import TheoremId
@@ -51,6 +52,74 @@ def _acu_heads(d: Session, mut budget: Budget) raises LibError -> Dict[UInt32, B
     return acu_constants(d, budget)
 
 
+struct _KeysFold[vo: ImmOrigin, lo: ImmOrigin, ao: ImmOrigin, bo: MutOrigin, ro: MutOrigin](
+    GraphFoldHandler, Movable
+):
+    comptime Node = UInt32
+    comptime Result = UInt8
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var locals: Pointer[Dict[UInt32, Bool], Self.lo]
+    var acu: Pointer[Dict[UInt32, Bool], Self.ao]
+    var budget: Pointer[Budget, Self.bo]
+    var result: Pointer[List[_Key], Self.ro]
+    var pattern: Bool
+    var starts: List[Int]
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        locals: Pointer[Dict[UInt32, Bool], Self.lo],
+        acu: Pointer[Dict[UInt32, Bool], Self.ao],
+        budget: Pointer[Budget, Self.bo],
+        result: Pointer[List[_Key], Self.ro],
+        pattern: Bool,
+    ):
+        self.view = view
+        self.locals = locals
+        self.acu = acu
+        self.budget = budget
+        self.result = result
+        self.pattern = pattern
+        self.starts = List[Int]()
+
+    @always_inline
+    def enter(mut self, node: UInt32, state: NoneType) raises LibError -> Optional[UInt8]:
+        _charge(self.budget[])
+        var head: UInt32
+        var arity: Int
+        var wild: Bool
+        try:
+            var row = self.view[].node(NodeId(node))
+            head = row.head.index
+            arity = Int(row.arity)
+            var decl = self.view[].head(row.head).decl
+            wild = self.pattern and (
+                node in self.locals[]
+                or self.view[].head_class(row.head) == K_TVAR
+                or decl in self.acu[]
+            )
+        except e:
+            raise _kernel_error("reading the bank: ", e)
+        var at = len(self.result[])
+        if wild:
+            # ACU spines may collapse to any atom or their unit; requiring their original head would lose genuine
+            # matches (T-4).
+            self.result[].append(_Key(None, 0, at + 1))
+            return UInt8(0)
+        _charge(self.budget[], UInt64(arity))
+        self.result[].append(_Key(head, arity, 0))
+        self.starts.append(at)
+        return None
+
+    @always_inline
+    def fold(mut self, node: UInt32, state: NoneType, children: Span[UInt8, _]) raises LibError -> UInt8:
+        _charge(self.budget[])
+        var at = self.starts.pop()
+        self.result[][at].end = len(self.result[])
+        return UInt8(0)
+
+
 def _keys(d: Session, term: Expr, variables: List[Expr], pattern: Bool,
           mut budget: Budget) raises LibError -> List[_Key]:
     _same(d._state, term._state)
@@ -64,40 +133,12 @@ def _keys(d: Session, term: Expr, variables: List[Expr], pattern: Bool,
     if pattern:
         acu = _acu_heads(d, budget)
     var result = List[_Key]()
-    var work: List[Tuple[UInt32, Int]] = [(root, -1)]
-    while len(work):
-        _charge(budget)
-        var task = work.pop()
-        if task[1] >= 0:
-            result[task[1]].end = len(result)
-            continue
-        var head: UInt32
-        var arity: Int
-        var wild: Bool
-        var children = List[UInt32]()
-        try:
-            var view = d._state[].ws[][].view()
-            var row = view.node(NodeId(task[0]))
-            head = row.head.index
-            arity = Int(row.arity)
-            var decl = view.head(row.head).decl
-            wild = pattern and (task[0] in locals or view.head_class(row.head) == K_TVAR or decl in acu)
-            if not wild:
-                for slot in range(arity):
-                    children.append(view.child(NodeId(task[0]), slot).index)
-        except e:
-            raise _kernel_error("reading the bank: ", e)
-        var at = len(result)
-        if wild:
-            # ACU spines may collapse to any atom or their unit; requiring their original head would lose genuine
-            # matches (T-4).
-            result.append(_Key(None, 0, at + 1))
-        else:
-            _charge(budget, UInt64(arity))
-            result.append(_Key(head, arity, 0))
-            work.append((task[0], at))
-            for slot in range(arity - 1, -1, -1):
-                work.append((children[slot], -1))
+    var view = d._state[].ws[][].view()
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var handler = _KeysFold(
+        Pointer(to=view), Pointer(to=locals), Pointer(to=acu), Pointer(to=budget), Pointer(to=result), pattern
+    )
+    _ = dag_fold(graph, root, handler, None)
     return result^
 
 

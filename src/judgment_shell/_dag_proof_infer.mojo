@@ -4,18 +4,22 @@ diagnostics.
 """
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
-    NONE, CtxId, DeclId, HeadId, LocalId, NodeId, PoolId, ProofId, TheoryId, DECL_DEFINITION, DECL_PROVEN, T_DECL,
+    NONE, CtxId, DagView, DeclId, HeadId, LocalId, NodeId, PoolId, ProofId, TheoryId, DECL_DEFINITION, DECL_PROVEN, T_DECL,
 )
 from termbank.dag import K_LOCAL
 
 from ._authored_format import format_syntax, format_type
 from .errors import LibError, LibErrorKind, _kernel_error
 from ._ws_state import (
-    _DagState, _OP_APPLY, _OP_EQ, _OP_NOT, _fact_key, _failure, _rollback, _DagTypeSyntax, _pool_string, _mark, _undone,
+    _DagState, _DagSyntax, _OP_APPLY, _OP_EQ, _OP_NOT, _fact_key, _failure, _rollback, _DagTypeSyntax, _pool_string,
+    _mark, _undone,
 )
-from ._ws_rows import TypeExpr, _atom_row, _node_type, _pool, _same, _settle
+from ._ws_rows import (
+    TypeExpr, _DagNodeGraphView, _SyntaxGraphView, _atom_row, _fmt_charge_budget, _node_type, _pool, _same, _settle,
+)
 from ._ws_terms import _build_expr, _deepest_free, _first_tvars, _infix, _substitute, _substitute_all, _substitute_types
 from ._ws_replay import _Author, _author_type, _ensure_authored, _entry_frame, _head_label
 from ._ws_handles import Class, Expr, Fact, Frame, Step, _FRAME_FIX, implies, _own
@@ -125,6 +129,179 @@ def _has_parameters(state: ArcPointer[_DagState], start: Int) raises LibError ->
         row = state[].syntax[row].args[1]
 
 
+struct _TypePairGraphView[vo: ImmOrigin](GraphView, Movable):
+    comptime Node = Tuple[UInt32, UInt32]
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+
+    @always_inline
+    def __init__(out self, view: Pointer[DagView, Self.vo]):
+        self.view = view
+
+    @always_inline
+    def node_key(self, node: Tuple[UInt32, UInt32]) -> UInt64:
+        return (UInt64(node[0]) << 32) | UInt64(node[1])
+
+    @always_inline
+    def child_count(self, node: Tuple[UInt32, UInt32]) raises LibError -> Int:
+        if node[0] == node[1]:
+            return 0
+        try:
+            return Int(self.view[].node(NodeId(node[0])).arity)
+        except e:
+            raise _kernel_error("reading a type: ", e)
+
+    @always_inline
+    def child(self, node: Tuple[UInt32, UInt32], index: Int) raises LibError -> Tuple[UInt32, UInt32]:
+        try:
+            return (
+                self.view[].child(NodeId(node[0]), index).index,
+                self.view[].child(NodeId(node[1]), index).index,
+            )
+        except e:
+            raise _kernel_error("reading a type: ", e)
+
+
+struct _TypePairVisitor[vo: ImmOrigin, bo: MutOrigin, po: ImmOrigin, mo: ImmOrigin, uo: MutOrigin](
+    GraphVisitor, Movable
+):
+    comptime Node = Tuple[UInt32, UInt32]
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var parameters: Pointer[Dict[Int, Bool], Self.po]
+    var type_map: Pointer[Dict[Int, UInt32], Self.mo]
+    var updates: Pointer[Dict[Int, UInt32], Self.uo]
+    var failed: Bool
+    var issue_type: Int
+    var conflicting_type: Bool
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        budget: Pointer[Budget, Self.bo],
+        parameters: Pointer[Dict[Int, Bool], Self.po],
+        type_map: Pointer[Dict[Int, UInt32], Self.mo],
+        updates: Pointer[Dict[Int, UInt32], Self.uo],
+    ):
+        self.view = view
+        self.budget = budget
+        self.parameters = parameters
+        self.type_map = type_map
+        self.updates = updates
+        self.failed = False
+        self.issue_type = -1
+        self.conflicting_type = False
+
+    def visit(mut self, node: Tuple[UInt32, UInt32]) raises LibError -> Bool:
+        if self.failed:
+            return False
+        _fmt_charge_budget(self.budget[], 1)
+        var a = node[0]
+        var b = node[1]
+        if a == NONE or b == NONE:
+            self.failed = True
+            return False
+        if Int(a) in self.parameters[]:
+            var bound = self.type_map[].get(Int(a))
+            if not bound:
+                bound = self.updates[].get(Int(a))
+            if bound:
+                if bound.value() != b:
+                    self.issue_type = Int(a)
+                    self.conflicting_type = True
+                    self.failed = True
+            else:
+                self.updates[][Int(a)] = b
+            return False
+        var same_head: Bool
+        try:
+            var ra = self.view[].node(NodeId(a))
+            var rb = self.view[].node(NodeId(b))
+            same_head = ra.head == rb.head and ra.payload == rb.payload and ra.arity == rb.arity
+        except e:
+            raise _kernel_error("reading a type: ", e)
+        if not same_head:
+            self.failed = True
+            return False
+        return a != b
+
+
+struct _SyntaxPairGraphView[so: ImmOrigin](GraphView, Movable):
+    comptime Node = Tuple[Int, Int]
+    comptime Error = Never
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+
+    @always_inline
+    def __init__(out self, syntax: Pointer[List[_DagSyntax], Self.so]):
+        self.syntax = syntax
+
+    @always_inline
+    def node_key(self, node: Tuple[Int, Int]) -> UInt64:
+        return (UInt64(node[0]) << 32) | UInt64(node[1])
+
+    @always_inline
+    def child_count(self, node: Tuple[Int, Int]) -> Int:
+        ref ra = self.syntax[][node[0]]
+        if ra.form == 0:
+            return 0
+        return (0 if _logical(ra.form, ra.label) else 1) + len(ra.args)
+
+    @always_inline
+    def child(self, node: Tuple[Int, Int], index: Int) -> Tuple[Int, Int]:
+        ref ra = self.syntax[][node[0]]
+        ref rb = self.syntax[][node[1]]
+        if _logical(ra.form, ra.label):
+            return (ra.args[index], rb.args[index])
+        if index == 0:
+            return (ra.function, rb.function)
+        return (ra.args[index - 1], rb.args[index - 1])
+
+
+struct _MatchVisitor[io: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Tuple[Int, Int]
+    comptime Error = LibError
+    var inf: Pointer[_DagInference, Self.io]
+    var state: ArcPointer[_DagState]
+
+    def __init__(out self, inf: Pointer[_DagInference, Self.io], state: ArcPointer[_DagState]):
+        self.inf = inf
+        self.state = state.copy()
+
+    def visit(mut self, node: Tuple[Int, Int]) raises LibError -> Bool:
+        self.state[].fmt_charge(1)
+        var a = node[0]
+        var b = node[1]
+        self.inf[]._types(self.inf[]._type_of(a), self.inf[]._type_of(b))
+        if a in self.inf[].unknowns:
+            self.inf[]._term(a, b)
+            return False
+        if self.state[].syntax[a].node == self.state[].syntax[b].node:
+            return False
+        var form = self.state[].syntax[a].form
+        if _binder(form) or _binder(self.state[].syntax[b].form):
+            raise LibError(LibErrorKind.NO_MATCH, "supply explicit arguments for a binder-shaped match")
+        if form != self.state[].syntax[b].form or len(self.state[].syntax[a].args) != len(self.state[].syntax[b].args):
+            raise LibError(LibErrorKind.NO_MATCH, "authored expression shapes do not match")
+        if form == 0:
+            var rigid: Bool
+            try:
+                var view = self.state[].engine.w[].view()
+                var ha = view.node(NodeId(self.state[].syntax[a].node)).head
+                var hb = view.node(NodeId(self.state[].syntax[b].node)).head
+                rigid = ha == hb and view.head(ha).decl != NONE
+            except e:
+                raise _kernel_error("reading an atom: ", e)
+            if not rigid:
+                raise LibError(LibErrorKind.NO_MATCH, "rigid expression atoms do not match")
+            return False
+        if _logical(form, self.state[].syntax[a].label):
+            if self.state[].syntax[a].label != self.state[].syntax[b].label:
+                raise LibError(LibErrorKind.NO_MATCH, "logical heads do not match")
+        self.state[].fmt_charge(UInt64(len(self.state[].syntax[a].args)))
+        return True
+
+
 struct _DagInference(Movable):
     # Inference over authored rows and bank type nodes: a theorem's leading universals (`variables`, their
     # binder rows) and implication premises, its conclusion, and the instances matching finds for its type
@@ -186,47 +363,21 @@ struct _DagInference(Movable):
         # type matches. One unit per pair of nodes visited.
         var state = self.proof[].session.copy()
         var updates = Dict[Int, UInt32]()
-        var pending: List[Tuple[UInt32, UInt32]] = [(pattern, actual)]
-        var failed = False
-        while len(pending) and not failed:
-            state[].fmt_charge(1)
-            var pair = pending.pop()
-            var a = pair[0]
-            var b = pair[1]
-            if a == NONE or b == NONE:
-                failed = True
-                break
-            if Int(a) in self.parameters:
-                var bound = self.type_map.get(Int(a))
-                if not bound:
-                    bound = updates.get(Int(a))
-                if bound:
-                    if bound.value() != b:
-                        self.issue_type = Int(a)
-                        self.conflicting_type = True
-                        failed = True
-                else:
-                    updates[Int(a)] = b
-                continue
-            var kids_a = List[NodeId]()
-            var kids_b = List[NodeId]()
-            var same_head: Bool
-            try:
-                var view = state[].engine.w[].view()
-                var ra = view.node(NodeId(a))
-                var rb = view.node(NodeId(b))
-                same_head = ra.head == rb.head and ra.payload == rb.payload and ra.arity == rb.arity
-                if same_head and a != b:
-                    view.children(NodeId(a), kids_a)
-                    view.children(NodeId(b), kids_b)
-            except e:
-                raise _kernel_error("reading a type: ", e)
-            if not same_head:
-                failed = True
-                break
-            for i in range(len(kids_a)):
-                pending.append((kids_a[i].index, kids_b[i].index))
-        if failed:
+        var view = state[].engine.w[].view()
+        var graph = _TypePairGraphView(Pointer(to=view))
+        var visitor = _TypePairVisitor(
+            Pointer(to=view),
+            Pointer(to=state[].budget),
+            Pointer(to=self.parameters),
+            Pointer(to=self.type_map),
+            Pointer(to=updates),
+        )
+        dag_visit(graph, (pattern, actual), visitor)
+        if visitor.failed:
+            if visitor.issue_type >= 0:
+                self.issue_type = visitor.issue_type
+            if visitor.conflicting_type:
+                self.conflicting_type = True
             raise LibError(LibErrorKind.NO_MATCH, "types do not match")
         state[].fmt_charge(UInt64(len(updates)) + 1)
         for item in updates.items():
@@ -249,43 +400,9 @@ struct _DagInference(Movable):
         # Matching over authored rows: a variable takes its instance; equal nodes match; otherwise the forms
         # and their parts, logical connectives by label. Each pair charged; a row's parts are finitely many.
         var state = self.proof[].session.copy()
-        var pending: List[Tuple[Int, Int]] = [(pattern, actual)]
-        while len(pending):
-            state[].fmt_charge(1)
-            var pair = pending.pop()
-            var a = pair[0]
-            var b = pair[1]
-            self._types(self._type_of(a), self._type_of(b))
-            if a in self.unknowns:
-                self._term(a, b)
-                continue
-            if state[].syntax[a].node == state[].syntax[b].node:
-                continue
-            var form = state[].syntax[a].form
-            if _binder(form) or _binder(state[].syntax[b].form):
-                raise LibError(LibErrorKind.NO_MATCH, "supply explicit arguments for a binder-shaped match")
-            if form != state[].syntax[b].form or len(state[].syntax[a].args) != len(state[].syntax[b].args):
-                raise LibError(LibErrorKind.NO_MATCH, "authored expression shapes do not match")
-            if form == 0:
-                var rigid: Bool
-                try:
-                    var view = state[].engine.w[].view()
-                    var ha = view.node(NodeId(state[].syntax[a].node)).head
-                    var hb = view.node(NodeId(state[].syntax[b].node)).head
-                    rigid = ha == hb and view.head(ha).decl != NONE
-                except e:
-                    raise _kernel_error("reading an atom: ", e)
-                if not rigid:
-                    raise LibError(LibErrorKind.NO_MATCH, "rigid expression atoms do not match")
-            else:
-                if _logical(form, state[].syntax[a].label):
-                    if state[].syntax[a].label != state[].syntax[b].label:
-                        raise LibError(LibErrorKind.NO_MATCH, "logical heads do not match")
-                else:
-                    pending.append((state[].syntax[a].function, state[].syntax[b].function))
-                for i in range(len(state[].syntax[a].args)):
-                    state[].fmt_charge(1)
-                    pending.append((state[].syntax[a].args[i], state[].syntax[b].args[i]))
+        var graph = _SyntaxPairGraphView(Pointer(to=state[].syntax))
+        var visitor = _MatchVisitor(Pointer(to=self), state)
+        dag_visit(graph, (pattern, actual), visitor)
 
     def arguments(mut self, terms: List[Expr], using: List[Step]) raises LibError:
         var state = self.proof[].session.copy()
@@ -364,48 +481,98 @@ def _inference_issue(inference: _DagInference, operation: String = "rw") raises 
     raise LibError(LibErrorKind.NO_MATCH, "no additional inference diagnostic")
 
 
+struct _PremiseSyntaxVisitor[io: ImmOrigin, to: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var state: ArcPointer[_DagState]
+    var inf: Pointer[_DagInference, Self.io]
+    var types: Pointer[List[UInt32], Self.to]
+    var unresolved: Optional[String]
+
+    def __init__(
+        out self,
+        state: ArcPointer[_DagState],
+        inf: Pointer[_DagInference, Self.io],
+        types: Pointer[List[UInt32], Self.to],
+    ):
+        self.state = state.copy()
+        self.inf = inf
+        self.types = types
+        self.unresolved = None
+
+    def visit(mut self, row: Int) raises LibError -> Bool:
+        if self.unresolved or row < 0:
+            return False
+        self.state[].fmt_charge(1)
+        if row in self.inf[].unknowns and row not in self.inf[].term_map:
+            self.state[].fmt_charge(UInt64(self.state[].syntax[row].label.byte_length()) * 2 + 64)
+            self.unresolved = String("unresolved term parameter ", self.state[].syntax[row].label)
+            return False
+        self.types[].append(self.inf[]._type_of(row))
+        self.state[].fmt_charge(UInt64(len(self.state[].syntax[row].args)))
+        return True
+
+
+struct _PremiseTypeVisitor[vo: ImmOrigin, io: ImmOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var state: ArcPointer[_DagState]
+    var view: Pointer[DagView, Self.vo]
+    var inf: Pointer[_DagInference, Self.io]
+    var unresolved: Optional[String]
+
+    def __init__(
+        out self,
+        state: ArcPointer[_DagState],
+        view: Pointer[DagView, Self.vo],
+        inf: Pointer[_DagInference, Self.io],
+    ):
+        self.state = state.copy()
+        self.view = view
+        self.inf = inf
+        self.unresolved = None
+
+    def visit(mut self, node: UInt32) raises LibError -> Bool:
+        if self.unresolved or node == NONE:
+            return False
+        self.state[].fmt_charge(1)
+        if Int(node) in self.inf[].parameters and Int(node) not in self.inf[].type_map:
+            var name = _type_text(self.state, node)
+            self.state[].fmt_charge(UInt64(name.byte_length()) * 2 + 64)
+            self.unresolved = String("unresolved type parameter ", name)
+            return False
+        var arity: Int
+        try:
+            arity = Int(self.view[].node(NodeId(node)).arity)
+        except e:
+            raise _kernel_error("reading a type: ", e)
+        self.state[].fmt_charge(UInt64(arity))
+        return True
+
+
 def _expected_premise(inference: _DagInference, premise: Int) raises LibError -> String:
     # Only determined expressions are printed; an unassigned variable or type parameter
     # is named instead. The instance is authored for the text and then truncated: diagnosing writes no row (G9).
     var state = inference.proof[].session.copy()
-    var pending: List[Int] = [premise]
-    var seen = Dict[Int, Bool]()
     var types = List[UInt32]()
-    while len(pending):
-        state[].fmt_charge(1)
-        var row = pending.pop()
-        if row < 0 or row in seen:
-            continue
-        seen[row] = True
-        if row in inference.unknowns and row not in inference.term_map:
-            state[].fmt_charge(UInt64(state[].syntax[row].label.byte_length()) * 2 + 64)
-            return String("unresolved term parameter ", state[].syntax[row].label)
-        types.append(inference._type_of(row))
-        var children = state[].syntax[row].args.copy()
-        state[].fmt_charge(UInt64(len(children)))
-        for child in children:
-            pending.append(child)
-        if state[].syntax[row].function >= 0:
-            pending.append(state[].syntax[row].function)
-    var seen_types = Dict[Int, Bool]()
-    while len(types):
-        state[].fmt_charge(1)
-        var node = types.pop()
-        if node == NONE or Int(node) in seen_types:
-            continue
-        seen_types[Int(node)] = True
-        if Int(node) in inference.parameters and Int(node) not in inference.type_map:
-            var name = _type_text(state, node)
-            state[].fmt_charge(UInt64(name.byte_length()) * 2 + 64)
-            return String("unresolved type parameter ", name)
-        var kids = List[NodeId]()
-        try:
-            state[].engine.w[].view().children(NodeId(node), kids)
-        except e:
-            raise _kernel_error("reading a type: ", e)
-        for k in kids:
-            state[].fmt_charge(1)
-            types.append(k.index)
+    if premise >= 0:
+        var syn_graph = _SyntaxGraphView[include_all_functions=True](Pointer(to=state[].syntax))
+        var syn_visitor = _PremiseSyntaxVisitor(state, Pointer(to=inference), Pointer(to=types))
+        var syn_scratch = GraphScratch[UInt8]()
+        dag_visit_memoized(syn_graph, premise, syn_visitor, syn_scratch)
+        if syn_visitor.unresolved:
+            return syn_visitor.unresolved.take()
+    var view = state[].engine.w[].view()
+    var type_graph = _DagNodeGraphView(Pointer(to=view))
+    var type_visitor = _PremiseTypeVisitor(state, Pointer(to=view), Pointer(to=inference))
+    var type_scratch = GraphScratch[UInt8]()
+    for node in types:
+        if type_visitor.unresolved:
+            break
+        if node != NONE:
+            dag_visit_memoized(type_graph, node, type_visitor, type_scratch, keep_memo=True)
+    if type_visitor.unresolved:
+        return type_visitor.unresolved.take()
     ref st = state[]
     st.fmt_charge(UInt64(len(inference.theorem.params) + len(inference.variables)) + 1)
     var alphas = List[UInt32]()

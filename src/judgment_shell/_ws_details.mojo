@@ -3,6 +3,7 @@
 from .errors import LibErrorKind
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
     CtxId, DagView, DECL_ACU_OPERATOR, DECL_AXIOM, DECL_CLASS, DECL_CLASS_RELATION, DECL_DEFINITION, DECL_FACT,
@@ -360,36 +361,105 @@ def _step_roots(mut st: _DagState, proof: UInt32) raises LibError -> List[UInt32
     return _decl_deps(view, deps)
 
 
+struct _DeclUsesGraphView[co: ImmOrigin, vo: ImmOrigin](GraphView, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var checked: Pointer[DagView, Self.co]
+    var raw: Pointer[DagView, Self.vo]
+
+    def __init__(out self, checked: Pointer[DagView, Self.co], raw: Pointer[DagView, Self.vo]):
+        self.checked = checked
+        self.raw = raw
+
+    @always_inline
+    def node_key(self, node: UInt32) -> UInt64:
+        return UInt64(node)
+
+    def _decl_edges(self, id: DeclId) raises LibError -> List[UInt32]:
+        var row = self.checked[].decl(id)
+        if row.kind == DECL_PROVEN:
+            var origin = self.checked[].decl_operand(id, Int(row.ops_count) - 1)
+            var deps = self.raw[].proof(ProofId(origin)).deps
+            return _decl_deps(self.raw[], deps)
+        if row.kind == DECL_AXIOM or row.kind == DECL_FACT:
+            return List[UInt32]()
+        var ops = List[UInt32](capacity=Int(row.ops_count))
+        for i in range(Int(row.ops_count)):
+            ops.append(self.checked[].decl_operand(id, i))
+        var tables = operand_tables(decl_layout(row.kind), ops)
+        var out = List[UInt32]()
+        for i in range(len(ops)):
+            if tables[i] == T_DECL:
+                out.append(ops[i])
+        return out^
+
+    def child_count(self, node: UInt32) raises LibError -> Int:
+        return len(self._decl_edges(DeclId(node)))
+
+    def child(self, node: UInt32, index: Int) raises LibError -> UInt32:
+        return self._decl_edges(DeclId(node))[index]
+
+
+struct _DeclUsesVisitor[co: ImmOrigin, vo: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var checked: Pointer[DagView, Self.co]
+    var raw: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var constructor: UInt32
+    var found: Bool
+
+    def __init__(
+        out self,
+        checked: Pointer[DagView, Self.co],
+        raw: Pointer[DagView, Self.vo],
+        budget: Pointer[Budget, Self.bo],
+        constructor: UInt32,
+    ):
+        self.checked = checked
+        self.raw = raw
+        self.budget = budget
+        self.constructor = constructor
+        self.found = False
+
+    def visit(mut self, node: UInt32) raises LibError -> Bool:
+        if self.found:
+            return False
+        self.budget[].charge(1)
+        var id = DeclId(node)
+        var row = self.checked[].decl(id)
+        if row.kind == DECL_INSTANCE and row.target == self.constructor:
+            self.found = True
+            return False
+        if row.kind == DECL_PROVEN:
+            var origin = self.checked[].decl_operand(id, Int(row.ops_count) - 1)
+            var deps = self.raw[].proof(ProofId(origin)).deps
+            try:
+                self.budget[].charge(UInt64(self.raw[].dset_count(deps)))
+            except e:
+                raise LibError(LibErrorKind.LIMIT, String(e))
+            return True
+        if row.kind == DECL_AXIOM or row.kind == DECL_FACT:
+            return False
+        self.budget[].charge(UInt64(row.ops_count))
+        return True
+
+
 def _uses_instance(mut st: _DagState, proof: UInt32, constructor: UInt32) raises LibError -> Bool:
     # Proof D-sets already include their premises' dependencies. Named citations and declaration witnesses
     # add a further edge. Follow the checked declaration operands even when a proof predates this session.
     st.budget.charge(1)
-    var view = st.ws[][].verified_view()
-    var pending = _step_roots(st, proof)
-    var seen = Dict[UInt32, Bool]()
-    while len(pending):
-        var id = DeclId(pending.pop())
-        if id.index in seen:
-            continue
-        seen[id.index] = True
-        st.budget.charge(1)
-        var row = view.decl(id)
-        if row.kind == DECL_INSTANCE and row.target == constructor:
+    var roots = _step_roots(st, proof)
+    var checked = st.ws[][].verified_view()
+    var raw = st.ws[][].view()
+    var graph = _DeclUsesGraphView(Pointer(to=checked), Pointer(to=raw))
+    var visitor = _DeclUsesVisitor(Pointer(to=checked), Pointer(to=raw), Pointer(to=st.budget), constructor)
+    var scratch = GraphScratch[UInt8]()
+    for root in roots:
+        if visitor.found:
             return True
-        if row.kind == DECL_PROVEN:
-            var origin = view.decl_operand(id, Int(row.ops_count) - 1)
-            pending.extend(_step_roots(st, origin))
-        elif row.kind != DECL_AXIOM and row.kind != DECL_FACT:
-            # Read only declaration edges (D): e.g. the class relation's witness or an ACU operator's laws.
-            st.budget.charge(UInt64(row.ops_count))
-            var ops = List[UInt32](capacity=Int(row.ops_count))
-            for i in range(Int(row.ops_count)):
-                ops.append(view.decl_operand(id, i))
-            var tables = operand_tables(decl_layout(row.kind), ops)
-            for i in range(len(ops)):
-                if tables[i] == T_DECL:
-                    pending.append(ops[i])
-    return False
+        dag_visit_memoized(graph, root, visitor, scratch, keep_memo=True)
+    return visitor.found
 
 
 def _step_axiom_names(mut st: _DagState, proof: UInt32) raises LibError -> List[String]:

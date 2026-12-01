@@ -7,15 +7,59 @@ names are resolved in each goal when a step runs (library/spec/authoring.md).
 """
 
 from std.memory import ArcPointer
+from fp.adt import Cases, FoldHandler, Indirect, InductiveUnion, Value, bottom_up_fold
 
 
 @fieldwise_init
-struct _TypeNode(Movable):
-    var kind: Int  # 0 a name, 1 an arrow, 2 Prop
+struct _TypeName(Movable):
     var name: String
-    # Nodes hold nodes, never the public wrappers: a cycle through a wrapper's
-    # conformances can stop the compiler proving the wrapper Deinitable.
-    var children: List[ArcPointer[_TypeNode]]
+
+
+@fieldwise_init
+struct _TypeArrow(Movable):
+    var domain: Indirect[_TypeNode]
+    var codomain: Indirect[_TypeNode]
+
+
+@fieldwise_init
+struct _TypeProp(Movable):
+    pass
+
+
+struct _TypeNode(InductiveUnion, Movable):
+    comptime Cases = Cases[_TypeName, _TypeArrow, _TypeProp]
+    comptime Child = Indirect[Self]
+    var _value: Self.Cases.Subject
+
+    @always_inline
+    def __init__[C: Value](out self, var value: C):
+        self._value = Self.Cases.Subject(value^)
+
+    @always_inline
+    def tag(self) -> Int:
+        return Self.Cases.tag(self._value)
+
+    @always_inline
+    def get[o: ImmOrigin, //, i: Int](ref[o] self) -> ref[o] Self.Cases.Case[i]:
+        return Self.Cases.project[i](self)
+
+
+struct _TypeFormatFold(FoldHandler, Movable):
+    comptime Result = Tuple[String, Bool]
+
+    def __init__(out self):
+        pass
+
+    @always_inline
+    def fold[C: Value](mut self, ref payload: C, children: Span[Tuple[String, Bool], _]) -> Tuple[String, Bool]:
+        comptime if C == _TypeName:
+            return (rebind[_TypeName](payload).name.copy(), False)
+        elif C == _TypeProp:
+            return (String("Prop"), False)
+        else:
+            if children[0][1]:
+                return (String("(", children[0][0], ") → ", children[1][0]), True)
+            return (String(children[0][0], " → ", children[1][0]), True)
 
 
 struct TypeData(ImplicitlyCopyable, Movable, Deinitable):
@@ -26,7 +70,7 @@ struct TypeData(ImplicitlyCopyable, Movable, Deinitable):
     Values are shared by reference count and can cross threads.
     """
 
-    var _node: ArcPointer[_TypeNode]
+    var _node: Indirect[_TypeNode]
 
     def __init__(out self, var node: _TypeNode):
         """Internal constructor; use the static constructors.
@@ -34,18 +78,15 @@ struct TypeData(ImplicitlyCopyable, Movable, Deinitable):
         Args:
             node: The immutable node.
         """
-        self._node = ArcPointer(node^)
+        self._node = Indirect(node^)
 
-    def __init__(out self, *, shared: ArcPointer[_TypeNode]):
+    def __init__(out self, *, shared: Indirect[_TypeNode]):
         """Internal constructor sharing an existing node.
 
         Args:
             shared: The node.
         """
         self._node = shared
-
-    def _child(self, i: Int) -> TypeData:
-        return TypeData(shared=self._node[].children[i])
 
     @staticmethod
     def name(name: String) -> TypeData:
@@ -57,7 +98,7 @@ struct TypeData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description; nothing is resolved yet.
         """
-        return TypeData(_TypeNode(0, name.copy(), List[ArcPointer[_TypeNode]]()))
+        return TypeData(_TypeNode(_TypeName(name.copy())))
 
     @staticmethod
     def arrow(domain: TypeData, codomain: TypeData) -> TypeData:
@@ -70,7 +111,7 @@ struct TypeData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description of domain → codomain.
         """
-        return TypeData(_TypeNode(1, String(), [domain._node, codomain._node]))
+        return TypeData(_TypeNode(_TypeArrow(domain._node, codomain._node)))
 
     @staticmethod
     def prop() -> TypeData:
@@ -79,7 +120,7 @@ struct TypeData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description of Prop.
         """
-        return TypeData(_TypeNode(2, String(), List[ArcPointer[_TypeNode]]()))
+        return TypeData(_TypeNode(_TypeProp()))
 
     def format(self) -> String:
         """Render the description, without resolving it.
@@ -87,45 +128,109 @@ struct TypeData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             Names, Prop, and right-associated arrows with parentheses on the left.
         """
-        var result = String()
-        var pending: List[Tuple[TypeData, Int]] = [(self, 0)]
-        while len(pending):
-            var item = pending.pop()
-            if item[1] == 1:
-                result += ")"
-                continue
-            if item[1] == 2:
-                result += " → "
-                continue
-            ref node = item[0]._node[]
-            if node.kind == 0:
-                result += node.name
-            elif node.kind == 2:
-                result += "Prop"
-            else:
-                var left = item[0]._child(0)
-                var nested = left._node[].kind == 1
-                pending.append((item[0]._child(1), 0))
-                pending.append((item[0], 2))
-                if nested:
-                    pending.append((item[0], 1))
-                pending.append((left, 0))
-                if nested:
-                    result += "("
-        return result^
+        return bottom_up_fold(self._node.deref(), _TypeFormatFold())[0]
 
 
 @fieldwise_init
-struct _ExprNode(Movable):
-    # 0 a name, 1 an application, 2 a binder, 3 an infix symbol, 4 a prefix
-    # symbol, 5 an integer numeral, 6 a rational numeral, 7 a power.
-    var kind: Int
-    var text: String  # the name, symbol, or binder name
-    var symbol: String  # a binder's ∀, ∃, or λ
-    var number: Int  # an integer, a numerator, or an exponent
+struct _ExprName(Movable):
+    var name: String
+
+
+@fieldwise_init
+struct _ExprApp(Movable):
+    var function: Indirect[_ExprNode]
+    var args: List[Indirect[_ExprNode]]
+
+
+@fieldwise_init
+struct _ExprBinder(Movable):
+    var symbol: String
+    var variable: String
+    var type: Indirect[_TypeNode]
+    var body: Indirect[_ExprNode]
+
+
+@fieldwise_init
+struct _ExprInfix(Movable):
+    var symbol: String
+    var left: Indirect[_ExprNode]
+    var right: Indirect[_ExprNode]
+
+
+@fieldwise_init
+struct _ExprPrefix(Movable):
+    var symbol: String
+    var operand: Indirect[_ExprNode]
+
+
+@fieldwise_init
+struct _ExprInt(Movable):
+    var value: Int
+
+
+@fieldwise_init
+struct _ExprRational(Movable):
+    var numerator: Int
     var denominator: Int
-    var type: Optional[ArcPointer[_TypeNode]]
-    var children: List[ArcPointer[_ExprNode]]
+
+
+@fieldwise_init
+struct _ExprPower(Movable):
+    var base: Indirect[_ExprNode]
+    var exponent: Int
+
+
+struct _ExprNode(InductiveUnion, Movable):
+    comptime Cases = Cases[
+        _ExprName, _ExprApp, _ExprBinder, _ExprInfix, _ExprPrefix, _ExprInt, _ExprRational, _ExprPower
+    ]
+    comptime Child = Indirect[Self]
+    var _value: Self.Cases.Subject
+
+    @always_inline
+    def __init__[C: Value](out self, var value: C):
+        self._value = Self.Cases.Subject(value^)
+
+    @always_inline
+    def tag(self) -> Int:
+        return Self.Cases.tag(self._value)
+
+    @always_inline
+    def get[o: ImmOrigin, //, i: Int](ref[o] self) -> ref[o] Self.Cases.Case[i]:
+        return Self.Cases.project[i](self)
+
+
+struct _ExprFormatFold(FoldHandler, Movable):
+    comptime Result = String
+
+    def __init__(out self):
+        pass
+
+    def fold[C: Value](mut self, ref payload: C, children: Span[String, _]) -> String:
+        comptime if C == _ExprName:
+            return rebind[_ExprName](payload).name.copy()
+        elif C == _ExprInt:
+            return String(rebind[_ExprInt](payload).value)
+        elif C == _ExprRational:
+            ref r = rebind[_ExprRational](payload)
+            return String(r.numerator, "/", r.denominator)
+        elif C == _ExprApp:
+            var out = String(children[0], "(")
+            for i in range(1, len(children)):
+                if i > 1:
+                    out += ", "
+                out += children[i]
+            out += ")"
+            return out^
+        elif C == _ExprBinder:
+            ref b = rebind[_ExprBinder](payload)
+            return String(b.symbol, b.variable, ":", TypeData(shared=b.type).format(), ". ", children[0])
+        elif C == _ExprInfix:
+            return String("(", children[0], " ", rebind[_ExprInfix](payload).symbol, " ", children[1], ")")
+        elif C == _ExprPrefix:
+            return String(rebind[_ExprPrefix](payload).symbol, children[0])
+        else:
+            return String("(", children[0], " ** ", rebind[_ExprPower](payload).exponent, ")")
 
 
 struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
@@ -138,7 +243,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
     and can cross threads.
     """
 
-    var _node: ArcPointer[_ExprNode]
+    var _node: Indirect[_ExprNode]
 
     def __init__(out self, var node: _ExprNode):
         """Internal constructor; use the static constructors.
@@ -146,9 +251,9 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Args:
             node: The immutable node.
         """
-        self._node = ArcPointer(node^)
+        self._node = Indirect(node^)
 
-    def __init__(out self, *, shared: ArcPointer[_ExprNode]):
+    def __init__(out self, *, shared: Indirect[_ExprNode]):
         """Internal constructor sharing an existing node.
 
         Args:
@@ -156,21 +261,8 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         """
         self._node = shared
 
-    def _child(self, i: Int) -> ExprData:
-        return ExprData(shared=self._node[].children[i])
-
-    def _type(self) -> TypeData:
-        return TypeData(shared=self._node[].type.value())
-
-    @staticmethod
-    def _make(kind: Int, text: String, children: List[ExprData], number: Int = 0, symbol: String = "", type: Optional[TypeData] = None, denominator: Int = 1) -> ExprData:
-        var nodes = List[ArcPointer[_ExprNode]]()
-        for child in children:
-            nodes.append(child._node)
-        var kind_node: Optional[ArcPointer[_TypeNode]] = None
-        if type:
-            kind_node = type.value()._node
-        return ExprData(_ExprNode(kind, text.copy(), symbol.copy(), number, denominator, kind_node, nodes^))
+    def _int_value(self) -> Int:
+        return self._node.deref().get[5]().value
 
     @staticmethod
     def name(name: String) -> ExprData:
@@ -182,7 +274,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description.
         """
-        return ExprData._make(0, name, List[ExprData]())
+        return ExprData(_ExprNode(_ExprName(name.copy())))
 
     @staticmethod
     def app(function: ExprData, args: List[ExprData]) -> ExprData:
@@ -195,10 +287,10 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description.
         """
-        var children: List[ExprData] = [function]
+        var arg_nodes = List[Indirect[_ExprNode]](capacity=len(args))
         for arg in args:
-            children.append(arg)
-        return ExprData._make(1, String(), children)
+            arg_nodes.append(arg._node)
+        return ExprData(_ExprNode(_ExprApp(function._node, arg_nodes^)))
 
     @staticmethod
     def forall(variable: String, type: TypeData, body: ExprData) -> ExprData:
@@ -212,7 +304,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description of ∀variable:type. body.
         """
-        return ExprData._make(2, variable, [body], symbol="∀", type=type)
+        return ExprData(_ExprNode(_ExprBinder(String("∀"), variable.copy(), type._node, body._node)))
 
     @staticmethod
     def exists(variable: String, type: TypeData, body: ExprData) -> ExprData:
@@ -226,7 +318,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description of ∃variable:type. body.
         """
-        return ExprData._make(2, variable, [body], symbol="∃", type=type)
+        return ExprData(_ExprNode(_ExprBinder(String("∃"), variable.copy(), type._node, body._node)))
 
     @staticmethod
     def lambda_(variable: String, type: TypeData, body: ExprData) -> ExprData:
@@ -240,7 +332,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description of λvariable:type. body.
         """
-        return ExprData._make(2, variable, [body], symbol="λ", type=type)
+        return ExprData(_ExprNode(_ExprBinder(String("λ"), variable.copy(), type._node, body._node)))
 
     @staticmethod
     def infix(symbol: String, left: ExprData, right: ExprData) -> ExprData:
@@ -255,7 +347,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description.
         """
-        return ExprData._make(3, symbol, [left, right])
+        return ExprData(_ExprNode(_ExprInfix(symbol.copy(), left._node, right._node)))
 
     @staticmethod
     def prefix(symbol: String, operand: ExprData) -> ExprData:
@@ -268,7 +360,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description.
         """
-        return ExprData._make(4, symbol, [operand])
+        return ExprData(_ExprNode(_ExprPrefix(symbol.copy(), operand._node)))
 
     @staticmethod
     def integer(value: Int) -> ExprData:
@@ -280,7 +372,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description.
         """
-        return ExprData._make(5, String(), List[ExprData](), number=value)
+        return ExprData(_ExprNode(_ExprInt(value)))
 
     @staticmethod
     def rational(numerator: Int, denominator: Int) -> ExprData:
@@ -296,7 +388,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description.
         """
-        return ExprData._make(6, String(), List[ExprData](), number=numerator, denominator=denominator)
+        return ExprData(_ExprNode(_ExprRational(numerator, denominator)))
 
     @staticmethod
     def power(base: ExprData, exponent: Int) -> ExprData:
@@ -309,7 +401,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The description of base ** exponent.
         """
-        return ExprData._make(7, String(), [base], number=exponent)
+        return ExprData(_ExprNode(_ExprPower(base._node, exponent)))
 
     def format(self) -> String:
         """Render the description, fully parenthesized, without resolving it.
@@ -317,45 +409,7 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The text; it is display only and is never read back.
         """
-        var result = String()
-        var pending: List[Tuple[ExprData, Int, String]] = [(self, 0, String())]
-        while len(pending):
-            var item = pending.pop()
-            if item[1] == 1:
-                result += item[2]
-                continue
-            ref node = item[0]._node[]
-            if node.kind == 0:
-                result += node.text
-            elif node.kind == 5:
-                result += String(node.number)
-            elif node.kind == 6:
-                result += String(node.number, "/", node.denominator)
-            elif node.kind == 1:
-                pending.append((item[0], 1, String(")")))
-                for i in range(len(node.children) - 1, 0, -1):
-                    pending.append((item[0]._child(i), 0, String()))
-                    if i > 1:
-                        pending.append((item[0], 1, String(", ")))
-                pending.append((item[0], 1, String("(")))
-                pending.append((item[0]._child(0), 0, String()))
-            elif node.kind == 2:
-                result += String(node.symbol, node.text, ":", item[0]._type().format(), ". ")
-                pending.append((item[0]._child(0), 0, String()))
-            elif node.kind == 3:
-                pending.append((item[0], 1, String(")")))
-                pending.append((item[0]._child(1), 0, String()))
-                pending.append((item[0], 1, String(" ", node.text, " ")))
-                pending.append((item[0]._child(0), 0, String()))
-                result += "("
-            elif node.kind == 4:
-                result += node.text
-                pending.append((item[0]._child(0), 0, String()))
-            else:
-                pending.append((item[0], 1, String(" ** ", node.number, ")")))
-                pending.append((item[0]._child(0), 0, String()))
-                result += "("
-        return result^
+        return bottom_up_fold(self._node.deref(), _ExprFormatFold())
 
 
 comptime _DATA_INTRO = 0
@@ -385,8 +439,8 @@ struct _DataPrimitive(Movable):
     # the step's constructor documents, and whether new names are freshened.
     var code: Int
     var names: List[String]
-    var exprs: List[ArcPointer[_ExprNode]]
-    var types: List[ArcPointer[_TypeNode]]
+    var exprs: List[Indirect[_ExprNode]]
+    var types: List[Indirect[_TypeNode]]
     var fresh: Bool
 
     def expr(self, i: Int) -> ExprData:
@@ -397,12 +451,54 @@ struct _DataPrimitive(Movable):
 
 
 @fieldwise_init
-struct _TacticDataNode(Movable):
-    # 0 a step, 1 then, 2 or_else, 3 repeat (bound), 4 all_goals, 5 require_closed.
-    var kind: Int
-    var primitive: Optional[ArcPointer[_DataPrimitive]]
-    var children: List[ArcPointer[_TacticDataNode]]
+struct _TDStep(Movable):
+    var primitive: ArcPointer[_DataPrimitive]
+
+
+@fieldwise_init
+struct _TDThen(Movable):
+    var first: Indirect[_TacticDataNode]
+    var second: Indirect[_TacticDataNode]
+
+
+@fieldwise_init
+struct _TDOrElse(Movable):
+    var first: Indirect[_TacticDataNode]
+    var alternative: Indirect[_TacticDataNode]
+
+
+@fieldwise_init
+struct _TDRepeat(Movable):
+    var body: Indirect[_TacticDataNode]
     var bound: Int
+
+
+@fieldwise_init
+struct _TDAllGoals(Movable):
+    var body: Indirect[_TacticDataNode]
+
+
+@fieldwise_init
+struct _TDRequireClosed(Movable):
+    var body: Indirect[_TacticDataNode]
+
+
+struct _TacticDataNode(InductiveUnion, Movable):
+    comptime Cases = Cases[_TDStep, _TDThen, _TDOrElse, _TDRepeat, _TDAllGoals, _TDRequireClosed]
+    comptime Child = Indirect[Self]
+    var _value: Self.Cases.Subject
+
+    @always_inline
+    def __init__[C: Value](out self, var value: C):
+        self._value = Self.Cases.Subject(value^)
+
+    @always_inline
+    def tag(self) -> Int:
+        return Self.Cases.tag(self._value)
+
+    @always_inline
+    def get[o: ImmOrigin, //, i: Int](ref[o] self) -> ref[o] Self.Cases.Case[i]:
+        return Self.Cases.project[i](self)
 
 
 struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
@@ -417,7 +513,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
     cross threads.
     """
 
-    var _node: ArcPointer[_TacticDataNode]
+    var _node: Indirect[_TacticDataNode]
 
     def __init__(out self, var node: _TacticDataNode):
         """Internal constructor; use the static constructors.
@@ -425,9 +521,9 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Args:
             node: The immutable node.
         """
-        self._node = ArcPointer(node^)
+        self._node = Indirect(node^)
 
-    def __init__(out self, *, shared: ArcPointer[_TacticDataNode]):
+    def __init__(out self, *, shared: Indirect[_TacticDataNode]):
         """Internal constructor sharing an existing node.
 
         Args:
@@ -435,19 +531,16 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         """
         self._node = shared
 
-    def _child(self, i: Int) -> TacticData:
-        return TacticData(shared=self._node[].children[i])
-
     @staticmethod
     def _step(code: Int, var names: List[String] = List[String](), var exprs: List[ExprData] = List[ExprData](), var types: List[TypeData] = List[TypeData](), fresh: Bool = False) -> TacticData:
-        var expr_nodes = List[ArcPointer[_ExprNode]]()
+        var expr_nodes = List[Indirect[_ExprNode]]()
         for expr in exprs:
             expr_nodes.append(expr._node)
-        var type_nodes = List[ArcPointer[_TypeNode]]()
+        var type_nodes = List[Indirect[_TypeNode]]()
         for type in types:
             type_nodes.append(type._node)
         var primitive = ArcPointer(_DataPrimitive(code, names^, expr_nodes^, type_nodes^, fresh))
-        return TacticData(_TacticDataNode(0, Optional(primitive^), List[ArcPointer[_TacticDataNode]](), 0))
+        return TacticData(_TacticDataNode(_TDStep(primitive^)))
 
     @staticmethod
     def intro(name: String = "h", fresh: Bool = False) -> TacticData:
@@ -681,7 +774,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The sequence.
         """
-        return TacticData(_TacticDataNode(1, None, [self._node, next._node], 0))
+        return TacticData(_TacticDataNode(_TDThen(self._node, next._node)))
 
     def or_else(self, alternative: TacticData) -> TacticData:
         """Describe Tactic.or_else.
@@ -692,7 +785,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The choice.
         """
-        return TacticData(_TacticDataNode(2, None, [self._node, alternative._node], 0))
+        return TacticData(_TacticDataNode(_TDOrElse(self._node, alternative._node)))
 
     def repeat(self, max_steps: Int = 64) -> TacticData:
         """Describe Tactic.repeat.
@@ -703,7 +796,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The repetition.
         """
-        return TacticData(_TacticDataNode(3, None, [self._node], max_steps))
+        return TacticData(_TacticDataNode(_TDRepeat(self._node, max_steps)))
 
     def all_goals(self) -> TacticData:
         """Describe Tactic.all_goals.
@@ -711,7 +804,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The program over every active goal.
         """
-        return TacticData(_TacticDataNode(4, None, [self._node], 0))
+        return TacticData(_TacticDataNode(_TDAllGoals(self._node)))
 
     def require_closed(self) -> TacticData:
         """Describe Tactic.require_closed.
@@ -719,7 +812,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The program that must close the whole draft.
         """
-        return TacticData(_TacticDataNode(5, None, [self._node], 0))
+        return TacticData(_TacticDataNode(_TDRequireClosed(self._node)))
 
 
 @fieldwise_init
@@ -727,12 +820,12 @@ struct _GoalFields(Movable):
     var path: List[String]
     var status: String
     var revision: UInt64
-    var target: ArcPointer[_ExprNode]
+    var target: Indirect[_ExprNode]
     var type_params: List[String]
     var variables: List[String]
-    var variable_types: List[ArcPointer[_TypeNode]]
+    var variable_types: List[Indirect[_TypeNode]]
     var premises: List[String]
-    var statements: List[ArcPointer[_ExprNode]]
+    var statements: List[Indirect[_ExprNode]]
 
 
 struct GoalData(ImplicitlyCopyable, Movable, Deinitable):
@@ -757,10 +850,10 @@ struct GoalData(ImplicitlyCopyable, Movable, Deinitable):
             premises: Visible premise names, empty for an unnamed one.
             statements: Their statements.
         """
-        var types = List[ArcPointer[_TypeNode]]()
+        var types = List[Indirect[_TypeNode]]()
         for type in variable_types:
             types.append(type._node)
-        var exprs = List[ArcPointer[_ExprNode]]()
+        var exprs = List[Indirect[_ExprNode]]()
         for statement in statements:
             exprs.append(statement._node)
         self._fields = ArcPointer(_GoalFields(path^, status^, revision, target._node, type_params^, variables^, types^, premises^, exprs^))
@@ -849,7 +942,7 @@ struct GoalData(ImplicitlyCopyable, Movable, Deinitable):
 struct _CandidateFields(Movable):
     var path: List[String]
     var revision: UInt64
-    var tactic: ArcPointer[_TacticDataNode]
+    var tactic: Indirect[_TacticDataNode]
 
 
 struct Candidate(ImplicitlyCopyable, Movable, Deinitable):

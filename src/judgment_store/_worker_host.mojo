@@ -61,7 +61,7 @@ def _run_wave_program[Result: Movable & Deinitable & ThreadTransferable](var pro
     closing/joining all workers before any outcome (including None) returns.
     Cap64 and other private execution configurations run with `config` unchanged.
     """
-    if config.profile._workers == 0 and not config.blocking_pool and 1 <= config.max_blocking_threads < 64:
+    if not config.profile.is_work_stealing() and not config.blocking_pool and 1 <= config.max_blocking_threads < 64:
         var owned = config.copy()
         try:
             owned.blocking_pool = BlockingPool(max_workers=config.max_blocking_threads,
@@ -97,8 +97,10 @@ def _run_owned_workers[Job: OnceThunk & ThreadTransferable,
         var outcome = _run_wave_program[Result](program^, config)
         if outcome:
             var result = outcome.take()
-            if result.is_ok():
-                return result^._take_ok()
+            try:
+                return result^.raise_on_err()
+            except:
+                return None
     except:
         pass
     return None

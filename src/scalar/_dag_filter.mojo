@@ -4,7 +4,9 @@ The guard is its proposition, the variables are session constants, and the verdi
 values; `_dag_numeric_api` pairs them with the variables for the public `FilterVerdict`. Sampling, checking and the
 product order are `_filter_core`'s and `_numeric_sampling`'s.
 """
+from std.memory import Pointer
 from apn_mojo import Rational
+from fp.matching import `match` as _match
 from judgment_shell import LibError, LibErrorKind
 from judgment_shell import Expr as DagExpr, Session as _DagSession
 from ._dag_numeric import _dag_compile, _precision, _scalar_terms
@@ -13,8 +15,53 @@ from ._numeric_parallel import _SamplePool
 from ._numeric_sampling import _samples, _splitmix
 from ._numeric_types import ExactValue, NumericValue
 from ._filter_core import (
-    FilterConfig, _Checked, _Discarded, _INCONCLUSIVE, _PASSED, _REFUTED, _Refuted, _Undecided, _check, _product,
+    FilterConfig, _Checked, _Discarded, _INCONCLUSIVE, _PASSED, _REFUTED, _Refuted, _Sample, _Undecided, _check,
+    _product,
 )
+
+
+@fieldwise_init
+struct _SampleCountCtx[co: MutOrigin, uo: MutOrigin, vo: ImmOrigin](ImplicitlyCopyable):
+    var checked: Pointer[Int, Self.co]
+    var undecided: Pointer[Int, Self.uo]
+    var values: Pointer[List[ExactValue], Self.vo]
+    var total: Int
+
+
+def _on_discarded[co: MutOrigin, uo: MutOrigin, vo: ImmOrigin](
+    d: _Discarded, ctx: _SampleCountCtx[co, uo, vo]
+) -> Optional[_DagVerdict]:
+    return None
+
+
+def _on_checked[co: MutOrigin, uo: MutOrigin, vo: ImmOrigin](
+    c: _Checked, ctx: _SampleCountCtx[co, uo, vo]
+) -> Optional[_DagVerdict]:
+    ctx.checked[] += 1
+    return None
+
+
+def _on_undecided[co: MutOrigin, uo: MutOrigin, vo: ImmOrigin](
+    u: _Undecided, ctx: _SampleCountCtx[co, uo, vo]
+) -> Optional[_DagVerdict]:
+    ctx.undecided[] += 1
+    return None
+
+
+def _on_refuted[co: MutOrigin, uo: MutOrigin, vo: ImmOrigin](
+    r: _Refuted, ctx: _SampleCountCtx[co, uo, vo]
+) -> Optional[_DagVerdict]:
+    return Optional(
+        _DagVerdict(
+            _REFUTED,
+            ctx.checked[],
+            Optional(ctx.values[].copy()),
+            Optional(r.lhs.copy()),
+            Optional(r.rhs.copy()),
+            ctx.undecided[],
+            ctx.total,
+        )
+    )
 
 
 @fieldwise_init
@@ -80,20 +127,23 @@ def _dag_refute(d: _DagSession, mut p: _DagProofs, lhs: DagExpr, rhs: DagExpr, g
         var batch = List[List[ExactValue]]()
         swap(batch, assignments)
         var outcomes = pool.check(batch^)
-        for index in range(len(outcomes)):
-            ref outcome = outcomes[index]
-            if outcome.error:
-                raise outcome.error.value().copy()
-            ref sample = outcome.sample.value()
+        outcomes.reverse()
+        while len(outcomes):
+            var unpacked = outcomes.pop().unpack()
+            ref point_values = unpacked[0]
+            ref sample = unpacked[1]
             total += 1
-            if sample.isa[_Refuted]():
-                ref refuted = sample[_Refuted]
-                return _DagVerdict(_REFUTED, checked, Optional(outcome.values.copy()), Optional(refuted.lhs.copy()),
-                                   Optional(refuted.rhs.copy()), undecided, total)
-            if sample.isa[_Checked]():
-                checked += 1
-            elif sample.isa[_Undecided]():
-                undecided += 1
+            var ctx = _SampleCountCtx(Pointer(to=checked), Pointer(to=undecided), Pointer(to=point_values), total)
+            var verdict = _match(
+                sample,
+                _on_discarded[origin_of(checked), origin_of(undecided), origin_of(point_values)],
+                _on_checked[origin_of(checked), origin_of(undecided), origin_of(point_values)],
+                _on_undecided[origin_of(checked), origin_of(undecided), origin_of(point_values)],
+                _on_refuted[origin_of(checked), origin_of(undecided), origin_of(point_values)],
+                context=ctx,
+            )
+            if verdict:
+                return verdict.take()
     var inconclusive = checked == 0 or Float64(undecided) > config.max_undecided_fraction * Float64(total)
     return _DagVerdict(_INCONCLUSIVE if inconclusive else _PASSED, checked, None, None, None,
                        undecided, total)

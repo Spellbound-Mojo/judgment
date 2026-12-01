@@ -6,7 +6,10 @@ Each function proves one scheme of the logic and HOL layers over the constructio
 hypothesis, so the `Proven` declaration the caller makes has a fixed identity (ST1.4, Definition I-2).
 """
 from std.collections import Dict
+from std.memory import Pointer
+from fp.adt import GraphFoldHandler, GraphScratch, dag_fold_memoized
 from termbank import Budget
+from ._dag_graph import _CheckViewNodeGraph
 from termbank.dag import (
     HeadId, NodeId, RULE_AND_INTRO, RULE_AND_LEFT, RULE_AND_RIGHT, RULE_AXIOM, RULE_CONVERT, RULE_DEFINE_CONST,
     RULE_EQ_ABSTRACT, RULE_FALSE_ELIM, RULE_FORALL_ELIM, RULE_FORALL_INTRO, RULE_HYPOTHESIS, RULE_IMP_ELIM,
@@ -985,65 +988,105 @@ struct Expansion(Copyable, Movable):
     """`ᾱ`, the equation's type variables in the constant's parameter order."""
 
 
+struct _FirstOccFold[do: Origin[mut=False]](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = UInt8
+    comptime State = NoneType
+    comptime Error = StoreError
+
+    var v: DagCheckView
+    var defs: Pointer[List[Expansion], Self.do]
+    var found_idx: Int
+    var found_node: UInt64
+
+    def __init__(out self, v: DagCheckView, defs: Pointer[List[Expansion], Self.do]):
+        self.v = v.copy()
+        self.defs = defs
+        self.found_idx = -1
+        self.found_node = UInt64(0)
+
+    def enter(mut self, node: UInt32, state: NoneType) raises StoreError -> Optional[UInt8]:
+        if self.found_idx >= 0:
+            return Optional(UInt8(0))
+        return None
+
+    def fold(mut self, node: UInt32, state: NoneType, children: Span[UInt8, _]) raises StoreError -> UInt8:
+        if self.found_idx < 0:
+            var head = self.v.node_head(node)
+            for j in range(len(self.defs[])):
+                if head == self.defs[][j].head:
+                    self.found_idx = j
+                    self.found_node = UInt64(node)
+                    break
+        return UInt8(0)
+
+
 def _first_occurrence(e: _DagConstruction, root: UInt64, defs: List[Expansion]) raises StoreError -> Tuple[Int, UInt64]:
     # The first node, children first and left to right, whose head is a defined connective: (its definition, node).
     var v = DagCheckView(e.engine.w[].view())
-    var pending: List[Tuple[UInt64, Bool]] = [(root, False)]
-    var seen = Dict[UInt64, Bool]()
-    while len(pending) > 0:
-        var item = pending.pop()
-        if item[0] in seen:
-            continue
-        var node = UInt32(item[0])
-        if not item[1]:
-            pending.append((item[0], True))
-            var k = Int(v.node_arity(node))
-            for i in range(k - 1, -1, -1):
-                pending.append((UInt64(v.node_child(node, UInt32(i))), False))
-            continue
-        seen[item[0]] = True
-        for j in range(len(defs)):
-            if v.node_head(node) == defs[j].head:
-                return (j, item[0])
-    return (-1, UInt64(0))
+    var graph = _CheckViewNodeGraph(v)
+    var handler = _FirstOccFold(v, Pointer(to=defs))
+    var scratch = GraphScratch[UInt8]()
+    _ = dag_fold_memoized(graph, UInt32(root), handler, scratch)
+    return (handler.found_idx, handler.found_node)
+
+
+struct _ReplaceFold[eo: Origin[mut=True], to: Origin[mut=False], bo: Origin[mut=True]](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = UInt64
+    comptime State = NoneType
+    comptime Error = StoreError
+
+    var v: DagCheckView
+    var e: Pointer[_DagConstruction, Self.eo]
+    var head: UInt32
+    var types: Pointer[List[UInt64], Self.to]
+    var local_term: UInt64
+    var core_app: UInt32
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(out self, v: DagCheckView, e: Pointer[_DagConstruction, Self.eo], head: UInt32,
+                 types: Pointer[List[UInt64], Self.to], local_term: UInt64, core_app: UInt32,
+                 budget: Pointer[Budget, Self.bo]):
+        self.v = v.copy()
+        self.e = e
+        self.head = head
+        self.types = types
+        self.local_term = local_term
+        self.core_app = core_app
+        self.budget = budget
+
+    def fold(mut self, node: UInt32, state: NoneType, children: Span[UInt64, _]) raises StoreError -> UInt64:
+        var k = len(children)
+        var tlen = len(self.types[])
+        var replace = self.v.node_head(node) == self.head and k >= tlen
+        for i in range(tlen):
+            replace = replace and UInt64(self.v.node_child(node, UInt32(i))) == self.types[][i]
+        var out_children = List[NodeId]()
+        if replace:
+            if k == tlen:
+                return self.local_term
+            out_children.append(NodeId(UInt32(self.local_term)))
+            for i in range(tlen, k):
+                out_children.append(NodeId(UInt32(children[i])))
+            return UInt64(self.e[].engine.w[].intern_node(HeadId(self.core_app), 0, Span(out_children), self.budget[]).index)
+        for i in range(k):
+            out_children.append(NodeId(UInt32(children[i])))
+        return UInt64(
+            self.e[].engine.w[].intern_node(
+                HeadId(self.v.node_head(node)), self.v.node_payload(node), Span(out_children), self.budget[]
+            ).index
+        )
 
 
 def _replace(mut e: _DagConstruction, root: UInt64, head: UInt32, types: List[UInt64], local_term: UInt64,
              core_app: UInt32, mut budget: Budget) raises StoreError -> UInt64:
     # root with every spine head[types](args) replaced by app(local, args), rebuilt bottom-up.
     var v = DagCheckView(e.engine.w[].view())
-    var done = Dict[UInt64, UInt64]()
-    var pending: List[Tuple[UInt64, Bool]] = [(root, False)]
-    while len(pending) > 0:
-        var item = pending.pop()
-        if item[0] in done:
-            continue
-        var node = UInt32(item[0])
-        var k = Int(v.node_arity(node))
-        if not item[1]:
-            pending.append((item[0], True))
-            for i in range(k):
-                pending.append((UInt64(v.node_child(node, UInt32(i))), False))
-            continue
-        var replace = v.node_head(node) == head and k >= len(types)
-        for i in range(len(types)):
-            replace = replace and UInt64(v.node_child(node, UInt32(i))) == types[i]
-        var children = List[NodeId]()
-        var out: UInt64
-        if replace:
-            if k == len(types):
-                out = local_term
-            else:
-                children.append(NodeId(UInt32(local_term)))
-                for i in range(len(types), k):
-                    children.append(NodeId(UInt32(done[UInt64(v.node_child(node, UInt32(i)))])))
-                out = UInt64(e.engine.w[].intern_node(HeadId(core_app), 0, Span(children), budget).index)
-        else:
-            for i in range(k):
-                children.append(NodeId(UInt32(done[UInt64(v.node_child(node, UInt32(i)))])))
-            out = UInt64(e.engine.w[].intern_node(HeadId(v.node_head(node)), v.node_payload(node), Span(children), budget).index)
-        done[item[0]] = out
-    return done[root]
+    var graph = _CheckViewNodeGraph(v)
+    var handler = _ReplaceFold(v, Pointer(to=e), head, Pointer(to=types), local_term, core_app, Pointer(to=budget))
+    var scratch = GraphScratch[UInt64]()
+    return dag_fold_memoized(graph, UInt32(root), handler, scratch)
 
 
 def expand(mut n: _Nd, mut e: _DagConstruction, mut t: _Terms, proof: UInt32, defs: List[Expansion],

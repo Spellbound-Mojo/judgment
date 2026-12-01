@@ -9,8 +9,10 @@ documented on `Constructor`. Every failure is a Store error: `LIBRARY`,
 or `LIMIT` when the budget runs out.
 """
 from std.collections import Dict
-from std.memory import ArcPointer
+from std.memory import ArcPointer, Pointer
 
+from fp.adt import GraphScratch, GraphVisitor, dag_visit_memoized
+from fp.data import Err, Ok
 from termbank import BankError, Budget
 from termbank.dag import (
     DECL_AXIOM, DECL_CLASS, DECL_CLASS_RELATION, DECL_INSTANCE, DECL_PROVEN, DEP_LOCAL, DagView, DagWriter, DeclId,
@@ -19,6 +21,7 @@ from termbank.dag import (
     RULE_IMP_INTRO, RULE_REFL, RULE_SUBST, RULE_SYM, RULE_THM, RULE_TRANS, RULE_TRUTH,
 )
 from ._construction_types import Constructor, Derivations
+from ._dag_graph import _SuperclassGraph
 from judgment_core import CheckFail, KernelError, DagCheckView, Scratch, ScratchLimits, UNKNOWN
 from fp.effects.async_runtime import BlockingPool, IORuntimeConfig, Profile
 from ._codec_workers import _codec_width
@@ -30,6 +33,27 @@ from ._producer import (
     _Cited, _Construction, _Declared, _HOIST_COREGULARITY, _HOIST_CYCLE, _HOIST_HOLDS, _HOIST_STATEMENT, _HOIST_UNDECLARED,
     _NONE, _NOT_HOISTED, _RESOLVED, _Step,
 )
+
+
+struct _UniversalTargetsVisitor[to: MutOrigin](GraphVisitor):
+    comptime Node = UInt32
+    comptime Error = CheckFail
+
+    var view: DagCheckView
+    var root: UInt32
+    var targets: Pointer[List[UInt32], Self.to]
+
+    @always_inline
+    def __init__(out self, view: DagCheckView, root: UInt32, ref [Self.to] targets: List[UInt32]):
+        self.view = view.copy()
+        self.root = root
+        self.targets = Pointer(to=targets)
+
+    @always_inline
+    def visit(mut self, node: UInt32) raises CheckFail -> Bool:
+        if node != self.root and _universal(self.view, node):
+            self.targets[].append(node)
+        return True
 
 
 def _article_variable_name(mut w: DagWriter, name: UInt64, mut budget: Budget) raises StoreError -> UInt64:
@@ -476,7 +500,7 @@ struct _DagConstruction(_Construction):
         var failed = False
         for i in range(len(rules)):
             if failed:
-                jobs.append(_ConclusionJob(_Conclusion(None, StoreError(StoreErrorKind.LIBRARY, "earlier preparation failed"), 0)))
+                jobs.append(_ConclusionJob(_Conclusion(Err(StoreError(StoreErrorKind.LIBRARY, "earlier preparation failed")), 0, 0)))
                 continue
             var allowance = Budget(budget.remaining)
             try:
@@ -489,9 +513,9 @@ struct _DagConstruction(_Construction):
                     self.engine.subst_operands(operands[i], allowance)
                 var scratch = self.scratch_pool.pop() if len(self.scratch_pool) else Scratch(self.engine.s.limits)
                 var work = self.engine.prepare_conclusion(rules[i], operands[i], scratch^, allowance)
-                jobs.append(_ConclusionJob(_Conclusion(work^, None, budget.remaining - allowance.remaining)))
+                jobs.append(_ConclusionJob(_Conclusion(Ok(work^), budget.remaining - allowance.remaining, 0)))
             except e:
-                jobs.append(_ConclusionJob(_Conclusion(None, _store(e), budget.remaining - allowance.remaining)))
+                jobs.append(_ConclusionJob(_Conclusion(Err(_store(e)), budget.remaining - allowance.remaining, 0)))
                 failed = True
         if self.conclusion_config.max_blocking_threads == 1 or len(jobs) == 1:
             var out = List[_Conclusion]()
@@ -512,18 +536,16 @@ struct _DagConstruction(_Construction):
 
     @no_inline
     def finish_conclusion(mut self, var prepared: _Conclusion, mut budget: Budget) raises StoreError -> _Step:
+        var prep = prepared.preparation_cost
+        var comp = prepared.compute_cost
+        var outcome = prepared^.into_outcome()
         try:
-            budget.charge(prepared.preparation_cost)
+            budget.charge(prep)
+            if comp > 0:
+                budget.charge(comp)
         except e:
             raise _store(e)
-        if prepared.error:
-            if prepared.work:
-                try:
-                    budget.charge(prepared.work.value().scratch.charged)
-                except e:
-                    raise _store(e)
-            raise prepared.error.take()
-        var work = prepared.work.take()
+        var work = outcome^.raise_on_err()
         try:
             var f = self.engine.integrate_conclusion(work, budget)
             self.scratch_pool.append(work^.take_scratch())
@@ -823,20 +845,27 @@ struct _DagConstruction(_Construction):
 
     def _true_foralls(mut self, frame: UInt32, g: UInt64, true_node: UInt32, mut budget: Budget) raises StoreError -> UInt32:
         # ⊢ g in `frame`, for g = True or ∀[τ](λy. g'), by truth and ∀-introduction over a fresh local per binder.
-        if g == UInt64(true_node):
-            return self.engine.nd_row(RULE_TRUTH, [UInt64(frame)], budget)
-        var parts = List[UInt64]()
-        self.node_children(g, parts)
-        var v = DagCheckView(self.engine.w[].view())
-        if len(parts) != 2 or v.node_head(UInt32(g)) != v.core().forall_ or v.node_head(UInt32(parts[1])) != v.core().lam:
-            raise StoreError(StoreErrorKind.LIBRARY, "an erased-parameter guard that is not ∀ over True")
-        var tau = parts[0]
-        var lam = parts[1]
-        var name = self.engine.w[].intern_bytes("·judgment.y".as_bytes(), budget).index
-        var lf = self.engine.nd_fix(frame, UInt64(name), tau, budget)
-        var body = self.engine.application(lam, self.engine.variable_term(UInt64(lf[0]), budget), budget)
-        var inner = self._true_foralls(lf[1], body, true_node, budget)
-        return self.engine.nd_row(RULE_FORALL_INTRO, [UInt64(lf[0]), UInt64(self._at(lf[1], inner, budget))], budget)
+        var cur_frame = frame
+        var cur = g
+        var fixed = List[Tuple[UInt32, UInt32]]()
+        var name_id: Optional[UInt32] = None
+        while cur != UInt64(true_node):
+            var parts = List[UInt64]()
+            self.node_children(cur, parts)
+            var v = DagCheckView(self.engine.w[].view())
+            if len(parts) != 2 or v.node_head(UInt32(cur)) != v.core().forall_ or v.node_head(UInt32(parts[1])) != v.core().lam:
+                raise StoreError(StoreErrorKind.LIBRARY, "an erased-parameter guard that is not ∀ over True")
+            if not name_id:
+                name_id = self.engine.w[].intern_bytes("·judgment.y".as_bytes(), budget).index
+            var lf = self.engine.nd_fix(cur_frame, UInt64(name_id.value()), parts[0], budget)
+            fixed.append((lf[0], lf[1]))
+            cur = self.engine.application(parts[1], self.engine.variable_term(UInt64(lf[0]), budget), budget)
+            cur_frame = lf[1]
+        var inner = self.engine.nd_row(RULE_TRUTH, [UInt64(cur_frame)], budget)
+        while len(fixed) > 0:
+            var lf = fixed.pop()
+            inner = self.engine.nd_row(RULE_FORALL_INTRO, [UInt64(lf[0]), UInt64(self._at(lf[1], inner, budget))], budget)
+        return inner
 
     def _at(mut self, frame: UInt32, p: UInt32, mut budget: Budget) raises StoreError -> UInt32:
         # p at the entry frame `frame`: itself when its site's entry frame is `frame`, else and_left(and_intro(p,
@@ -1031,18 +1060,10 @@ struct _DagConstruction(_Construction):
         var targets = List[UInt32]()
         try:
             var v = DagCheckView(self.engine.w[].view())
-            var seen = List[UInt32]()
-            var work: List[UInt32] = [UInt32(c)]
-            while len(work) > 0:
-                var d = work.pop()
-                if d in seen:
-                    continue
-                seen.append(d)
-                if d != UInt32(c) and _universal(v, d):
-                    targets.append(d)
-                var nsup = Int(v.decl_operand(d, 1))
-                for i in range(nsup):
-                    work.append(v.decl_operand(d, UInt32(2 + i)))
+            var graph = _SuperclassGraph(v)
+            var visitor = _UniversalTargetsVisitor(v, UInt32(c), targets)
+            var scratch = GraphScratch[UInt8]()
+            dag_visit_memoized(graph, UInt32(c), visitor, scratch)
         except e:
             raise _context(e, String("construction: "))
         var missing = List[UInt32]()

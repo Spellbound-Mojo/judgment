@@ -37,21 +37,30 @@ from .theorem_library import Library, TheoremInfo
 
 def _remove_tree(path: String):
     # Remove a directory and everything in it, best effort: a failure leaves the rest in place. A symbolic link is
-    # removed itself, never followed, so nothing outside the directory is touched.
-    try:
-        if islink(path):
-            remove(path)
-            return
-        if not exists(path):
-            return
-        if not isdir(path):
-            remove(path)
-            return
-        for name in listdir(path):
-            _remove_tree(String(path, "/", name))
-        rmdir(path)
-    except:
-        pass
+    # removed itself, never followed, so nothing outside the directory is touched. Iterative postorder stack (G2).
+    var stack = List[Tuple[String, Bool]]()
+    stack.append((path, False))
+    while len(stack) > 0:
+        var entry = stack.pop()
+        var current = entry[0]
+        var remove_dir = entry[1]
+        try:
+            if remove_dir:
+                rmdir(current)
+                continue
+            if islink(current):
+                remove(current)
+                continue
+            if not exists(current):
+                continue
+            if not isdir(current):
+                remove(current)
+                continue
+            stack.append((current, True))
+            for name in listdir(current):
+                stack.append((String(current, "/", name), False))
+        except:
+            pass
 
 
 struct Article(Movable, TheoremSource):

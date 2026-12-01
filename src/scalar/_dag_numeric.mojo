@@ -6,6 +6,8 @@ Only the compilation reads terms; the run is `_numeric_run`'s, over the assigned
 """
 from apn_mojo import Rational
 from std.collections import Dict
+from std.memory import Pointer
+from fp.matching import `match` as _match
 from judgment_shell import LibError, LibErrorKind
 from judgment_shell import Expr as DagExpr, Session as _DagSession
 from judgment_shell import expr_type_unchecked as _expr_type
@@ -14,11 +16,23 @@ from judgment_shell import TermView as DagTermView, view as dag_view
 from termbank import Budget, TermId
 from ._dag_classical import _charge
 from ._dag_catalog import _dag_recognize
-from ._dag_guards import _coordinate_bound
+from ._dag_guards import (
+    _FiniteAtom,
+    _GuardAtom,
+    _ImAtom,
+    _IntegerAtom,
+    _LeAtom,
+    _LtAtom,
+    _NonzeroAtom,
+    _OffcutAtom,
+    _ReAtom,
+    _RealAtom,
+    _UnwoundAtom,
+    _decode_guard_atom,
+)
 from ._dag_literal_terms import _rational_literal
 from ._dag_proofs import _DagProofs
 from ._dag_transfer_parse import _profile_heads, _rational_of
-from ._handles import _cut_names
 from ._numeric_functions import _pi
 from ._numeric_predicates import _and, _compare, _coordinate, _equal, _integral, _not, _offcut, _real
 from ._numeric_run import _run
@@ -146,30 +160,67 @@ def _dag_evaluate(d: _DagSession, mut p: _DagProofs, t: DagExpr, constants: List
         bits = _next_precision(bits, max_precision)
 
 
-def _truth(kind: UInt8, relation: UInt8, cut: String, values: List[_Number], roots: List[Int],
-           bits: Int) raises -> Int:
-    # `_atom`'s cases, by `ScalarAtom`'s tag.
-    var first = values[roots[0]]
-    if kind == 0:
-        return -1 if first.kind == 4 else 1 if first.kind == 0 else 0
-    if kind == 1:
-        return _not(_equal(first, _integer(0, bits), bits))
-    if kind == 2:
-        return _real(first)
-    if kind == 3:
-        return _integral(first)
-    if kind == 4 or kind == 5:
-        return _compare(first, values[roots[1]], kind == 5, bits)
-    if kind == 6 or kind == 7:
-        var coordinate = _coordinate(first, kind == 7, bits)
-        var bound = values[roots[1]]
-        if relation == 2:
-            return _equal(coordinate, bound, bits)
-        return _compare(coordinate, bound, relation == 1, bits)
-    if kind == 8:
-        return _offcut(_operation(cut).code, first, bits)
-    var im = _coordinate(first, True, bits)
-    return _and(_compare(_pi(bits, False, Rational(-1)), im, False, bits), _compare(im, _pi(bits), True, bits))
+@fieldwise_init
+struct _TruthCtx[vo: ImmOrigin, ro: ImmOrigin](ImplicitlyCopyable):
+    var values: Pointer[List[_Number], Self.vo]
+    var roots: Pointer[List[Int], Self.ro]
+    var bits: Int
+
+
+def _truth_coord[vo: ImmOrigin, ro: ImmOrigin](
+    ctx: _TruthCtx[vo, ro], relation: UInt8, imag: Bool
+) raises -> Int:
+    var coordinate = _coordinate(ctx.values[][ctx.roots[][0]], imag, ctx.bits)
+    var bound = ctx.values[][ctx.roots[][1]]
+    if relation == 2:
+        return _equal(coordinate, bound, ctx.bits)
+    return _compare(coordinate, bound, relation == 1, ctx.bits)
+
+
+def _truth_eval[vo: ImmOrigin, ro: ImmOrigin](atom: _GuardAtom, ctx: _TruthCtx[vo, ro]) raises -> Int:
+    return _match(
+        atom,
+        lambda (a: _FiniteAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            -1 if c.values[][c.roots[][0]].kind == 4 else 1 if c.values[][c.roots[][0]].kind == 0 else 0
+        ),
+        lambda (a: _NonzeroAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _not(_equal(c.values[][c.roots[][0]], _integer(0, c.bits), c.bits))
+        ),
+        lambda (a: _RealAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _real(c.values[][c.roots[][0]])
+        ),
+        lambda (a: _IntegerAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _integral(c.values[][c.roots[][0]])
+        ),
+        lambda (a: _LtAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _compare(c.values[][c.roots[][0]], c.values[][c.roots[][1]], False, c.bits)
+        ),
+        lambda (a: _LeAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _compare(c.values[][c.roots[][0]], c.values[][c.roots[][1]], True, c.bits)
+        ),
+        lambda (a: _ReAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _truth_coord(c, a.relation, False)
+        ),
+        lambda (a: _ImAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _truth_coord(c, a.relation, True)
+        ),
+        lambda (a: _OffcutAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _offcut(_operation(a.cut).code, c.values[][c.roots[][0]], c.bits)
+        ),
+        lambda (a: _UnwoundAtom, c: _TruthCtx[vo, ro]) raises -> Int: (
+            _and(
+                _compare(_pi(c.bits, False, Rational(-1)), _coordinate(c.values[][c.roots[][0]], True, c.bits), False, c.bits),
+                _compare(_coordinate(c.values[][c.roots[][0]], True, c.bits), _pi(c.bits), True, c.bits),
+            )
+        ),
+        context=ctx,
+    )
+
+
+def _truth(atom: _GuardAtom, values: List[_Number], roots: List[Int], bits: Int) raises -> Int:
+    # Exhaustive dispatch over the decoded F-5 guard atom (overview.md).
+    var ctx = _TruthCtx(Pointer(to=values), Pointer(to=roots), bits)
+    return _truth_eval(atom, ctx)
 
 
 def _dag_decide(d: _DagSession, mut p: _DagProofs, kind: UInt8, operands: List[DagExpr], relation: UInt8,
@@ -177,32 +228,17 @@ def _dag_decide(d: _DagSession, mut p: _DagProofs, kind: UInt8, operands: List[D
                 max_precision: Int) raises LibError -> GuardDecision:
     """`decide`: an F-5 atom (by `ScalarAtom`'s parts, the off-cut function by its cut name) at the point."""
     _precision(precision, max_precision)
-    var arity = 2 if kind >= 4 and kind <= 7 else 1
-    if kind > 9 or len(operands) != arity:
-        raise LibError(LibErrorKind.SHAPE, "invalid scalar atom tag or arity")
-    if (kind == 8) != Bool(function):
-        raise LibError(LibErrorKind.SHAPE, "only OFFCUT requires a function declaration")
-    if (kind == 6 or kind == 7) and relation > 2:
-        raise LibError(LibErrorKind.SHAPE, "invalid coordinate relation")
-    _scalar_terms(d, p, operands)
     if len(constants) != len(values):
         raise LibError(LibErrorKind.SHAPE, "one value per assigned constant")
+    var budget = Budget(UInt64.MAX)
+    var atom = _decode_guard_atom(d, p, kind, operands, relation, function, budget)
     var program = _dag_compile(d, p, operands, constants)
-    var cut = String()
-    if kind == 8:
-        cut = function.value()
-        if cut not in _cut_names() or String("offcut_", cut) not in p.profile.roles:
-            raise LibError(LibErrorKind.UNSUPPORTED, "function has no F-1 branch-cut predicate")
-    if kind == 6 or kind == 7:
-        var budget = Budget(UInt64.MAX)
-        if not _coordinate_bound(d, p, operands[1], budget):
-            raise LibError(LibErrorKind.SHAPE, "coordinate bound must be rational or a rational multiple of pi")
     var bits = precision
     while True:
         var truth: Int
         try:
             var result = _run(program, values, bits)
-            truth = _truth(kind, relation, cut, result[0], program.roots, bits)
+            truth = _truth(atom, result[0], program.roots, bits)
         except e:
             raise LibError(LibErrorKind.LIMIT, String(e))
         if truth >= 0:

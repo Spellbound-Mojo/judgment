@@ -30,6 +30,42 @@ def _closed(d: _DagSession, proof: DagStep, frames: List[DagFrame]) raises LibEr
     return d.discharge(_move_to(d, proof, frames[0]), frames)
 
 
+def _pow_add_finite(d: _DagSession, mut p: _DagProofs) raises LibError -> DagStep:
+    # Law 5 (`pow_add_finite`): z^(w + v) = z^w * z^v for finite nonzero z and finite w, v.
+    var s = p.s.copy()
+    var root = d.base()
+    var zero = s.op(_ZERO, [])
+    var z = p.fix(d, root, s.scalar, "z")
+    var w = p.fix(d, z[0], s.scalar, "w")
+    var v = p.fix(d, w[0], s.scalar, "v")
+    var zt = z[1]
+    var wt = w[1]
+    var vt = v[1]
+    var atoms: List[DagExpr] = [s.op(_FINITE, [zt]), s.not_(s.eq(zt, zero)), s.op(_FINITE, [wt]), s.op(_FINITE, [vt])]
+    var h = p.assume(d, v[0], s.conj(atoms))
+    var facts = List[DagStep]()
+    for i in range(4):
+        facts.append(_conjunct(d, d.hypothesis(h), i, 4))
+    var c = h
+    var logarithm = _g7(d, p, c, 3, [zt], [facts[0], facts[1]])
+    var logz = s.op(_LOG, [zt])
+    var fl = d.and_left(logarithm)
+    var sum_ = s.op(_PLUS, [wt, vt])
+    var fs = p.g2(d, c, 3, [wt, vt], [facts[2], facts[3]])
+    var proof = _power_formula(d, p, c, zt, sum_, facts[0], facts[1], fs)
+    var distribution = p.g2(d, c, 13, [logz, wt, vt], [fl, facts[2], facts[3]])
+    proof = d.eq_trans(proof, p.congr(d, c, _EXP, [distribution]))
+    var wl = s.op(_TIMES, [wt, logz])
+    var vl = s.op(_TIMES, [vt, logz])
+    var fwl = p.g2(d, c, 4, [wt, logz], [facts[2], fl])
+    var fvl = p.g2(d, c, 4, [vt, logz], [facts[3], fl])
+    proof = d.eq_trans(proof, _g7(d, p, c, 0, [wl, vl], [fwl, fvl]))
+    var left = _power_formula(d, p, c, zt, wt, facts[0], facts[1], facts[2])
+    var right = _power_formula(d, p, c, zt, vt, facts[0], facts[1], facts[3])
+    proof = d.eq_trans(proof, d.eq_sym(p.congr(d, c, _TIMES, [left, right])))
+    return _closed(d, proof, [h, v[0], w[0], z[0]])
+
+
 def _dag_x3_proof(d: _DagSession, mut p: _DagProofs, kind: Int) raises LibError -> DagStep:
     """The power law `kind` at the base frame.
 
@@ -54,6 +90,8 @@ def _dag_x3_proof(d: _DagSession, mut p: _DagProofs, kind: Int) raises LibError 
         return _dag_distribution(d, p)
     if kind == 8:
         return _integer_power_add(d, p)
+    if kind == 5:
+        return _pow_add_finite(d, p)
     var zero = s.op(_ZERO, [])
     if kind == 7:
         var a = p.fix(d, root, s.scalar, "x")
@@ -79,7 +117,7 @@ def _dag_x3_proof(d: _DagSession, mut p: _DagProofs, kind: Int) raises LibError 
         atoms.append(_integer(d, p, wt))
     elif kind >= 5:
         atoms.append(s.op(_FINITE, [wt]))
-        atoms.append(s.op(_FINITE, [vt]) if kind == 5 else _integer(d, p, vt))
+        atoms.append(_integer(d, p, vt))
     var under = z[0] if kind < 4 else w[0] if kind == 4 else v[0]
     var chain = List[DagFrame]()
     if kind >= 5:
@@ -112,20 +150,6 @@ def _dag_x3_proof(d: _DagSession, mut p: _DagProofs, kind: Int) raises LibError 
             var fw = _g3(d, p, c, 0, [wt], [rw])
             proof = _exp_integer(d, p, c, logz, wt, fl, facts[2], fw)
             proof = d.eq_trans(proof, p.congr(d, c, _POW, [el, d.eq_refl(c, wt)]))
-        elif kind == 5:
-            var sum_ = s.op(_PLUS, [wt, vt])
-            var fs = p.g2(d, c, 3, [wt, vt], [facts[2], facts[3]])
-            proof = _power_formula(d, p, c, zt, sum_, facts[0], facts[1], fs)
-            var distribution = p.g2(d, c, 13, [logz, wt, vt], [fl, facts[2], facts[3]])
-            proof = d.eq_trans(proof, p.congr(d, c, _EXP, [distribution]))
-            var wl = s.op(_TIMES, [wt, logz])
-            var vl = s.op(_TIMES, [vt, logz])
-            var fwl = p.g2(d, c, 4, [wt, logz], [facts[2], fl])
-            var fvl = p.g2(d, c, 4, [vt, logz], [facts[3], fl])
-            proof = d.eq_trans(proof, _g7(d, p, c, 0, [wl, vl], [fwl, fvl]))
-            var left = _power_formula(d, p, c, zt, wt, facts[0], facts[1], facts[2])
-            var right = _power_formula(d, p, c, zt, vt, facts[0], facts[1], facts[3])
-            proof = d.eq_trans(proof, d.eq_sym(p.congr(d, c, _TIMES, [left, right])))
         else:
             var rv = d.imp_elim(d.use(c, integer_real, [vt]), facts[3])
             var fv = _g3(d, p, c, 0, [vt], [rv])
@@ -170,7 +194,7 @@ def _integer_power_add(d: _DagSession, mut p: _DagProofs) raises LibError -> Dag
     var sum_ = s.op(_PLUS, [mt, nt])
     var sum_integer = d.imp_elim(d.use(h, d.fact(p.profile.name("integer_add")), [mt, nt]), d.and_intro(im, integer_n))
     var a = p.assume(d, h, nonzero)
-    var law = _move_to(d, _dag_x3_proof(d, p, 5), a)
+    var law = _move_to(d, _pow_add_finite(d, p), a)
     for term in [zt, mt, nt]:
         law = d.forall_elim(law, term)
     var nonzero_proof = d.eq_sym(d.imp_elim(law, _conjunction(d, a, [fz, d.hypothesis(a), fm, finite_n])))

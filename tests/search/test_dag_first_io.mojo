@@ -13,7 +13,7 @@ from std.testing import assert_equal, assert_true
 from fp.effects.async_runtime import IORuntimeConfig, Profile, run as run_io
 from judgment_shell import LibError, Session, TacticData, implies
 from judgment_search import (
-    SearchEvidence, SearchLimits, SearchResult, commit_first, first, first_io, prepare_first,
+    SearchEvidence, SearchLimits, SearchOutcome, SearchResult, commit_first, first, first_io, prepare_first,
 )
 from judgment_search._dag_first import dag_first_sequential
 
@@ -148,7 +148,11 @@ def run() raises:
     var stale = s.theorem("stale", implies(P, P & P))
     var plan = prepare_first(stale, mixed(), 100000, SearchLimits(2))
     var decided = run_io(first_io(plan^), stealing(2))
-    var outcome = decided.take()._take_ok()
+    var outcome: SearchOutcome
+    try:
+        outcome = decided.take().raise_on_err()
+    except:
+        raise Error("expected SearchOutcome from first_io")
     assert_equal(outcome.index(), 2)
     _ = stale.by(stale.compile(TacticData.intro("h")))
     var changed = stale.format()

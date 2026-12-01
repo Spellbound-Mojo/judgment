@@ -884,9 +884,10 @@ def _run_conversion(var o: _ConversionRequest) raises -> ArcPointer[_Run]:
     if not outcome:
         raise Error("conversion workers ended without a result")
     var joined = outcome.take()
-    if not joined.is_ok():
+    try:
+        _ = joined^.raise_on_err()
+    except:
         raise Error("conversion workers failed to join")
-    _ = joined^._take_ok()
     run[].progress(True)
     return run^
 

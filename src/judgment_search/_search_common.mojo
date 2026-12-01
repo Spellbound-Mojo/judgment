@@ -4,10 +4,11 @@
 (`_DagCoordinate`, `_DagFrontier`, `_DagSelection`, `_DagSummary`).
 """
 
-from fp.algebra import tail_rec_m
+from fp.adt import Cases, Choice, Data, Value
 from fp.callables import OnceUnary, Unary
 from fp.data import Break, Continue, ControlFlow
-from fp.effects.async_runtime import Async, Fiber, IO, Queue, Supervisor
+from fp.effects.async_runtime import Fiber, IO, Queue, Supervisor
+from fp.matching import `match` as _match
 from judgment_core import ErrorKind
 from judgment_shell import LibError, LibErrorKind, StopSignal, TacticData
 
@@ -216,22 +217,49 @@ def _prefixed(error: LibError, index: Int) -> LibError:
     return result^
 
 
-struct _DagSummary(Movable):
-    # One candidate's outcome, as plain data: its status, the goals it leaves active, the work its fork spent, and its
-    # error, if it raised one.
-    var index: Int
+@fieldwise_init
+struct _SummarySucceeded(Copyable):
     var status: String
     var goals: List[List[String]]
-    var work: UInt64
-    var error: Optional[LibError]
 
-    def __init__(out self, index: Int, var status: String, var goals: List[List[String]], work: UInt64,
-                 var error: Optional[LibError]):
-        self.index = index
-        self.status = status^
-        self.goals = goals^
-        self.work = work
-        self.error = error^
+
+@fieldwise_init
+struct _SummaryNoMatch(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _SummaryExhausted(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _SummaryErrored(Copyable):
+    var error: LibError
+
+
+struct _SummaryForm(Data):
+    comptime Layer[R: Value] = Cases[_SummarySucceeded, _SummaryNoMatch, _SummaryExhausted, _SummaryErrored]
+
+
+comptime _SummaryOutcome = Choice[_SummaryForm]
+
+
+@fieldwise_init
+struct _DagSummary(Copyable):
+    # One candidate's outcome, as plain data: its index, the work its fork spent, and its closed outcome form.
+    var index: Int
+    var work: UInt64
+    var outcome: _SummaryOutcome
+
+    def status_label(self) -> String:
+        return _match(
+            self.outcome,
+            lambda (s: _SummarySucceeded) -> String: s.status.copy(),
+            lambda (x: _SummaryNoMatch) -> String: String("no_match"),
+            lambda (x: _SummaryExhausted) -> String: String("resource_exhausted"),
+            lambda (x: _SummaryErrored) -> String: String("error"),
+        )
 
 
 @fieldwise_init
@@ -268,13 +296,32 @@ struct _DagSpawn(OnceUnary):
 
 
 @fieldwise_init
-struct _DagSelection(Movable):
-    # The coordinator's decision. kind: 0 a selected success, 1 an error, 2
-    # every candidate failed, 3 the deadline passed. `summaries` holds the
-    # outcomes of indices 0..index (every index for kind 2, none for 3).
-    var kind: Int
+struct _SelectedSuccess(Copyable):
     var index: Int
     var summaries: List[_DagSummary]
+
+
+@fieldwise_init
+struct _SelectedError(Copyable):
+    var index: Int
+    var summaries: List[_DagSummary]
+
+
+@fieldwise_init
+struct _AllFailed(Copyable):
+    var summaries: List[_DagSummary]
+
+
+@fieldwise_init
+struct _DeadlineExpired(ImplicitlyCopyable):
+    pass
+
+
+struct _SelectionForm(Data):
+    comptime Layer[R: Value] = Cases[_SelectedSuccess, _SelectedError, _AllFailed, _DeadlineExpired]
+
+
+comptime _DagSelection = Choice[_SelectionForm]
 
 
 struct _DagFrontier(Movable):
@@ -289,11 +336,20 @@ struct _DagFrontier(Movable):
         for _ in range(count):
             self.outcomes.append(None)
 
-    def decided(deinit self, kind: Int, last: Int) -> _DagSelection:
+    def _take_prefix(deinit self, last: Int) -> List[_DagSummary]:
         var summaries = List[_DagSummary]()
         for i in range(last + 1):
             summaries.append(self.outcomes[i].take())
-        return _DagSelection(kind, last if kind != 2 else -1, summaries^)
+        return summaries^
+
+    def decided_success(deinit self, index: Int) -> _DagSelection:
+        return _DagSelection(_SelectedSuccess(index, self^._take_prefix(index)))
+
+    def decided_error(deinit self, index: Int) -> _DagSelection:
+        return _DagSelection(_SelectedError(index, self^._take_prefix(index)))
+
+    def decided_all_failed(deinit self, last: Int) -> _DagSelection:
+        return _DagSelection(_AllFailed(self^._take_prefix(last)))
 
 
 @fieldwise_init
@@ -325,18 +381,19 @@ struct _DagCoordinate(Unary, Movable):
         var count = len(state.outcomes)
         if state.next == count:
             var last = count - 1
-            return IO[Step, Never].pure(Step(Break(state^.decided(2, last))))
+            return IO[Step, Never].pure(Step(Break(state^.decided_all_failed(last))))
         if not state.outcomes[state.next]:
             return self.queue.take[Never]().map(_DagRecord(state^))
         ref summary = state.outcomes[state.next].value()
         var index = state.next
-        if summary.error or _success(summary.status):
+        if summary.outcome.isa[_SummaryErrored]() or summary.outcome.isa[_SummarySucceeded]():
             # Every higher index stops at its next tactic step; release then
             # cancels them. No lower index is running: each reported.
             for j in range(index + 1, len(self.stops)):
                 self.stops[j].request()
-            var kind = 1 if summary.error else 0
-            return IO[Step, Never].pure(Step(Break(state^.decided(kind, index))))
+            var is_err = summary.outcome.isa[_SummaryErrored]()
+            var decided = state^.decided_error(index) if is_err else state^.decided_success(index)
+            return IO[Step, Never].pure(Step(Break(decided^)))
         state.next += 1
         return IO[Step, Never].pure(Step(Continue(state^)))
 
@@ -384,7 +441,13 @@ struct SearchOutcome(Movable):
             The selected or failing candidate's index; -1 when every
             candidate failed or the deadline passed.
         """
-        return self._selection.index
+        return _match(
+            self._selection,
+            lambda (s: _SelectedSuccess) -> Int: s.index,
+            lambda (e: _SelectedError) -> Int: e.index,
+            lambda (f: _AllFailed) -> Int: -1,
+            lambda (d: _DeadlineExpired) -> Int: -1,
+        )
 
     def statuses(self) -> List[String]:
         """Read the outcomes of the candidates up to the decided index, in order.
@@ -393,11 +456,19 @@ struct SearchOutcome(Movable):
             Each candidate's status, or "error" for one that raised; every
             candidate when all failed; empty after the deadline.
         """
-        var out = List[String]()
-        for i in range(len(self._selection.summaries)):
-            ref summary = self._selection.summaries[i]
-            out.append(String("error") if summary.error else summary.status.copy())
-        return out^
+        def _collect(summaries: List[_DagSummary]) -> List[String]:
+            var out = List[String](capacity=len(summaries))
+            for i in range(len(summaries)):
+                out.append(summaries[i].status_label())
+            return out^
+
+        return _match(
+            self._selection,
+            lambda (s: _SelectedSuccess) -> List[String]: _collect(s.summaries),
+            lambda (e: _SelectedError) -> List[String]: _collect(e.summaries),
+            lambda (f: _AllFailed) -> List[String]: _collect(f.summaries),
+            lambda (d: _DeadlineExpired) -> List[String]: List[String](),
+        )
 
 
 @fieldwise_init

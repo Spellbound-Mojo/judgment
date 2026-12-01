@@ -17,7 +17,15 @@ from ._dag_poly import _op
 from ._dag_poly_environment import _environment
 from ._dag_proofs import _DagProofs
 from ._dag_transfer_equalities import _Equation, _congr, _equation, _refl, _sym, _trans
-from ._dag_transfer_parse import _Expression, _expression_dag
+from ._dag_transfer_parse import (
+    _ExprLiteral,
+    _ExprNary,
+    _ExprNeg,
+    _ExprOpaque,
+    _ExprPow,
+    _Expression,
+    _expression_dag,
+)
 
 
 @fieldwise_init
@@ -55,8 +63,9 @@ def _reifications(d: _DagSession, mut p: _DagProofs, context: DagFrame, inputs: 
     var guards = List[DagExpr]()
     for node in parsed.nodes:
         _charge(budget)
-        atom_positions.append(len(atoms) if node.op == 1 else -1)
-        if node.op == 1:
+        var is_opaque = node.form.isa[_ExprOpaque]()
+        atom_positions.append(len(atoms) if is_opaque else -1)
+        if is_opaque:
             atoms.append(node.term)
             guards.append(s.op(_FINITE, [node.term]))
     var guard = s.conj(guards) if len(guards) else d.true_()
@@ -76,55 +85,58 @@ def _reifications(d: _DagSession, mut p: _DagProofs, context: DagFrame, inputs: 
         ref node = parsed.nodes[n]
         var literal: DagExpr
         var proof: _Equation
-        if node.op == 1:
+        if node.form.isa[_ExprOpaque]():
             var i = atom_positions[n]
             var index = _integer_literal(d, p, c, Rational(i).numerator(), budget)
             literal = _op(d, "X", [index[0]])
             var evaluation = d.imp_elim(_eval_law(d, p, c, "X", [index[0], rho]), index[1])
             var eq = _equation(d, _op(d, "peval", [literal, rho]), env[2][i].left, evaluation)
             proof = _sym(d, _trans(d, eq, env[2][i]))
-        elif node.op == 0:
+        elif node.form.isa[_ExprLiteral]():
             literal = _op(d, "pconst", [node.term])
-            var lf = _literal_facts(d, p, node.literal.value(), budget)
+            var lf = _literal_facts(d, p, node.form[_ExprLiteral].value, budget)
             var evaluation = d.imp_elim(_eval_law(d, p, c, "pconst", [node.term, rho]), d.and_intro(lf[1], lf[0]))
             proof = _sym(d, _equation(d, _op(d, "peval", [literal, rho]), node.term, evaluation))
-        elif node.op == _PLUS or node.op == _TIMES:
+        elif node.form.isa[_ExprNary]():
             # ACU views flatten an arbitrary number of operands. Fold the binary evaluation axiom; never pass the
             # flattened operands as arguments to that axiom's final environment quantifier.
-            literal = literals[node.children[0]]
-            proof = proofs[node.children[0]]
-            var name = String("add" if node.op == _PLUS else "mul")
-            for i in range(1, len(node.children)):
+            ref nary = node.form[_ExprNary]
+            var op_tag = _TIMES if nary.is_times else _PLUS
+            literal = literals[nary.children[0]]
+            proof = proofs[nary.children[0]]
+            var name = String("mul" if nary.is_times else "add")
+            for i in range(1, len(nary.children)):
                 _charge(budget)
-                var child = node.children[i]
+                var child = nary.children[i]
                 var next_literal = _op(d, String("p", name), [literal, literals[child]])
                 var evaluation = d.imp_elim(_eval_law(d, p, c, name, [literal, literals[child], rho]), env[1])
-                var congruence = _congr(d, s, c, node.op, [proof, proofs[child]])
+                var congruence = _congr(d, s, c, op_tag, [proof, proofs[child]])
                 var eq = _equation(d, _op(d, "peval", [next_literal, rho]), congruence.right, evaluation)
                 proof = _trans(d, congruence, _sym(d, eq))
                 literal = next_literal
-        else:
-            var args = List[DagExpr]()
-            var equations = List[_Equation]()
-            for child in node.children:
-                _charge(budget)
-                args.append(literals[child])
-                equations.append(proofs[child])
-            var exponent: Optional[DagStep] = None
-            if node.op == _POW:
-                var integer = _integer_literal(d, p, c, Rational(node.exponent).numerator(), budget)
-                args.append(integer[0])
-                equations.append(_refl(d, c, integer[0]))
-                exponent = integer[1]
-            var name = String("add" if node.op == _PLUS else "mul" if node.op == _TIMES else "neg" if node.op == _NEG
-                              else "pow")
-            literal = _op(d, String("p", name), args)
+        elif node.form.isa[_ExprPow]():
+            ref pw = node.form[_ExprPow]
+            _charge(budget)
+            var integer = _integer_literal(d, p, c, Rational(pw.exponent).numerator(), budget)
+            var args: List[DagExpr] = [literals[pw.base], integer[0]]
+            var equations: List[_Equation] = [proofs[pw.base], _refl(d, c, integer[0])]
+            literal = _op(d, "ppow", args)
             args.append(rho)
-            var evaluation = d.imp_elim(_eval_law(d, p, c, name, args), env[1])
-            if exponent:
-                evaluation = d.imp_elim(evaluation, exponent.value())
-                evaluation = d.imp_elim(evaluation, d.convert(d.truth(c), s.op(_LE, [s.op(_ONE, []), args[1]])))
-            var congruence = _congr(d, s, c, node.op, equations)
+            var evaluation = d.imp_elim(_eval_law(d, p, c, "pow", args), env[1])
+            evaluation = d.imp_elim(evaluation, integer[1])
+            evaluation = d.imp_elim(evaluation, d.convert(d.truth(c), s.op(_LE, [s.op(_ONE, []), args[1]])))
+            var congruence = _congr(d, s, c, _POW, equations)
+            var eq = _equation(d, _op(d, "peval", [literal, rho]), congruence.right, evaluation)
+            proof = _trans(d, congruence, _sym(d, eq))
+        else:
+            ref neg_node = node.form[_ExprNeg]
+            _charge(budget)
+            var args: List[DagExpr] = [literals[neg_node.child]]
+            var equations: List[_Equation] = [proofs[neg_node.child]]
+            literal = _op(d, "pneg", args)
+            args.append(rho)
+            var evaluation = d.imp_elim(_eval_law(d, p, c, "neg", args), env[1])
+            var congruence = _congr(d, s, c, _NEG, equations)
             var eq = _equation(d, _op(d, "peval", [literal, rho]), congruence.right, evaluation)
             proof = _trans(d, congruence, _sym(d, eq))
         literals.append(literal)

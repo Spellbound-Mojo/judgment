@@ -7,10 +7,14 @@ name in source order. Later jobs reuse those checked dependencies. The parent
 receives the staging fork only after every job has joined and succeeded.
 """
 from std.collections import Dict
+from std.memory import Pointer
+from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from fp.algebra import par_traverse_n
 from fp.callables import OnceThunk, Unary
+from fp.data import Err, Ok, Result
 from fp.effects import ThreadTransferable
 from fp.effects.async_runtime import BlockingPool, IO, IORuntimeConfig, Profile, run
+from fp.matching import `match` as _match
 from judgment_shell import Fact, ForkProof, ForkUnit, LibError, LibErrorKind, Session
 from ._search_common import MAX_WORKERS, SearchEvidence
 from ._dag_lemmas import LemmaJob, LemmaReport, _prefixed, _taken, _validate
@@ -19,9 +23,13 @@ from ._dag_lemmas import LemmaJob, LemmaReport, _prefixed, _taken, _validate
 @fieldwise_init
 struct _DagJobOutcome(Movable, ThreadTransferable):
     var unit: ForkUnit
-    var proof: Optional[ForkProof]
-    var error: Optional[LibError]
+    var outcome: Result[ForkProof, LibError]
     var work: UInt64
+
+    def integrate_into(deinit self, mut staging: Session, name: String) raises LibError:
+        var unit = self.unit^
+        var proof = self.outcome^.raise_on_err()
+        _ = unit.integrate(staging, name, proof^)
 
 
 @fieldwise_init
@@ -34,14 +42,14 @@ struct _RunJob(OnceThunk, Movable, ThreadTransferable):
     @no_inline
     def call_once(deinit self) -> _DagJobOutcome:
         var unit = self.unit^
-        var result: Optional[ForkProof] = None
-        var error: Optional[LibError] = None
+        var outcome: Result[ForkProof, LibError]
         try:
-            result = unit.check_lemma(self.job.name, self.job.statement, self.job.prove, self.job.uses)
+            var proof = unit.check_lemma(self.job.name, self.job.statement, self.job.prove, self.job.uses)
+            outcome = Ok(proof^)
         except e:
-            error = e^
+            outcome = Err(e^)
         var spent = self.job.work - unit.work_remaining()
-        return _DagJobOutcome(unit^, result^, error^, spent)
+        return _DagJobOutcome(unit^, outcome^, spent)
 
 
 @fieldwise_init
@@ -54,30 +62,75 @@ struct _SpawnJob(Unary, Movable):
         return Self.Out.blocking(job^)
 
 
+@fieldwise_init
+struct _LemmaFailure(Movable):
+    var error: LibError
+    var failed: Int
+    var spent: UInt64
+
+    def spend_and_raise(deinit self, d: Session) raises LibError:
+        var spent = self.spent
+        var error = self.error^
+        d.spend(spent)
+        raise error^
+
+
+struct _LemmaDepsGraph[o: ImmOrigin](GraphView):
+    comptime Node = Int
+    comptime Error = Never
+
+    var deps: Pointer[List[List[Int]], Self.o]
+
+    @always_inline
+    def __init__(out self, ref [Self.o] deps: List[List[Int]]):
+        self.deps = Pointer(to=deps)
+
+    @always_inline
+    def node_key(self, node: Int) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: Int) -> Int:
+        return len(self.deps[][node])
+
+    @always_inline
+    def child(self, node: Int, index: Int) -> Int:
+        return self.deps[][node][index]
+
+
+struct _LemmaNeededVisitor[o: MutOrigin](GraphVisitor):
+    comptime Node = Int
+    comptime Error = Never
+
+    var root: Int
+    var needed: Pointer[List[Bool], Self.o]
+
+    @always_inline
+    def __init__(out self, root: Int, ref [Self.o] needed: List[Bool]):
+        self.root = root
+        self.needed = Pointer(to=needed)
+
+    @always_inline
+    def visit(mut self, node: Int) -> Bool:
+        if node < self.root:
+            self.needed[][node] = True
+        return True
+
+
 struct LemmaOutcomes(Movable, ThreadTransferable):
     """Joined batch result before the staging fork is merged into the parent."""
-    var _staging: Optional[ForkUnit]
     var _names: List[String]
-    var _error: Optional[LibError]
-    var _failed: Int
-    var _spent: UInt64
+    var _outcome: Result[ForkUnit, _LemmaFailure]
 
-    def __init__(out self, var staging: ForkUnit, var names: List[String], var error: Optional[LibError],
-                 failed: Int, spent: UInt64):
+    def __init__(out self, var names: List[String], var outcome: Result[ForkUnit, _LemmaFailure]):
         """Internal; produced by `lemmas_io`.
 
         Args:
-            staging: Joined staging fork.
             names: Original ordered job names.
-            error: First refusal, if any.
-            failed: Refused job's index, or -1.
-            spent: Work consumed, including worker and fork costs.
+            outcome: Joined staging fork on success, or the first refusal and total work spent.
         """
-        self._staging = staging^
         self._names = names^
-        self._error = error^
-        self._failed = failed
-        self._spent = spent
+        self._outcome = outcome^
 
     def failed(self) -> Int:
         """Identify the first failing job.
@@ -85,7 +138,14 @@ struct LemmaOutcomes(Movable, ThreadTransferable):
         Returns:
             Its index, or -1 after success.
         """
-        return self._failed
+        return _match(
+            self._outcome,
+            lambda (ok: Ok[ForkUnit]) -> Int: -1,
+            lambda (e: Err[_LemmaFailure]) -> Int: e.value.failed,
+        )
+
+    def _take_outcome(deinit self) -> Result[ForkUnit, _LemmaFailure]:
+        return self._outcome^
 
 
 struct LemmaPlan(Movable, ThreadTransferable):
@@ -128,11 +188,19 @@ struct _RunLemmas(OnceThunk, Movable, ThreadTransferable):
     def call_once(deinit self) -> LemmaOutcomes:
         var plan = self.plan.take()
         var staging = plan._staging.take().take()
-        var names = List[String]()
+        var names = List[String](capacity=len(plan._jobs))
         var position = Dict[String, Int]()
         for i in range(len(plan._jobs)):
             names.append(plan._jobs[i].name)
             position[plan._jobs[i].name] = i
+        var deps = List[List[Int]](capacity=len(plan._jobs))
+        for i in range(len(plan._jobs)):
+            var row = List[Int](capacity=len(plan._jobs[i].uses))
+            for dependency in plan._jobs[i].uses:
+                row.append(position.get(dependency).value())
+            deps.append(row^)
+        var dep_graph = _LemmaDepsGraph(deps)
+        var dep_scratch = GraphScratch[UInt8]()
         var error: Optional[LibError] = None
         var failed = -1
         var first = 0
@@ -150,8 +218,8 @@ struct _RunLemmas(OnceThunk, Movable, ThreadTransferable):
                 # batch end it; their consumers start after ordered integration.
                 while end < len(plan._jobs) and end - first < MAX_WORKERS:
                     var ready = True
-                    for dependency in plan._jobs[end].uses:
-                        if position.get(dependency).value() >= first:
+                    for dep_idx in deps[end]:
+                        if dep_idx >= first:
                             ready = False
                             break
                     if not ready:
@@ -169,12 +237,8 @@ struct _RunLemmas(OnceThunk, Movable, ThreadTransferable):
                 var units = List[_RunJob]()
                 for i in range(first, end):
                     var needed = List[Bool](length=i, fill=False)
-                    for dependency in plan._jobs[i].uses:
-                        needed[position.get(dependency).value()] = True
-                    for k in range(i - 1, -1, -1):
-                        if needed[k]:
-                            for dependency in plan._jobs[k].uses:
-                                needed[position.get(dependency).value()] = True
+                    var visitor = _LemmaNeededVisitor(i, needed)
+                    dag_visit_memoized(dep_graph, i, visitor, dep_scratch)
                     var hidden = List[String]()
                     for k in range(first):
                         if not needed[k]:
@@ -189,7 +253,13 @@ struct _RunLemmas(OnceThunk, Movable, ThreadTransferable):
                         staging.spend(plan._jobs[i].work)
                     raise Error("lemma workers ended without outcomes")
                 var settled = outcome.take()
-                var results = settled^._take_ok()
+                var results: List[_DagJobOutcome]
+                try:
+                    results = settled^.raise_on_err()
+                except:
+                    for i in range(first, end):
+                        staging.spend(plan._jobs[i].work)
+                    raise Error("lemma workers ended with a runtime failure")
                 var spent: UInt64 = 0
                 for k in range(len(results)):
                     spent += results[k].work
@@ -197,12 +267,8 @@ struct _RunLemmas(OnceThunk, Movable, ThreadTransferable):
                 results.reverse()
                 for i in range(first, end):
                     var result = results.pop()
-                    if result.error:
-                        error = _prefixed(result.error.value(), i, names[i])
-                        failed = i
-                        break
                     try:
-                        _ = result.unit.integrate(staging, names[i], result.proof.take())
+                        result^.integrate_into(staging, names[i])
                     except e:
                         error = _prefixed(e, i, names[i])
                         failed = i
@@ -214,7 +280,9 @@ struct _RunLemmas(OnceThunk, Movable, ThreadTransferable):
             error = LibError(LibErrorKind.LIMIT, String("lemma batch: ", e))
             failed = first
         var spent = plan._allowance - staging.work_remaining()
-        return LemmaOutcomes(ForkUnit(staging^), names^, error^, failed, spent)
+        if error:
+            return LemmaOutcomes(names^, Err(_LemmaFailure(error.take(), failed, spent)))
+        return LemmaOutcomes(names^, Ok(ForkUnit(staging^)))
 
 
 def prepare_lemmas(d: Session, jobs: List[LemmaJob], workers: Int = 1) raises LibError -> LemmaPlan:
@@ -284,10 +352,13 @@ def commit_lemmas(d: Session, jobs: List[LemmaJob], var outcomes: LemmaOutcomes)
     for i in range(len(jobs)):
         if jobs[i].name != outcomes._names[i]:
             raise LibError(LibErrorKind.SHAPE, "the jobs do not match the outcomes")
-    if outcomes._error:
-        d.spend(outcomes._spent)
-        raise outcomes._error.take()
-    var staging = outcomes._staging.take().take()
+    var staging_unit: ForkUnit
+    try:
+        staging_unit = outcomes^._take_outcome().raise_on_err()
+    except failure:
+        failure^.spend_and_raise(d)
+        return LemmaReport(List[Fact](), List[SearchEvidence]())
+    var staging = staging_unit^.take()
     var snapshot = d.snapshot()
     try:
         d.merge(staging)
@@ -323,4 +394,9 @@ def check_lemmas(d: Session, jobs: List[LemmaJob], workers: Int = 1,
     if not outcome:
         raise LibError(LibErrorKind.LIMIT, "the lemma program was cancelled")
     var result = outcome.take()
-    return commit_lemmas(d, jobs, result^._take_ok())
+    var lemma_outcomes: LemmaOutcomes
+    try:
+        lemma_outcomes = result^.raise_on_err()
+    except:
+        raise LibError(LibErrorKind.LIMIT, "the lemma program failed")
+    return commit_lemmas(d, jobs, lemma_outcomes^)

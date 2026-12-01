@@ -17,6 +17,8 @@ refused (`LIBRARY`): they have no version-6 form.
 The writer is untrusted: `write_article` reads its output back through the checking converter and pins it.
 """
 from std.collections import Dict
+from std.memory import Pointer
+from fp.adt import Cases, Choice, Data, GraphFoldHandler, GraphScratch, GraphVisitor, Value, dag_fold, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
     CtxId, DECL_CLASS, DECL_SPECIFICATION, ProofRow, DECL_TYPE_DEFINITION, DEP_HYP, DEP_LOCAL, DagView, DeclId, ENTRY_ASSUME,
@@ -29,6 +31,7 @@ from termbank.dag import (
     RULE_TRUTH, T_DECL, T_LOCAL, proof_layout,
 )
 from ._construction_types import Constructor
+from ._dag_graph import _StoreDagNodeGraph
 
 from .errors import StoreError, StoreErrorKind, _charge
 
@@ -80,25 +83,402 @@ def _quote(s: String, global_: Bool = False) raises StoreError -> String:
     return String(unsafe_from_utf8=out)
 
 
+@fieldwise_init
+struct _TermVisit(ImplicitlyCopyable):
+    var node: UInt32
+
+
+@fieldwise_init
+struct _TermPublish(ImplicitlyCopyable):
+    var node: UInt32
+    var environment: Int
+
+
+@fieldwise_init
+struct _TermCloseLam(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _TermApply(ImplicitlyCopyable):
+    pass
+
+
+struct _TermWorkForm(Data):
+    comptime Layer[R: Value] = Cases[_TermVisit, _TermPublish, _TermCloseLam, _TermApply]
+
+
+comptime _TermWork = Choice[_TermWorkForm]
+
+
+@fieldwise_init
+struct _NormEnter(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _NormAfterLam(ImplicitlyCopyable):
+    var binder_var: Int
+
+
+@fieldwise_init
+struct _NormAfterDelta(ImplicitlyCopyable):
+    var proof: Int
+
+
+@fieldwise_init
+struct _NormCollectApp(ImplicitlyCopyable):
+    var slot: Int
+
+
+@fieldwise_init
+struct _NormAfterBeta(ImplicitlyCopyable):
+    var proof: Int
+    var beta: Int
+
+
+struct _NormPhaseForm(Data):
+    comptime Layer[R: Value] = Cases[_NormEnter, _NormAfterLam, _NormAfterDelta, _NormCollectApp, _NormAfterBeta]
+
+
+comptime _NormPhase = Choice[_NormPhaseForm]
+
+
 struct _NormalTask(Movable):
     var node: UInt32
     var environment: Int
     var binders: List[Int]
-    var phase: Int
-    var proof: Int
-    var beta: Int
-    var children: List[UInt32]
-    var results: List[Tuple[Int, UInt32]]
+    var phase: _NormPhase
 
     def __init__(out self, node: UInt32, environment: Int, var binders: List[Int]):
         self.node = node
         self.environment = environment
         self.binders = binders^
-        self.phase = 0
-        self.proof = -1
-        self.beta = -1
-        self.children = List[UInt32]()
-        self.results = List[Tuple[Int, UInt32]]()
+        self.phase = _NormPhase(_NormEnter())
+
+
+struct _TypeEmitFold[wo: MutOrigin, bo: MutOrigin](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = NoneType
+    comptime Error = StoreError
+
+    var writer: Pointer[_ArticleWriter, Self.wo]
+    var budget: Pointer[Budget, Self.bo]
+
+    @always_inline
+    def __init__(out self, ref [Self.wo] writer: _ArticleWriter, ref [Self.bo] budget: Budget):
+        self.writer = Pointer(to=writer)
+        self.budget = Pointer(to=budget)
+
+    def enter(mut self, node: UInt32, state: NoneType) raises StoreError -> Optional[NoneType]:
+        var k = self.writer[].type_key.get(Int(node))
+        if k:
+            self.writer[].line(String(k.value()), self.budget[])
+            self.writer[].line("ref", self.budget[])
+            return Optional(NoneType())
+        var core = self.writer[].view.core()
+        var n = self.writer[].view.node(NodeId(node))
+        if n.head.index == core.tvar:
+            if n.arity != 0:
+                raise _unwritable("a sorted type variable")
+            self.writer[].line(_quote(self.writer[].pool(UInt32(n.payload)), global_=True), self.budget[])
+            self.writer[].line("varType", self.budget[])
+            self.writer[].type_key[Int(node)] = self.writer[].define(self.budget[])
+            return Optional(NoneType())
+        self.writer[].line(_quote(self.writer[].head_name(n.head.index)), self.budget[])
+        self.writer[].line("typeOp", self.budget[])
+        return None
+
+    def fold(mut self, node: UInt32, state: NoneType, children: Span[NoneType, _]) raises StoreError -> NoneType:
+        self.writer[].line("nil", self.budget[])
+        for _ in range(len(children)):
+            self.writer[].line("cons", self.budget[])
+        self.writer[].line("opType", self.budget[])
+        self.writer[].type_key[Int(node)] = self.writer[].define(self.budget[])
+        return NoneType()
+
+
+struct _DepthFold[lo: MutOrigin, bo: MutOrigin](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = Int
+    comptime Error = StoreError
+
+    var view: DagView
+    var loose: Pointer[Dict[Int, Int], Self.lo]
+    var budget: Pointer[Budget, Self.bo]
+
+    @always_inline
+    def __init__(out self, view: DagView, ref [Self.lo] loose: Dict[Int, Int], ref [Self.bo] budget: Budget):
+        self.view = view.copy()
+        self.loose = Pointer(to=loose)
+        self.budget = Pointer(to=budget)
+
+    @always_inline
+    def enter(mut self, node: UInt32, state: NoneType) raises StoreError -> Optional[Int]:
+        self.budget[].charge(1)
+        var known = self.loose[].get(Int(node))
+        if known:
+            return known
+        var core = self.view.core()
+        var n = self.view.node(NodeId(node))
+        if n.head.index == core.bvar:
+            var d = Int(n.payload) + 1
+            self.loose[][Int(node)] = d
+            return Optional(d)
+        self.budget[].charge(UInt64(n.arity))
+        return None
+
+    @always_inline
+    def fold(mut self, node: UInt32, state: NoneType, children: Span[Int, _]) raises StoreError -> Int:
+        var core = self.view.core()
+        var n = self.view.node(NodeId(node))
+        var d = 0
+        self.budget[].charge(UInt64(len(children)))
+        for q in range(len(children)):
+            var c = children[q]
+            if n.head.index == core.lam and q == 1:
+                c = max(c - 1, 0)
+            d = max(d, c)
+        self.loose[][Int(node)] = d
+        return d
+
+
+struct _LsubstFold[wo: MutOrigin, mpo: ImmOrigin, mmo: MutOrigin, eo: MutOrigin, bo: MutOrigin](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = UInt32
+    comptime Error = StoreError
+
+    var writer: Pointer[_ArticleWriter, Self.wo]
+    var map: Pointer[Dict[Int, UInt32], Self.mpo]
+    var memo: Pointer[Dict[Int, UInt32], Self.mmo]
+    var engine: Pointer[Constructor, Self.eo]
+    var budget: Pointer[Budget, Self.bo]
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.wo] writer: _ArticleWriter,
+        ref [Self.mpo] map: Dict[Int, UInt32],
+        ref [Self.mmo] memo: Dict[Int, UInt32],
+        ref [Self.eo] engine: Constructor,
+        ref [Self.bo] budget: Budget,
+    ):
+        self.writer = Pointer(to=writer)
+        self.map = Pointer(to=map)
+        self.memo = Pointer(to=memo)
+        self.engine = Pointer(to=engine)
+        self.budget = Pointer(to=budget)
+
+    def enter(mut self, node: UInt32, state: NoneType) raises StoreError -> Optional[UInt32]:
+        var known = self.memo[].get(Int(node))
+        if known:
+            return known
+        self.budget[].charge(1)
+        var n = self.writer[].view.node(NodeId(node))
+        var core = self.writer[].view.core()
+        if n.head.index == core.local:
+            var to = self.map[].get(Int(n.payload))
+            var out = to.value() if to else node
+            self.memo[][Int(node)] = out
+            return Optional(out)
+        if n.arity == 0:
+            self.memo[][Int(node)] = node
+            return Optional(node)
+        return None
+
+    def fold(mut self, node: UInt32, state: NoneType, children: Span[UInt32, _]) raises StoreError -> UInt32:
+        var n = self.writer[].view.node(NodeId(node))
+        var same = True
+        var kids = List[UInt32](capacity=len(children))
+        for q in range(len(children)):
+            var c = self.writer[].view.child(NodeId(node), q).index
+            var d = children[q]
+            same = same and d == c
+            kids.append(d)
+        var out = node if same else self.writer[].raw(n.head.index, n.payload, kids, self.engine[], self.budget[])
+        self.memo[][Int(node)] = out
+        return out
+
+
+struct _LocalsOfVisitor[uo: MutOrigin, bo: MutOrigin](GraphVisitor):
+    comptime Node = UInt32
+    comptime Error = StoreError
+
+    var view: DagView
+    var locals: UInt32
+    var used: Pointer[Dict[Int, Bool], Self.uo]
+    var budget: Pointer[Budget, Self.bo]
+
+    @always_inline
+    def __init__(out self, view: DagView, locals: UInt32, ref [Self.uo] used: Dict[Int, Bool], ref [Self.bo] budget: Budget):
+        self.view = view.copy()
+        self.locals = locals
+        self.used = Pointer(to=used)
+        self.budget = Pointer(to=budget)
+
+    @always_inline
+    def visit(mut self, node: UInt32) raises StoreError -> Bool:
+        self.budget[].charge(1)
+        var n = self.view.node(NodeId(node))
+        if n.head.index == self.view.core().local:
+            if n.payload < UInt64(self.locals):
+                self.used[][Int((DEP_LOCAL << 32) | n.payload)] = True
+            return False
+        return True
+
+
+struct _LiftFold[wo: MutOrigin, eo: MutOrigin, bo: MutOrigin](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = UInt32
+    comptime State = Int
+    comptime Error = StoreError
+
+    var writer: Pointer[_ArticleWriter, Self.wo]
+    var by: Int
+    var engine: Pointer[Constructor, Self.eo]
+    var budget: Pointer[Budget, Self.bo]
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.wo] writer: _ArticleWriter,
+        by: Int,
+        ref [Self.eo] engine: Constructor,
+        ref [Self.bo] budget: Budget,
+    ):
+        self.writer = Pointer(to=writer)
+        self.by = by
+        self.engine = Pointer(to=engine)
+        self.budget = Pointer(to=budget)
+
+    def enter(mut self, node: UInt32, state: Int) raises StoreError -> Optional[UInt32]:
+        if self.by == 0 or self.writer[].depth(node, self.budget[]) <= state:
+            return Optional(node)
+        var key = (UInt8(0), node, self.by, state)
+        var known = self.writer[].shifted.get(key)
+        if known:
+            return known
+        var n = self.writer[].view.node(NodeId(node))
+        var core = self.writer[].view.core()
+        if n.head.index == core.bvar:
+            return Optional(self.writer[].raw(core.bvar, n.payload + UInt64(self.by), [], self.engine[], self.budget[]))
+        return None
+
+    @always_inline
+    def child_state(mut self, node: UInt32, state: Int, index: Int, child: UInt32) raises StoreError -> Int:
+        var n = self.writer[].view.node(NodeId(node))
+        return state + 1 if n.head.index == self.writer[].view.core().lam and index == 1 else state
+
+    def fold(mut self, node: UInt32, state: Int, children: Span[UInt32, _]) raises StoreError -> UInt32:
+        var n = self.writer[].view.node(NodeId(node))
+        var kids = List[UInt32](capacity=len(children))
+        for q in range(len(children)):
+            kids.append(children[q])
+        var out = self.writer[].raw(n.head.index, n.payload, kids, self.engine[], self.budget[])
+        self.writer[].shifted[(UInt8(0), node, self.by, state)] = out
+        return out
+
+
+struct _InstantiateFold[wo: MutOrigin, eo: MutOrigin, bo: MutOrigin](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = UInt32
+    comptime State = Int
+    comptime Error = StoreError
+
+    var writer: Pointer[_ArticleWriter, Self.wo]
+    var arg: UInt32
+    var engine: Pointer[Constructor, Self.eo]
+    var budget: Pointer[Budget, Self.bo]
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.wo] writer: _ArticleWriter,
+        arg: UInt32,
+        ref [Self.eo] engine: Constructor,
+        ref [Self.bo] budget: Budget,
+    ):
+        self.writer = Pointer(to=writer)
+        self.arg = arg
+        self.engine = Pointer(to=engine)
+        self.budget = Pointer(to=budget)
+
+    def enter(mut self, node: UInt32, state: Int) raises StoreError -> Optional[UInt32]:
+        if self.writer[].depth(node, self.budget[]) <= state:
+            return Optional(node)
+        var key = (UInt8(1), node, Int(self.arg), state)
+        var known = self.writer[].shifted.get(key)
+        if known:
+            return known
+        var n = self.writer[].view.node(NodeId(node))
+        var core = self.writer[].view.core()
+        if n.head.index == core.bvar:
+            var i = Int(n.payload)
+            if i == state:
+                return Optional(self.writer[].lift(self.arg, state, 0, self.engine[], self.budget[]))
+            return Optional(self.writer[].raw(core.bvar, UInt64(i - 1), [], self.engine[], self.budget[]) if i > state else node)
+        return None
+
+    @always_inline
+    def child_state(mut self, node: UInt32, state: Int, index: Int, child: UInt32) raises StoreError -> Int:
+        var n = self.writer[].view.node(NodeId(node))
+        return state + 1 if n.head.index == self.writer[].view.core().lam and index == 1 else state
+
+    def fold(mut self, node: UInt32, state: Int, children: Span[UInt32, _]) raises StoreError -> UInt32:
+        var n = self.writer[].view.node(NodeId(node))
+        var kids = List[UInt32](capacity=len(children))
+        for q in range(len(children)):
+            kids.append(children[q])
+        var out = self.writer[].raw(n.head.index, n.payload, kids, self.engine[], self.budget[])
+        self.writer[].shifted[(UInt8(1), node, Int(self.arg), state)] = out
+        return out
+
+
+struct _TsubstFold[wo: MutOrigin, mo: MutOrigin, eo: MutOrigin, bo: MutOrigin](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = UInt32
+    comptime Error = StoreError
+
+    var writer: Pointer[_ArticleWriter, Self.wo]
+    var map: Pointer[Dict[Int, UInt32], Self.mo]
+    var engine: Pointer[Constructor, Self.eo]
+    var budget: Pointer[Budget, Self.bo]
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.wo] writer: _ArticleWriter,
+        ref [Self.mo] map: Dict[Int, UInt32],
+        ref [Self.eo] engine: Constructor,
+        ref [Self.bo] budget: Budget,
+    ):
+        self.writer = Pointer(to=writer)
+        self.map = Pointer(to=map)
+        self.engine = Pointer(to=engine)
+        self.budget = Pointer(to=budget)
+
+    def enter(mut self, node: UInt32, state: NoneType) raises StoreError -> Optional[UInt32]:
+        var found = self.map[].get(Int(node))
+        if found:
+            return found
+        var n = self.writer[].view.node(NodeId(node))
+        if n.arity == 0:
+            self.map[][Int(node)] = node
+            return Optional(node)
+        return None
+
+    def fold(mut self, node: UInt32, state: NoneType, children: Span[UInt32, _]) raises StoreError -> UInt32:
+        var n = self.writer[].view.node(NodeId(node))
+        var same = True
+        var kids = List[UInt32](capacity=len(children))
+        for q in range(len(children)):
+            var c = self.writer[].view.child(NodeId(node), q).index
+            var d = children[q]
+            same = same and d == c
+            kids.append(d)
+        var out = node if same else self.writer[].raw(n.head.index, n.payload, kids, self.engine[], self.budget[])
+        self.map[][Int(node)] = out
+        return out
 
 
 struct _ArticleWriter(Movable):
@@ -245,61 +625,18 @@ struct _ArticleWriter(Movable):
             self.line(String(k.value()), budget)
             self.line("ref", budget)
             return
-        var core = self.view.core()
-        var n = self.view.node(NodeId(t))
-        if n.head.index == core.tvar:
-            if n.arity != 0:
-                raise _unwritable("a sorted type variable")
-            self.line(_quote(self.pool(UInt32(n.payload)), global_=True), budget)
-            self.line("varType", budget)
-        else:
-            self.line(_quote(self.head_name(n.head.index)), budget)
-            self.line("typeOp", budget)
-            for q in range(Int(n.arity)):
-                self.type_(self.view.child(NodeId(t), q).index, budget)
-            self.line("nil", budget)
-            for _ in range(Int(n.arity)):
-                self.line("cons", budget)
-            self.line("opType", budget)
-        self.type_key[Int(t)] = self.define(budget)
+        var graph = _StoreDagNodeGraph(self.view)
+        var handler = _TypeEmitFold(self, budget)
+        _ = dag_fold(graph, t, handler)
 
     def depth(mut self, t: UInt32, mut budget: Budget) raises StoreError -> Int:
         # The loose bound-variable depth of a term: one more than its largest free de Bruijn index, 0 when closed.
         var known = self.loose.get(Int(t))
         if known:
             return known.value()
-        var stack: List[UInt32] = [t]
-        while len(stack) > 0:
-            budget.charge(1)
-            var top = stack[len(stack) - 1]
-            if Int(top) in self.loose:
-                _ = stack.pop()
-                continue
-            var core = self.view.core()
-            var n = self.view.node(NodeId(top))
-            if n.head.index == core.bvar:
-                self.loose[Int(top)] = Int(n.payload) + 1
-                _ = stack.pop()
-                continue
-            var pending = False
-            budget.charge(UInt64(n.arity))
-            for q in range(Int(n.arity)):
-                var c = self.view.child(NodeId(top), q).index
-                if Int(c) not in self.loose:
-                    stack.append(c)
-                    pending = True
-            if pending:
-                continue
-            _ = stack.pop()
-            var d = 0
-            budget.charge(UInt64(n.arity))
-            for q in range(Int(n.arity)):
-                var c = self.loose[Int(self.view.child(NodeId(top), q).index)]
-                if n.head.index == core.lam and q == 1:
-                    c = max(c - 1, 0)
-                d = max(d, c)
-            self.loose[Int(top)] = d
-        return self.loose[Int(t)]
+        var graph = _StoreDagNodeGraph(self.view)
+        var handler = _DepthFold(self.view, self.loose, budget)
+        return dag_fold(graph, t, handler)
 
     def variable(mut self, l: UInt32, mut budget: Budget) raises StoreError:
         # A local's `var` object, made once.
@@ -343,36 +680,37 @@ struct _ArticleWriter(Movable):
         return environment
 
     def term(mut self, t: UInt32, mut binders: List[Int], mut engine: Constructor, mut budget: Budget) raises StoreError:
-        # Commands 0=visit, 1=publish dictionary slot, 2=close lambda, 3=apply. Publication is postorder;
-        # each open term belongs to its exact article-variable environment, never merely its binder depth.
-        var work: List[Tuple[Int, UInt32, Int]] = [(0, t, 0)]
+        # Publication is postorder; each open term belongs to its exact article-variable environment, never merely its
+        # binder depth.
+        var work: List[_TermWork] = [_TermWork(_TermVisit(t))]
         var outer = len(binders)
         try:
             while len(work):
                 _charge(budget, 1)
                 var task = work.pop()
-                if task[0] == 1:
+                if task.isa[_TermPublish]():
+                    ref pub = task[_TermPublish]
                     var slot = self.define(budget)
-                    if task[2] == 0:
-                        self.term_key[Int(task[1])] = slot
+                    if pub.environment == 0:
+                        self.term_key[Int(pub.node)] = slot
                     else:
-                        self.open_terms[(task[1], task[2])] = slot
+                        self.open_terms[(pub.node, pub.environment)] = slot
                     continue
-                if task[0] == 2:
+                if task.isa[_TermCloseLam]():
                     _ = binders.pop()
                     self.line("absTerm", budget)
                     continue
-                if task[0] == 3:
+                if task.isa[_TermApply]():
                     self.line("appTerm", budget)
                     continue
-                var node = task[1]
+                var node = task[_TermVisit].node
                 var environment = self.environment(node, binders, budget)
                 var known = self.term_key.get(Int(node)) if environment == 0 else self.open_terms.get((node, environment))
                 if known:
                     self.line(String(known.value()), budget)
                     self.line("ref", budget)
                     continue
-                work.append((1, node, environment))
+                work.append(_TermWork(_TermPublish(node, environment)))
                 var core = self.view.core()
                 var n = self.view.node(NodeId(node))
                 var h = n.head.index
@@ -385,14 +723,14 @@ struct _ArticleWriter(Movable):
                     self.type_(self.view.child(NodeId(node), 0).index, budget)
                     self.line("var", budget)
                     binders.append(self.define(budget))
-                    work.append((2, node, 0))
-                    work.append((0, self.view.child(NodeId(node), 1).index, 0))
+                    work.append(_TermWork(_TermCloseLam()))
+                    work.append(_TermWork(_TermVisit(self.view.child(NodeId(node), 1).index)))
                 elif h == core.app:
                     budget.charge(UInt64(n.arity))
                     for q in range(Int(n.arity) - 1, 0, -1):
-                        work.append((3, node, 0))
-                        work.append((0, self.view.child(NodeId(node), q).index, 0))
-                    work.append((0, self.view.child(NodeId(node), 0).index, 0))
+                        work.append(_TermWork(_TermApply()))
+                        work.append(_TermWork(_TermVisit(self.view.child(NodeId(node), q).index)))
+                    work.append(_TermWork(_TermVisit(self.view.child(NodeId(node), 0).index)))
                 elif h == core.local:
                     if n.payload >= UInt64(self.locals):
                         raise _unwritable("a local node of no local")
@@ -422,8 +760,8 @@ struct _ArticleWriter(Movable):
                     self.type_(UInt32(ty), budget)
                     self.line("constTerm", budget)
                     for q in range(Int(n.arity) - 1, np - 1, -1):
-                        work.append((3, node, 0))
-                        work.append((0, self.view.child(NodeId(node), q).index, 0))
+                        work.append(_TermWork(_TermApply()))
+                        work.append(_TermWork(_TermVisit(self.view.child(NodeId(node), q).index)))
         finally:
             binders.shrink(outer)
 
@@ -1343,7 +1681,7 @@ struct _ArticleWriter(Movable):
         # and frames without one are skipped. A sequent premise is read at the root frame, so nothing is discharged.
         var row = self.view.proof(ProofId(q))
         var used = Dict[Int, Bool]()
-        var seen = Dict[Int, Bool]()
+        var seen = GraphScratch[UInt8]()
         if row.rule >= RULE_FIRST_AUTHORING:
             for i in range(self.view.dset_count(row.deps)):
                 var item = self.view.dset_item(row.deps, i)
@@ -1448,43 +1786,15 @@ struct _ArticleWriter(Movable):
         var known = memo.get(Int(t))
         if known:
             return known.value()
-        budget.charge(1)
-        var n = self.view.node(NodeId(t))
-        var core = self.view.core()
-        var out = t
-        if n.head.index == core.local:
-            var to = map.get(Int(n.payload))
-            if to:
-                out = to.value()
-        elif n.arity > 0:
-            var kids = List[UInt32]()
-            var same = True
-            for q in range(Int(n.arity)):
-                var c = self.view.child(NodeId(t), q).index
-                var d = self.lsubst(c, map, memo, engine, budget)
-                same = same and d == c
-                kids.append(d)
-            # A local applied is an `app` node, so a λ put there leaves a β-redex for `norm`; a constant put there an
-            # `app` node the read-back takes as its spine.
-            if not same:
-                out = self.raw(n.head.index, n.payload, kids, engine, budget)
-        memo[Int(t)] = out
-        return out
+        var graph = _StoreDagNodeGraph(self.view)
+        var handler = _LsubstFold(self, map, memo, engine, budget)
+        return dag_fold(graph, t, handler)
 
-    def locals_of(self, t: UInt32, mut used: Dict[Int, Bool], mut seen: Dict[Int, Bool], mut budget: Budget) raises StoreError:
+    def locals_of(self, t: UInt32, mut used: Dict[Int, Bool], mut seen: GraphScratch[UInt8], mut budget: Budget) raises StoreError:
         # The locals of t, as DEP_LOCAL items, into `used`. Each node once (`seen`), one unit each.
-        if Int(t) in seen:
-            return
-        seen[Int(t)] = True
-        budget.charge(1)
-        var n = self.view.node(NodeId(t))
-        var core = self.view.core()
-        if n.head.index == core.local:
-            if n.payload < UInt64(self.locals):
-                used[Int((DEP_LOCAL << 32) | n.payload)] = True
-            return
-        for q in range(Int(n.arity)):
-            self.locals_of(self.view.child(NodeId(t), q).index, used, seen, budget)
+        var graph = _StoreDagNodeGraph(self.view)
+        var visitor = _LocalsOfVisitor(self.view, self.locals, used, budget)
+        dag_visit_memoized(graph, t, visitor, seen, keep_memo=True)
 
     def apply(mut self, f: UInt32, a: UInt32, mut engine: Constructor, mut budget: Budget) raises StoreError -> UInt32:
         # f a as the bank spells an application before β: a constant's spine or an `app` node gains the argument; any
@@ -1819,66 +2129,26 @@ struct _ArticleWriter(Movable):
         # t with its bound variables of index ≥ cutoff raised by `by`.
         if by == 0 or self.depth(t, budget) <= cutoff:
             return t
-        var key = (UInt8(0), t, by, cutoff)
-        var known = self.shifted.get(key)
-        if known:
-            return known.value()
-        var n = self.view.node(NodeId(t))
-        var core = self.view.core()
-        if n.head.index == core.bvar:
-            return self.raw(core.bvar, n.payload + UInt64(by), [], engine, budget)
-        var kids = List[UInt32]()
-        for q in range(Int(n.arity)):
-            var c = self.view.child(NodeId(t), q).index
-            var inner = cutoff + 1 if n.head.index == core.lam and q == 1 else cutoff
-            kids.append(self.lift(c, by, inner, engine, budget))
-        var out = self.raw(n.head.index, n.payload, kids, engine, budget)
-        self.shifted[key] = out
-        return out
+        var graph = _StoreDagNodeGraph(self.view)
+        var handler = _LiftFold(self, by, engine, budget)
+        return dag_fold(graph, t, handler, cutoff)
 
     def instantiate(mut self, b: UInt32, a: UInt32, k: Int, mut engine: Constructor, mut budget: Budget) raises StoreError -> UInt32:
         # b{k := a}: the bound variable k replaced by a (lifted past the binders between), the ones above it lowered.
         if self.depth(b, budget) <= k:
             return b
-        var key = (UInt8(1), b, Int(a), k)
-        var known = self.shifted.get(key)
-        if known:
-            return known.value()
-        var n = self.view.node(NodeId(b))
-        var core = self.view.core()
-        if n.head.index == core.bvar:
-            var i = Int(n.payload)
-            if i == k:
-                return self.lift(a, k, 0, engine, budget)
-            return self.raw(core.bvar, UInt64(i - 1), [], engine, budget) if i > k else b
-        var kids = List[UInt32]()
-        for q in range(Int(n.arity)):
-            var c = self.view.child(NodeId(b), q).index
-            var inner = k + 1 if n.head.index == core.lam and q == 1 else k
-            kids.append(self.instantiate(c, a, inner, engine, budget))
-        var out = self.raw(n.head.index, n.payload, kids, engine, budget)
-        self.shifted[key] = out
-        return out
+        var graph = _StoreDagNodeGraph(self.view)
+        var handler = _InstantiateFold(self, a, engine, budget)
+        return dag_fold(graph, b, handler, k)
 
     def tsubst(mut self, t: UInt32, mut map: Dict[Int, UInt32], mut engine: Constructor, mut budget: Budget) raises StoreError -> UInt32:
         # t with its type variables replaced as `map` says; each node's image is added to `map`, its memo.
         var found = map.get(Int(t))
         if found:
             return found.value()
-        var n = self.view.node(NodeId(t))
-        if n.arity == 0:
-            map[Int(t)] = t
-            return t
-        var kids = List[UInt32]()
-        var same = True
-        for q in range(Int(n.arity)):
-            var c = self.view.child(NodeId(t), q).index
-            var d = self.tsubst(c, map, engine, budget)
-            same = same and d == c
-            kids.append(d)
-        var out = t if same else self.raw(n.head.index, n.payload, kids, engine, budget)
-        map[Int(t)] = out
-        return out
+        var graph = _StoreDagNodeGraph(self.view)
+        var handler = _TsubstFold(self, map, engine, budget)
+        return dag_fold(graph, t, handler)
 
     def or_refl(mut self, th: Int, t: UInt32, mut budget: Budget, mut engine: Constructor) raises StoreError -> Int:
         # A conversion's theorem, or ⊢ t = t when it changed nothing (-1).
@@ -1952,6 +2222,7 @@ struct _ArticleWriter(Movable):
         # Explicit continuations for lambda, delta, application children and beta reduction. Completed proofs are
         # keyed by the unfolding generation and exact article-variable environment (G2/G3/SG6).
         var work = List[_NormalTask]()
+        var collect_slots = List[Tuple[List[UInt32], List[Tuple[Int, UInt32]]]]()
         work.append(self.normal_task(t, binders, budget))
         var answer: Tuple[Int, UInt32] = (-1, t)
         while len(work):
@@ -1959,7 +2230,7 @@ struct _ArticleWriter(Movable):
             var task = work.pop()
             var key = (self.generation, task.node, task.environment)
             var core = self.view.core()
-            if task.phase == 0:
+            if task.phase.isa[_NormEnter]():
                 var known = self.normal.get(key)
                 if known:
                     answer = known.value()
@@ -1973,8 +2244,7 @@ struct _ArticleWriter(Movable):
                     var inner = task.binders.copy()
                     inner.append(v)
                     var child = self.normal_task(self.view.child(NodeId(task.node), 1).index, inner, budget)
-                    task.phase = 1
-                    task.proof = v
+                    task.phase = _NormPhase(_NormAfterLam(v))
                     work.append(task^)
                     work.append(child^)
                     continue
@@ -1995,8 +2265,7 @@ struct _ArticleWriter(Movable):
                                 continue
                             var d = self.delta(task.node, engine, budget)
                             var child = self.normal_task(d[1], task.binders, budget)
-                            task.phase = 2
-                            task.proof = d[0]
+                            task.phase = _NormPhase(_NormAfterDelta(d[0]))
                             work.append(task^)
                             work.append(child^)
                             continue
@@ -2007,63 +2276,72 @@ struct _ArticleWriter(Movable):
                         f = self.raw(h, n.payload, kids, engine, budget)
                         first = np
                     budget.charge(UInt64(Int(n.arity) - first) + 1)
-                    task.children.append(f)
+                    var children: List[UInt32] = [f]
                     for q in range(first, Int(n.arity)):
-                        task.children.append(self.view.child(NodeId(task.node), q).index)
+                        children.append(self.view.child(NodeId(task.node), q).index)
                     var child = self.normal_task(f, task.binders, budget)
-                    task.phase = 3
+                    var slot = len(collect_slots)
+                    collect_slots.append((children^, List[Tuple[Int, UInt32]]()))
+                    task.phase = _NormPhase(_NormCollectApp(slot))
                     work.append(task^)
                     work.append(child^)
                     continue
-            elif task.phase == 1:
+            elif task.phase.isa[_NormAfterLam]():
                 if answer[0] < 0:
                     answer = (-1, task.node)
                 else:
                     var tau = self.view.child(NodeId(task.node), 0).index
-                    answer = (self.op2(task.proof, answer[0], "absThm", budget),
+                    answer = (self.op2(task.phase[_NormAfterLam].binder_var, answer[0], "absThm", budget),
                               self.raw(core.lam, self.view.node(NodeId(task.node)).payload, [tau, answer[1]], engine, budget))
-            elif task.phase == 2:
-                answer = (self.chain(task.proof, answer[0], budget), answer[1])
-            elif task.phase == 4:
-                answer = (self.chain(self.chain(task.proof, task.beta, budget), answer[0], budget), answer[1])
+            elif task.phase.isa[_NormAfterDelta]():
+                answer = (self.chain(task.phase[_NormAfterDelta].proof, answer[0], budget), answer[1])
+            elif task.phase.isa[_NormAfterBeta]():
+                ref ab = task.phase[_NormAfterBeta]
+                answer = (self.chain(self.chain(ab.proof, ab.beta, budget), answer[0], budget), answer[1])
             else:
-                task.results.append(answer)
-                if len(task.results) < len(task.children):
-                    var child = self.normal_task(task.children[len(task.results)], task.binders, budget)
+                var slot = task.phase[_NormCollectApp].slot
+                collect_slots[slot][1].append(answer)
+                if len(collect_slots[slot][1]) < len(collect_slots[slot][0]):
+                    var next_child = collect_slots[slot][0][len(collect_slots[slot][1])]
+                    var child = self.normal_task(next_child, task.binders, budget)
                     work.append(task^)
                     work.append(child^)
                     continue
-                var nf = task.results[0]
+                var collected = collect_slots.pop() if slot == len(collect_slots) - 1 else (
+                    collect_slots[slot][0].copy(),
+                    collect_slots[slot][1].copy(),
+                )
+                ref c_children = collected[0]
+                ref c_results = collected[1]
+                var nf = c_results[0]
                 var changed = nf[0] >= 0
-                budget.charge(UInt64(len(task.results)))
-                for i in range(1, len(task.results)):
-                    changed = changed or task.results[i][0] >= 0
+                budget.charge(UInt64(len(c_results)))
+                for i in range(1, len(c_results)):
+                    changed = changed or c_results[i][0] >= 0
                 var th = -1
                 if changed:
-                    th = nf[0] if nf[0] >= 0 else self.refl_under(task.children[0], task.binders, engine, budget)
-                    for i in range(1, len(task.results)):
+                    th = nf[0] if nf[0] >= 0 else self.refl_under(c_children[0], task.binders, engine, budget)
+                    for i in range(1, len(c_results)):
                         budget.charge(1)
-                        var r = task.results[i]
+                        var r = c_results[i]
                         var a = r[0] if r[0] >= 0 else self.refl_under(r[1], task.binders, engine, budget)
                         th = self.op2(th, a, "appThm", budget)
                 var head = nf[1]
                 if self.view.node(NodeId(head)).head.index == core.lam:
-                    var arg = task.results[1][1]
+                    var arg = c_results[1][1]
                     var redex = self.raw(core.app, 0, [head, arg], engine, budget)
                     budget.charge(UInt64(len(task.binders)))
                     var step = self.op1(self.node_term(redex, task.binders.copy(), engine, budget), "betaConv", budget)
                     var reduced = self.instantiate(self.view.child(NodeId(head), 1).index, arg, 0, engine, budget)
                     var rest: List[UInt32] = [reduced]
-                    for i in range(2, len(task.results)):
+                    for i in range(2, len(c_results)):
                         budget.charge(1)
-                        var a = task.results[i][1]
+                        var a = c_results[i][1]
                         step = self.op2(step, self.refl_under(a, task.binders, engine, budget), "appThm", budget)
                         rest.append(a)
                     var next = reduced if len(rest) == 1 else self.raw(core.app, 0, rest, engine, budget)
                     var child = self.normal_task(next, task.binders, budget)
-                    task.phase = 4
-                    task.proof = th
-                    task.beta = step
+                    task.phase = _NormPhase(_NormAfterBeta(th, step))
                     work.append(task^)
                     work.append(child^)
                     continue
@@ -2071,9 +2349,9 @@ struct _ArticleWriter(Movable):
                     answer = (-1, task.node)
                 else:
                     var spine: List[UInt32] = [head]
-                    budget.charge(UInt64(len(task.results)))
-                    for i in range(1, len(task.results)):
-                        spine.append(task.results[i][1])
+                    budget.charge(UInt64(len(c_results)))
+                    for i in range(1, len(c_results)):
+                        spine.append(c_results[i][1])
                     answer = (th, self.raw(core.app, 0, spine, engine, budget))
             self.normal[key] = answer
         return answer

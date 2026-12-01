@@ -35,33 +35,49 @@ def _capacity(size: Int, mut budget: Budget) raises LibError:
 
 def _sum_range(d: _DagSession, p: _DagProofs, c: DagFrame, rows: List[_Monomial], lo: Int, hi: Int,
                mut budget: Budget) raises LibError -> Tuple[DagExpr, DagStep]:
-    # Balanced binary reduction keeps total intermediate ACU sum size O(N log N) instead of O(N^2).
+    # Iterative balanced binary reduction keeps total intermediate ACU sum size O(N log N) without recursion.
     var s = p.s.copy()
-    if hi - lo == 1:
+    var cur = List[Tuple[DagExpr, DagStep]](capacity=hi - lo)
+    for i in range(lo, hi):
         _charge(budget)
-        var row = rows[lo]
+        var row = rows[i]
         var monomial = s.op(_TIMES, [row.coefficient, row.factor])
         var fm = p.g2(d, c, 4, [row.coefficient, row.factor], [row.coefficient_finite, row.factor_finite])
-        return (monomial, fm)
-    var mid = lo + (hi - lo) // 2
-    var left = _sum_range(d, p, c, rows, lo, mid, budget)
-    var right = _sum_range(d, p, c, rows, mid, hi, budget)
-    _charge(budget)
-    var finite = p.g2(d, c, 3, [left[0], right[0]], [left[1], right[1]])
-    var term = s.op(_PLUS, [left[0], right[0]])
-    return (term, finite)
+        cur.append((monomial, fm))
+    while len(cur) > 1:
+        var nxt = List[Tuple[DagExpr, DagStep]](capacity=(len(cur) + 1) // 2)
+        var i = 0
+        while i + 1 < len(cur):
+            _charge(budget)
+            var left = cur[i]
+            var right = cur[i + 1]
+            var finite = p.g2(d, c, 3, [left[0], right[0]], [left[1], right[1]])
+            var term = s.op(_PLUS, [left[0], right[0]])
+            nxt.append((term, finite))
+            i += 2
+        if i < len(cur):
+            nxt.append(cur[i])
+        cur = nxt^
+    return cur[0]
 
 
 def _congr_plus_range(d: _DagSession, p: _DagProofs, c: DagFrame, eqs: List[_Equation], lo: Int, hi: Int,
                       mut budget: Budget) raises LibError -> _Equation:
-    if hi - lo == 1:
-        return eqs[lo]
-    var mid = lo + (hi - lo) // 2
-    var left = _congr_plus_range(d, p, c, eqs, lo, mid, budget)
-    var right = _congr_plus_range(d, p, c, eqs, mid, hi, budget)
-    _charge(budget)
     var s = p.s.copy()
-    return _congr(d, s, c, _PLUS, [left, right])
+    var cur = List[_Equation](capacity=hi - lo)
+    for i in range(lo, hi):
+        cur.append(eqs[i])
+    while len(cur) > 1:
+        var nxt = List[_Equation](capacity=(len(cur) + 1) // 2)
+        var i = 0
+        while i + 1 < len(cur):
+            _charge(budget)
+            nxt.append(_congr(d, s, c, _PLUS, [cur[i], cur[i + 1]]))
+            i += 2
+        if i < len(cur):
+            nxt.append(cur[i])
+        cur = nxt^
+    return cur[0]
 
 
 def _sum(d: _DagSession, p: _DagProofs, c: DagFrame, rows: List[_Monomial],

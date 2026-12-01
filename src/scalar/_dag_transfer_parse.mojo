@@ -8,6 +8,7 @@ certification; nodes are keyed by their workspace node.
 """
 from apn_mojo import Rational
 from std.collections import Dict
+from fp.adt import Cases, Choice, Data, Value
 from judgment_shell import LibError, LibErrorKind
 from judgment_shell import Expr as DagExpr, Session as _DagSession
 from judgment_shell import expr_type_unchecked as _expr_type
@@ -24,10 +25,54 @@ from ._op_codes import _OpCode, _Operation
 
 
 @fieldwise_init
+struct _ExprLiteral(Copyable):
+    var value: Rational
+
+
+@fieldwise_init
+struct _ExprOpaque(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _ExprNeg(ImplicitlyCopyable):
+    var child: Int
+
+
+@fieldwise_init
+struct _ExprInv(ImplicitlyCopyable):
+    var child: Int
+
+
+@fieldwise_init
+struct _ExprPow(ImplicitlyCopyable):
+    var base: Int
+    var exponent: Int
+
+
+@fieldwise_init
+struct _ExprNary(Copyable):
+    var is_times: Bool
+    var children: List[Int]
+
+
+struct _ExprFormData(Data):
+    comptime Layer[R: Value] = Cases[_ExprLiteral, _ExprOpaque, _ExprNeg, _ExprInv, _ExprPow, _ExprNary]
+
+
+comptime _ExprForm = Choice[_ExprFormData]
+
+
+@fieldwise_init
 struct _Expression(Copyable):
     var term: DagExpr
+    var form: _ExprForm
+
+
+@fieldwise_init
+struct _SelectedExpr(Copyable):
+    var term: DagExpr
     var op: Int
-    var children: List[Int]
     var literal: Optional[Rational]
     var exponent: Int
 
@@ -59,7 +104,7 @@ struct _ExpressionSelector(DagSyntaxSelector):
     """The node of the instance it binds to `ONE`: the literal 1."""
     var own: Dict[UInt32, Bool]
     var opaque: Bool
-    var expressions: Dict[UInt32, _Expression]
+    var expressions: Dict[UInt32, _SelectedExpr]
 
     def __init__(out self, var heads: Dict[UInt32, _Operation], literal_kind: UInt32, zero: UInt32, one: UInt32,
                  var own: Dict[UInt32, Bool], opaque: Bool):
@@ -69,7 +114,7 @@ struct _ExpressionSelector(DagSyntaxSelector):
         self.one = one
         self.own = own^
         self.opaque = opaque
-        self.expressions = Dict[UInt32, _Expression]()
+        self.expressions = Dict[UInt32, _SelectedExpr]()
 
     def _value(self, d: _DagSession, term: DagExpr, mut budget: Budget) raises LibError -> Optional[Rational]:
         # `k.literal_of(theory, term)` of the rational kind: an atom's value, or 0 or 1 for a bound instance.
@@ -138,7 +183,7 @@ struct _ExpressionSelector(DagSyntaxSelector):
         for i in range(count):
             _charge(budget)
             slots.append(i + 1)
-        self.expressions[term.node()] = _Expression(term, op, List[Int](), literal, exponent)
+        self.expressions[term.node()] = _SelectedExpr(term, op, literal, exponent)
         return Optional(slots^)
 
 
@@ -205,9 +250,21 @@ def _expression_dag(d: _DagSession, mut p: _DagProofs, inputs: List[DagExpr], mu
     var nodes = List[_Expression]()
     for row in graph.nodes:
         _charge(budget, len(row.children) + 1)
-        var payload = selector.expressions.pop(row.term.node(), _Expression(row.term, -1, [], None, 0))
+        var payload = selector.expressions.pop(row.term.node(), _SelectedExpr(row.term, -1, None, 0))
         if payload.op < 0:
             raise LibError(LibErrorKind.SHAPE, "expression graph is missing its selected payload")
-        payload.children = row.children.copy()
-        nodes.append(payload^)
+        var form: _ExprForm
+        if payload.op == 0:
+            form = _ExprForm(_ExprLiteral(payload.literal.value()))
+        elif payload.op == 1:
+            form = _ExprForm(_ExprOpaque())
+        elif payload.op == _NEG:
+            form = _ExprForm(_ExprNeg(row.children[0]))
+        elif payload.op == _INV:
+            form = _ExprForm(_ExprInv(row.children[0]))
+        elif payload.op == _POW:
+            form = _ExprForm(_ExprPow(row.children[0], payload.exponent))
+        else:
+            form = _ExprForm(_ExprNary(payload.op == _TIMES, row.children.copy()))
+        nodes.append(_Expression(payload.term, form^))
     return Optional(_ParsedExpressions(nodes^, graph.roots.copy()))

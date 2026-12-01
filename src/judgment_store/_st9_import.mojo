@@ -27,12 +27,13 @@ axioms (ST9.8). The imported statements are
 trusted, not rechecked: their proofs were checked when the library was
 published (ST9.8).
 """
+from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from fp.callables import OnceThunk
 from fp.data import Ok, Err
 from fp.effects.async_runtime import IO
 from ._effects import _BudgetResult, _run_store_io
 from std.collections import Array as InlineArray, Dict
-from std.memory import ArcPointer
+from std.memory import ArcPointer, Pointer
 from termbank import Budget
 from termbank.dag import (
     DECL_AXIOM, DECL_CLASS, DECL_CLASS_RELATION, DECL_INSTANCE, DECL_PROVEN, DagBank, DagView,
@@ -193,6 +194,49 @@ def _class_layer(kind: UInt8) -> Bool:
     return kind == DECL_CLASS or kind == DECL_CLASS_RELATION or kind == DECL_INSTANCE
 
 
+struct _ManifestCitesGraph[mo: Origin[mut=False]](GraphView):
+    comptime Node = Int
+    comptime Error = Never
+
+    var m: Pointer[_Manifest, Self.mo]
+
+    def __init__(out self, m: Pointer[_Manifest, Self.mo]):
+        self.m = m
+
+    @always_inline
+    def node_key(self, node: Int) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: Int) -> Int:
+        return len(self.m[].decls[node].cites)
+
+    @always_inline
+    def child(self, node: Int, index: Int) -> Int:
+        return self.m[].decls[node].cites[index]
+
+
+struct _ImportMarkVisitor[mo: Origin[mut=False], ko: Origin[mut=True], ao: Origin[mut=True]](GraphVisitor):
+    comptime Node = Int
+    comptime Error = Never
+
+    var m: Pointer[_Manifest, Self.mo]
+    var keys: Pointer[List[Int], Self.ko]
+    var at: Pointer[Dict[Int, Int], Self.ao]
+
+    def __init__(out self, m: Pointer[_Manifest, Self.mo], keys: Pointer[List[Int], Self.ko],
+                 at: Pointer[Dict[Int, Int], Self.ao]):
+        self.m = m
+        self.keys = keys
+        self.at = at
+
+    def visit(mut self, node: Int) -> Bool:
+        var key = (self.m[].decls[node].partition << 31) | self.m[].decls[node].position
+        self.keys[].append(key)
+        self.at[][key] = node
+        return True
+
+
 def _st9_import_closure(m: _Manifest, wanted: List[Identity], all: Bool) raises StoreError -> List[Int]:
     """The section-7 positions to import, in commit order: the wanted declarations (or every one but the superseded
     axioms, with `all`), the whole class layer, and everything their records cite, transitively.
@@ -203,8 +247,7 @@ def _st9_import_closure(m: _Manifest, wanted: List[Identity], all: Bool) raises 
         StoreError: `MISSING_DEPENDENCY` for an identity the version neither states nor declares.
     """
     var n = len(m.decls)
-    var marked = List[Bool](length=n, fill=False)
-    var stack = List[Int]()
+    var roots = List[Int]()
     if all:
         # Every declaration but a superseded axiom (section 8), which provides nothing in the version and whose
         # canonical name its statement's new provider bears; a record that cites one still brings it in.
@@ -215,8 +258,7 @@ def _st9_import_closure(m: _Manifest, wanted: List[Identity], all: Bool) raises 
                 replaced[at.value()] = True
         for i in range(n):
             if not replaced[i]:
-                marked[i] = True
-                stack.append(i)
+                roots.append(i)
     else:
         for id in wanted:
             var at = m.find_decl(id)
@@ -240,29 +282,20 @@ def _st9_import_closure(m: _Manifest, wanted: List[Identity], all: Bool) raises 
                             raise StoreError(StoreErrorKind.FORMAT, String("statement ", id, "'s provider is not in the declaration index"))
                 if not found:
                     raise StoreError(StoreErrorKind.MISSING_DEPENDENCY, String("the library neither states nor declares ", id))
-            if at and not marked[at.value()]:
-                marked[at.value()] = True
-                stack.append(at.value())
+            if at:
+                roots.append(at.value())
         for i in range(n):
-            if _class_layer(m.decls[i].kind) and not marked[i]:
-                marked[i] = True
-                stack.append(i)
-    while len(stack) > 0:
-        var i = stack.pop()
-        for c in m.decls[i].cites:
-            if not marked[c]:
-                marked[c] = True
-                stack.append(c)
-    # Commit order: by partition, then section-2 position.
+            if _class_layer(m.decls[i].kind):
+                roots.append(i)
     var keys = List[Int]()
-    for i in range(n):
-        if marked[i]:
-            keys.append((m.decls[i].partition << 31) | m.decls[i].position)
-    sort(keys)
     var at = Dict[Int, Int]()
-    for i in range(n):
-        if marked[i]:
-            at[(m.decls[i].partition << 31) | m.decls[i].position] = i
+    var graph = _ManifestCitesGraph(Pointer(to=m))
+    var visitor = _ImportMarkVisitor(Pointer(to=m), Pointer(to=keys), Pointer(to=at))
+    var scratch = GraphScratch[UInt8]()
+    for r in roots:
+        dag_visit_memoized(graph, r, visitor, scratch, keep_memo=True)
+    # Commit order: by partition, then section-2 position.
+    sort(keys)
     var out = List[Int](capacity=len(keys))
     for k in keys:
         out.append(at.get(k).value())

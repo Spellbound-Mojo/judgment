@@ -30,7 +30,10 @@ either way and a load rebuilds the same row. Otherwise it is refused
 (`LIBRARY`); the construction engine declares keyed theorems so.
 """
 from std.collections import Array as InlineArray, Dict
+from std.memory import Pointer
+from fp.adt import GraphFoldHandler, GraphScratch, GraphVisitor, dag_fold, dag_visit_memoized
 from termbank import BankError, BankErrorKind, Budget
+from ._dag_graph import _BankDagNodeGraph
 from termbank.dag import (
     T_NODE, T_POOL, DagView, DagWriter, DeclId, HeadId, NONE, NodeId, PoolId, SegId, TheoryId, decl_layout,
     DECL_AXIOM, DECL_CLASS, DECL_CONSTANT, DECL_DEFINITION, DECL_OVERLOADED_CONSTANT, DECL_PROVEN, DECL_SPECIFICATION,
@@ -204,25 +207,35 @@ struct _PartMetadata(Movable):
         return count
 
 
+struct _TypeVarsVisitor[bo: Origin[mut=True]](GraphVisitor):
+    comptime Node = UInt32
+    comptime Error = BankError
+
+    var view: DagView
+    var budget: Pointer[Budget, Self.bo]
+    var count: Int
+
+    def __init__(out self, view: DagView, budget: Pointer[Budget, Self.bo]):
+        self.view = view.copy()
+        self.budget = budget
+        self.count = 0
+
+    def visit(mut self, node: UInt32) raises BankError -> Bool:
+        self.budget[].charge(1)
+        var row = self.view.node(NodeId(node))
+        if self.view.head_class(row.head) == _N_TVAR:
+            self.count += 1
+            return False
+        return True
+
+
 def _type_vars(view: DagView, t: NodeId, mut budget: Budget) raises BankError -> Int:
     """How many distinct type variables a type has; a type variable's classes are not entered."""
-    var seen = Dict[UInt32, Bool]()
-    var stack = List[NodeId]()
-    stack.append(t)
-    var count = 0
-    while len(stack) > 0:
-        budget.charge(1)
-        var n = stack.pop()
-        if n.index in seen:
-            continue
-        seen[n.index] = True
-        var row = view.node(n)
-        if view.head_class(row.head) == _N_TVAR:
-            count += 1
-            continue
-        for c in range(Int(row.arity)):
-            stack.append(view.child(n, c))
-    return count
+    var graph = _BankDagNodeGraph(view)
+    var visitor = _TypeVarsVisitor(view, Pointer(to=budget))
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, t.index, visitor, scratch)
+    return visitor.count
 
 
 def _key_scratch() -> Scratch:
@@ -268,6 +281,40 @@ def _in_key_form(view: DagView, d: DeclId, n: Int, mut s: Scratch, mut budget: B
     return same
 
 
+struct _DagTablesRootFold[to: Origin[mut=True], bo: Origin[mut=True]](GraphFoldHandler):
+    comptime Node = UInt32
+    comptime Result = NoneType
+    comptime State = NoneType
+    comptime Error = BankError
+
+    var view: DagView
+    var tables: Pointer[_DagTables, Self.to]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(out self, view: DagView, tables: Pointer[_DagTables, Self.to], budget: Pointer[Budget, Self.bo]):
+        self.view = view.copy()
+        self.tables = tables
+        self.budget = budget
+
+    def enter(mut self, node: UInt32, state: NoneType) raises BankError -> Optional[NoneType]:
+        self.budget[].charge(1)
+        if node in self.tables[].positions:
+            return Optional(NoneType())
+        var row = self.view.node(NodeId(node))
+        if self.view.head_class(row.head) == _N_TVAR:
+            self.tables[].positions[node] = len(self.tables[].nodes)
+            self.tables[].nodes.append(node)
+            return Optional(NoneType())
+        return None
+
+    def fold(mut self, node: UInt32, state: NoneType, children: Span[NoneType, _]) raises BankError -> NoneType:
+        self.budget[].charge(1)
+        if node not in self.tables[].positions:
+            self.tables[].positions[node] = len(self.tables[].nodes)
+            self.tables[].nodes.append(node)
+        return NoneType()
+
+
 struct _DagTables(Movable):
     """The node and reference tables of one serialization (Definition I-1's order)."""
 
@@ -285,24 +332,9 @@ struct _DagTables(Movable):
 
     def root(mut self, view: DagView, node: UInt32, mut budget: Budget) raises BankError:
         """Add a root's nodes in post-order; a type variable's classes are not nodes."""
-        var stack = List[Tuple[UInt32, Bool]]()
-        stack.append((node, False))
-        while len(stack) > 0:
-            budget.charge(1)
-            var item = stack.pop()
-            if item[0] in self.positions:
-                continue
-            if item[1]:
-                self.positions[item[0]] = len(self.nodes)
-                self.nodes.append(item[0])
-                continue
-            stack.append((item[0], True))
-            var row = view.node(NodeId(item[0]))
-            if view.head_class(row.head) != _N_TVAR:
-                for i in range(Int(row.arity) - 1, -1, -1):
-                    var child = view.child(NodeId(item[0]), i).index
-                    if child not in self.positions:
-                        stack.append((child, False))
+        var graph = _BankDagNodeGraph(view)
+        var handler = _DagTablesRootFold(view, Pointer(to=self), Pointer(to=budget))
+        _ = dag_fold(graph, node, handler)
 
     def reference(mut self, decl: UInt32, part: UInt32 = 0) -> Int:
         var key = (UInt64(decl) << 32) | UInt64(part)

@@ -339,77 +339,201 @@ struct _AcuCases(_ClassCases):
         return _acu_directions(d, p, self.kind, frame, variables, values, [], 0, self.cursor)
 
 
+struct _SplitFrame(Movable):
+    var frame: DagFrame
+    var values: List[_Value]
+    var x: DagExpr
+    var z_frame: DagFrame
+    var z_term: DagExpr
+    var body: DagExpr
+    var exists: DagExpr
+    var propositions: List[DagExpr]
+    var first: Optional[DagFact]
+    var branches: List[DagStep]
+    var tag: Int
+    var in_zero: Bool
+    var zero_h: DagFrame
+    var zero_iszero: DagExpr
+    var zero_facts: List[DagStep]
+    var zero_branches: List[DagStep]
+    var zero_step: Int
+    var cur_h: DagFrame
+    var waiting_child: Bool
+    var initialized: Bool
+
+    def __init__(out self, frame: DagFrame, var values: List[_Value], placeholder: DagExpr):
+        self.frame = frame
+        self.values = values^
+        self.x = placeholder
+        self.z_frame = frame
+        self.z_term = placeholder
+        self.body = placeholder
+        self.exists = placeholder
+        self.propositions = List[DagExpr]()
+        self.first = None
+        self.branches = List[DagStep]()
+        self.tag = 0
+        self.in_zero = False
+        self.zero_h = frame
+        self.zero_iszero = placeholder
+        self.zero_facts = List[DagStep]()
+        self.zero_branches = List[DagStep]()
+        self.zero_step = 0
+        self.cur_h = frame
+        self.waiting_child = False
+        self.initialized = False
+
+
 def _class_split[C: _ClassCases](d: _DagSession, mut p: _DagProofs, mut cases: C, frame: DagFrame,
                                  variables: List[DagExpr], values: List[_Value]) raises LibError -> DagStep:
     """Split the next unclassified operand over its class (G1), a finite one also on zero when the cases ask; close a
-    branch at which every operand has its class by `cases.close`."""
+    branch at which every operand has its class by `cases.close`. Explicit stack (no recursion)."""
     var s = p.s.copy()
-    var index = len(values)
-    if index == len(variables):
-        return cases.close(d, p, frame, variables, values)
-    var x = variables[index]
-    var finite = s.op(_FINITE, [x])
     var indet = s.op(_INDET, [])
     var cinf = s.op(_CINF, [])
-    var z = p.fix(d, frame, s.scalar, "direction")
-    var zt = z[1]
-    var body = _direction_body(s, x, zt)
-    # Bound over the fixed direction: a binder over a body with fixed locals is a fixed local.
-    var exists = s.quantify(False, [zt], body)
-    var propositions: List[DagExpr] = [finite, s.eq(x, indet), s.eq(x, cinf), exists]
-    var branches = List[DagStep]()
-    var first = Optional[DagFact]()
-    if cases.looks_up_first():
-        first = d.fact(p.profile.name("excluded_middle"))
-    for tag in range(4):
-        var h = p.assume(d, z[0] if tag == 3 else frame, body if tag == 3 else propositions[tag])
-        var evidence = d.hypothesis(h)
-        var data = zt if tag == 3 else x
-        var term = s.op(_DINF, [zt]) if tag == 3 else indet if tag == 1 else cinf if tag == 2 else x
-        var facts = List[DagStep]()
-        var equation = evidence
-        if tag == 0:
-            facts.append(evidence)
-            equation = d.eq_refl(h, x)
-        elif tag == 3:
-            facts.append(d.and_left(d.and_left(evidence)))
-            facts.append(d.and_right(d.and_left(evidence)))
-            equation = d.and_right(evidence)
-        var next = values.copy()
-        var proof: DagStep
-        if tag == 0 and cases.splits_zero():
-            var iszero = s.eq(x, s.op(_ZERO, []))
-            var zero_branches = List[DagStep]()
-            for positive in [True, False]:
-                var q = p.assume(d, h, iszero if positive else s.not_(iszero))
-                var f = facts.copy()
-                var eq = d.eq_refl(q, x)
-                var xt = x
-                if positive:
-                    xt = s.op(_ZERO, [])
-                    f = [p.g2(d, q, 0, [], [])]
-                    eq = d.hypothesis(q)
+    var zero = s.op(_ZERO, [])
+    var stack = List[_SplitFrame]()
+    stack.append(_SplitFrame(frame, values.copy(), zero))
+    var returned = Optional[DagStep]()
+    while len(stack) > 0:
+        var top_idx = len(stack) - 1
+        if stack[top_idx].waiting_child:
+            var child_proof = returned.take()
+            stack[top_idx].waiting_child = False
+            if stack[top_idx].in_zero:
+                var q = stack[top_idx].cur_h
+                stack[top_idx].zero_branches.append(d.imp_intro(q, _move_to(d, child_proof, q)))
+                if len(stack[top_idx].zero_branches) == 2:
+                    var em_fact = (
+                        stack[top_idx].first.value()
+                        if stack[top_idx].first
+                        else d.fact(p.profile.name("excluded_middle"))
+                    )
+                    var zh = stack[top_idx].zero_h
+                    var em = d.use(zh, em_fact, [stack[top_idx].zero_iszero])
+                    var proof = d.or_elim(em, stack[top_idx].zero_branches[0], stack[top_idx].zero_branches[1])
+                    stack[top_idx].branches.append(d.imp_intro(zh, _move_to(d, proof, zh)))
+                    stack[top_idx].in_zero = False
+                    stack[top_idx].tag += 1
+            else:
+                var tag = stack[top_idx].tag
+                var h = stack[top_idx].cur_h
+                var proof = child_proof
+                if tag == 3:
+                    var ex = p.assume(d, stack[top_idx].frame, stack[top_idx].exists)
+                    proof = _exists_elim(d, d.hypothesis(ex), stack[top_idx].z_frame, h, _move_to(d, proof, h))
+                    proof = d.imp_intro(ex, proof)
                 else:
-                    f.append(d.hypothesis(q))
-                var nzvalues = values.copy()
-                nzvalues.append(_Value(4 if positive else 5, xt, xt, f^, eq))
-                var branch = _class_split(d, p, cases, q, variables, nzvalues)
-                zero_branches.append(d.imp_intro(q, _move_to(d, branch, q)))
-            var em_fact = first.value() if first else d.fact(p.profile.name("excluded_middle"))
-            var em = d.use(h, em_fact, [iszero])
-            proof = d.or_elim(em, zero_branches[0], zero_branches[1])
-        else:
+                    proof = d.imp_intro(h, _move_to(d, proof, h))
+                stack[top_idx].branches.append(proof)
+                stack[top_idx].tag += 1
+        if not stack[top_idx].initialized:
+            var index = len(stack[top_idx].values)
+            if index == len(variables):
+                var leaf_frame = stack[top_idx].frame
+                var leaf_values = stack[top_idx].values.copy()
+                _ = stack.pop()
+                returned = cases.close(d, p, leaf_frame, variables, leaf_values)
+                continue
+            var x = variables[index]
+            var cur_frame = stack[top_idx].frame
+            var finite = s.op(_FINITE, [x])
+            var z = p.fix(d, cur_frame, s.scalar, "direction")
+            var zt = z[1]
+            var body = _direction_body(s, x, zt)
+            var exists = s.quantify(False, [zt], body)
+            stack[top_idx].x = x
+            stack[top_idx].z_frame = z[0]
+            stack[top_idx].z_term = zt
+            stack[top_idx].body = body
+            stack[top_idx].exists = exists
+            stack[top_idx].propositions = [finite, s.eq(x, indet), s.eq(x, cinf), exists]
+            if cases.looks_up_first():
+                stack[top_idx].first = d.fact(p.profile.name("excluded_middle"))
+            stack[top_idx].initialized = True
+        if stack[top_idx].in_zero:
+            var positive = stack[top_idx].zero_step == 0
+            stack[top_idx].zero_step += 1
+            var zh = stack[top_idx].zero_h
+            var iszero = stack[top_idx].zero_iszero
+            var x = stack[top_idx].x
+            var q = p.assume(d, zh, iszero if positive else s.not_(iszero))
+            var f = stack[top_idx].zero_facts.copy()
+            var eq = d.eq_refl(q, x)
+            var xt = x
+            if positive:
+                xt = zero
+                f = [p.g2(d, q, 0, [], [])]
+                eq = d.hypothesis(q)
+            else:
+                f.append(d.hypothesis(q))
+            var nzvalues = stack[top_idx].values.copy()
+            nzvalues.append(_Value(4 if positive else 5, xt, xt, f^, eq))
+            stack[top_idx].cur_h = q
+            stack[top_idx].waiting_child = True
+            stack.append(_SplitFrame(q, nzvalues^, zero))
+            continue
+        if stack[top_idx].tag < 4:
+            var tag = stack[top_idx].tag
+            var x = stack[top_idx].x
+            var zt = stack[top_idx].z_term
+            var h = p.assume(
+                d,
+                stack[top_idx].z_frame if tag == 3 else stack[top_idx].frame,
+                stack[top_idx].body if tag == 3 else stack[top_idx].propositions[tag],
+            )
+            var evidence = d.hypothesis(h)
+            var data = zt if tag == 3 else x
+            var term = s.op(_DINF, [zt]) if tag == 3 else indet if tag == 1 else cinf if tag == 2 else x
+            var facts = List[DagStep]()
+            var equation = evidence
+            if tag == 0:
+                facts.append(evidence)
+                equation = d.eq_refl(h, x)
+            elif tag == 3:
+                facts.append(d.and_left(d.and_left(evidence)))
+                facts.append(d.and_right(d.and_left(evidence)))
+                equation = d.and_right(evidence)
+            if tag == 0 and cases.splits_zero():
+                stack[top_idx].in_zero = True
+                stack[top_idx].zero_h = h
+                stack[top_idx].zero_iszero = s.eq(x, zero)
+                stack[top_idx].zero_facts = facts^
+                stack[top_idx].zero_branches = List[DagStep]()
+                stack[top_idx].zero_step = 0
+                continue
+            var next = stack[top_idx].values.copy()
             next.append(_Value(tag, term, data, facts^, equation))
-            proof = _class_split(d, p, cases, h, variables, next)
-        if tag == 3:
-            var ex = p.assume(d, frame, exists)
-            proof = _exists_elim(d, d.hypothesis(ex), z[0], h, _move_to(d, proof, h))
-            proof = d.imp_intro(ex, proof)
-        else:
-            proof = d.imp_intro(h, _move_to(d, proof, h))
-        branches.append(proof)
-    var classified = p.clause(d, frame, "G1", 0, 5, [x])
-    return _disjunction_elim(d, classified, propositions, branches)
+            stack[top_idx].cur_h = h
+            stack[top_idx].waiting_child = True
+            stack.append(_SplitFrame(h, next^, zero))
+            continue
+        var classified = p.clause(d, stack[top_idx].frame, "G1", 0, 5, [stack[top_idx].x])
+        var done = _disjunction_elim(d, classified, stack[top_idx].propositions, stack[top_idx].branches)
+        _ = stack.pop()
+        returned = done
+    return returned.take()
+
+
+struct _DirFrame(Movable):
+    var frame: DagFrame
+    var comparisons: List[_Comparison]
+    var pair: Int
+    var equation: DagExpr
+    var branches: List[DagStep]
+    var step: Int
+    var cur_h: DagFrame
+    var waiting_child: Bool
+
+    def __init__(out self, frame: DagFrame, var comparisons: List[_Comparison], pair: Int, equation: DagExpr):
+        self.frame = frame
+        self.comparisons = comparisons^
+        self.pair = pair
+        self.equation = equation
+        self.branches = List[DagStep]()
+        self.step = 0
+        self.cur_h = frame
+        self.waiting_child = False
 
 
 def _acu_directions(d: _DagSession, mut p: _DagProofs, kind: Int, frame: DagFrame, variables: List[DagExpr],
@@ -425,15 +549,38 @@ def _acu_directions(d: _DagSession, mut p: _DagProofs, kind: Int, frame: DagFram
     if pair == len(pairs):
         cursor += 1
         return _acu_leaf(d, p, frame, kind, values, variables, comparisons)
-    var left = values[pairs[pair][0]].term
-    var right = values[pairs[pair][1]].term
-    var equation = s.eq(left, right)
-    var branches = List[DagStep]()
-    for positive in [True, False]:
-        var h = p.assume(d, frame, equation if positive else s.not_(equation))
-        var next = comparisons.copy()
-        next.append(_Comparison(left, right, positive, d.hypothesis(h)))
-        var proof = _acu_directions(d, p, kind, h, variables, values, next, pair + 1, cursor)
-        branches.append(d.imp_intro(h, _move_to(d, proof, h)))
-    var em = d.use(frame, d.fact(p.profile.name("excluded_middle")), [equation])
-    return d.or_elim(em, branches[0], branches[1])
+    var stack = List[_DirFrame]()
+    var eq0 = s.eq(values[pairs[pair][0]].term, values[pairs[pair][1]].term)
+    stack.append(_DirFrame(frame, comparisons.copy(), pair, eq0))
+    var returned = Optional[DagStep]()
+    while len(stack) > 0:
+        var top_idx = len(stack) - 1
+        if stack[top_idx].waiting_child:
+            var child_proof = returned.take()
+            stack[top_idx].waiting_child = False
+            var h = stack[top_idx].cur_h
+            stack[top_idx].branches.append(d.imp_intro(h, _move_to(d, child_proof, h)))
+        if stack[top_idx].step < 2:
+            var positive = stack[top_idx].step == 0
+            stack[top_idx].step += 1
+            var eq = stack[top_idx].equation
+            var p_idx = stack[top_idx].pair
+            var left = values[pairs[p_idx][0]].term
+            var right = values[pairs[p_idx][1]].term
+            var h = p.assume(d, stack[top_idx].frame, eq if positive else s.not_(eq))
+            var next = stack[top_idx].comparisons.copy()
+            next.append(_Comparison(left, right, positive, d.hypothesis(h)))
+            stack[top_idx].cur_h = h
+            stack[top_idx].waiting_child = True
+            if p_idx + 1 == len(pairs):
+                cursor += 1
+                returned = _acu_leaf(d, p, h, kind, values, variables, next)
+            else:
+                var next_eq = s.eq(values[pairs[p_idx + 1][0]].term, values[pairs[p_idx + 1][1]].term)
+                stack.append(_DirFrame(h, next^, p_idx + 1, next_eq))
+            continue
+        var em = d.use(stack[top_idx].frame, d.fact(p.profile.name("excluded_middle")), [stack[top_idx].equation])
+        var done = d.or_elim(em, stack[top_idx].branches[0], stack[top_idx].branches[1])
+        _ = stack.pop()
+        returned = done
+    return returned.take()

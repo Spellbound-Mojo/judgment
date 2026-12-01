@@ -18,7 +18,10 @@ def _finish_background[T: Movable & Deinitable](var driver: Driver[IO[T, Never]]
     if not outcome:
         return None
     var result = outcome.take()
-    return Optional(result^._take_ok())
+    try:
+        return Optional(result^.raise_on_err())
+    except:
+        return None
 
 
 @fieldwise_init

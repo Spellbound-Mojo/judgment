@@ -84,6 +84,7 @@ from .container import ContainerLimits
 from ._identity_types import Identity, Reference, _identity_less, identity
 from ._order import _ByIdentity, _ByBytes, _Precedes, _ordered, _sorted_identities, _stable_order
 from ._isabelle_foundation_build import _foundation_engine
+from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from fp.callables import OnceThunk
 from fp.data import Ok, Err
 from fp.effects import ThreadTransferable
@@ -1888,6 +1889,51 @@ def _check_edits(statements: List[_ManifestStatement], supersede: List[Identity]
             raise _refuse(String("withdraw ", sid, ": this version provides it again"))
 
 
+struct _CitingGraph[go: Origin[mut=False]](GraphView):
+    comptime Node = Int
+    comptime Error = Never
+
+    var graph: Pointer[_EditGraph, Self.go]
+
+    def __init__(out self, graph: Pointer[_EditGraph, Self.go]):
+        self.graph = graph
+
+    @always_inline
+    def node_key(self, node: Int) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: Int) -> Int:
+        return len(self.graph[].citing[node])
+
+    @always_inline
+    def child(self, node: Int, index: Int) -> Int:
+        return self.graph[].citing[node][index]
+
+
+struct _DependentVisitor[go: Origin[mut=False], do: Origin[mut=True], bo: Origin[mut=True]](GraphVisitor):
+    comptime Node = Int
+    comptime Error = StoreError
+
+    var root: Int
+    var graph: Pointer[_EditGraph, Self.go]
+    var dependent: Pointer[Dict[Int, Bool], Self.do]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(out self, root: Int, graph: Pointer[_EditGraph, Self.go],
+                 dependent: Pointer[Dict[Int, Bool], Self.do], budget: Pointer[Budget, Self.bo]):
+        self.root = root
+        self.graph = graph
+        self.dependent = dependent
+        self.budget = budget
+
+    def visit(mut self, node: Int) raises StoreError -> Bool:
+        _charge(self.budget[], 1 + len(self.graph[].citing[node]))
+        if node != self.root:
+            self.dependent[][node] = True
+        return True
+
+
 def _check_replacement(sid: Identity, theorem: Identity, index: List[_ManifestDecl], graph: _EditGraph,
                        mut budget: Budget) raises StoreError:
     """A replaced proof does not rest on the statement it proves (Rule L1 as amended): its proof citations, in the
@@ -1897,16 +1943,12 @@ def _check_replacement(sid: Identity, theorem: Identity, index: List[_ManifestDe
     if x < 0 or index[x].kind != DECL_PROVEN:
         raise _refuse(String("supersede ", sid, ": this version declares its theorem with no new proof"))
     # Reach only this theorem's dependents; do not clear a full-size bitmap for
-    # every replacement. Each reachable vertex is pushed once, even in a cycle.
+    # every replacement. Each reachable vertex is visited once, even in a cycle.
     var dependent = Dict[Int, Bool]()
-    var stack: List[Int] = [x]
-    while len(stack) > 0:
-        var at = stack.pop()
-        _charge(budget, 1 + len(graph.citing[at]))
-        for e in graph.citing[at]:
-            if e not in dependent and e != x:
-                dependent[e] = True
-                stack.append(e)
+    var cg = _CitingGraph(Pointer(to=graph))
+    var visitor = _DependentVisitor(x, Pointer(to=graph), Pointer(to=dependent), Pointer(to=budget))
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(cg, x, visitor, scratch)
     for c in index[x].proof_cites:
         _charge(budget, 1)
         if c == x:

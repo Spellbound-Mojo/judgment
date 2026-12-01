@@ -13,13 +13,7 @@ def _pi(bits: Int, imaginary: Bool = False, factor: Rational = Rational(1)) rais
 
 
 @no_inline
-def _sqrt(x: _Number, bits: Int) raises -> _Number:
-    if x.kind > 1:
-        return x
-    if x.kind == 1:
-        var finite = x
-        finite.kind = 0
-        return _direction(_sqrt(finite, bits))
+def _sqrt_finite(x: _Number, bits: Int) raises -> _Number:
     var sx = _sign(x)
     var sy = _sign(x, True)
     if sy == 2 and sx != 1:
@@ -37,6 +31,17 @@ def _sqrt(x: _Number, bits: Int) raises -> _Number:
     elif sy == 0 and sx == -1:
         re = _q()
     return _with_exact(sqrt(x.ball.value(), context=BallContext(bits)), re, im, bits)
+
+
+@no_inline
+def _sqrt(x: _Number, bits: Int) raises -> _Number:
+    if x.kind > 1:
+        return x
+    if x.kind == 1:
+        var finite = x
+        finite.kind = 0
+        return _direction(_sqrt_finite(finite, bits))
+    return _sqrt_finite(x, bits)
 
 
 @no_inline
@@ -137,36 +142,46 @@ def _infinite_function(kind: Int, x: _Number, bits: Int) raises -> _Number:
     return _table(row[column], bits)
 
 
-@no_inline
-def _elementary(kind: Int, x: _Number, bits: Int) raises -> _Number:
-    if x.kind != 0:
-        return _infinite_function(kind, x, bits)
+def _trig_or_hyp(kind: Int, x: _Number, bits: Int) raises -> _Number:
     if kind < 2:
         return _trig(x, kind == 1, bits)
     var i = _integer(1, bits, True)
+    var result = _trig(_times(i, x, bits), kind == 3, bits)
+    return _times(_neg(i, bits), result, bits) if kind == 2 else result
+
+
+def _arcsin_finite(x: _Number, bits: Int) raises -> _Number:
+    var i = _integer(1, bits, True)
     var one = _integer(1, bits)
-    var half = _exact(ExactValue(Rational(1, 2)), bits)
+    var square = _times(x, x, bits)
+    var complement = _plus(one, _neg(square, bits), bits)
+    var root = _sqrt(complement, bits)
+    var result = _times(_neg(i, bits), _log(_plus(_times(i, x, bits), root, bits), bits), bits)
+    var sign = _sign(complement)
+    if result.kind == 0 and _cz(x.im) and (sign == 0 or sign == 1):
+        # On [-1,1], i*x + sqrt(1-x*x) is exactly on the unit circle.
+        return _with_exact(result.ball.value(), result.re, _q(), bits)
+    return result
+
+
+def _elementary_direct(kind: Int, x: _Number, bits: Int) raises -> _Number:
+    if x.kind != 0:
+        return _infinite_function(kind, x, bits)
     if kind < 4:
-        var result = _trig(_times(i, x, bits), kind == 3, bits)
-        return _times(_neg(i, bits), result, bits) if kind == 2 else result
+        return _trig_or_hyp(kind, x, bits)
     if kind < 12:
         var offset = 0 if kind < 8 else 2
-        var a = _elementary(offset, x, bits)
-        var b = _elementary(offset + 1, x, bits)
+        var a = _trig_or_hyp(offset, x, bits)
+        var b = _trig_or_hyp(offset + 1, x, bits)
         var op = (kind - 4) % 4
         return _times(a, _inv(b, bits), bits) if op == 0 else _times(b, _inv(a, bits), bits) if op == 1 else _inv(b if op == 2 else a, bits)
     if kind == 12:
-        var square = _times(x, x, bits)
-        var complement = _plus(one, _neg(square, bits), bits)
-        var root = _sqrt(complement, bits)
-        var result = _times(_neg(i, bits), _log(_plus(_times(i, x, bits), root, bits), bits), bits)
-        var sign = _sign(complement)
-        if result.kind == 0 and _cz(x.im) and (sign == 0 or sign == 1):
-            # On [-1,1], i*x + sqrt(1-x*x) is exactly on the unit circle.
-            return _with_exact(result.ball.value(), result.re, _q(), bits)
-        return result
+        return _arcsin_finite(x, bits)
     if kind == 13:
-        return _plus(_pi(bits, False, Rational(1, 2)), _neg(_elementary(12, x, bits), bits), bits)
+        return _plus(_pi(bits, False, Rational(1, 2)), _neg(_arcsin_finite(x, bits), bits), bits)
+    var i = _integer(1, bits, True)
+    var one = _integer(1, bits)
+    var half = _exact(ExactValue(Rational(1, 2)), bits)
     if kind == 14 or kind == 20:
         var u = _times(i, x, bits) if kind == 14 else x
         var a = _log(_plus(one, u, bits), bits)
@@ -180,9 +195,16 @@ def _elementary(kind: Int, x: _Number, bits: Int) raises -> _Number:
         return result
     if kind == 18:
         return _log(_plus(x, _sqrt(_plus(_times(x, x, bits), one, bits), bits), bits), bits)
-    if kind == 19:
-        var root = _times(_sqrt(_plus(x, one, bits), bits), _sqrt(_plus(x, _neg(one, bits), bits), bits), bits)
-        return _log(_plus(x, root, bits), bits)
+    var root = _times(_sqrt(_plus(x, one, bits), bits), _sqrt(_plus(x, _neg(one, bits), bits), bits), bits)
+    return _log(_plus(x, root, bits), bits)
+
+
+@no_inline
+def _elementary(kind: Int, x: _Number, bits: Int) raises -> _Number:
+    if x.kind != 0:
+        return _infinite_function(kind, x, bits)
+    if kind < 15 or kind == 18 or kind == 19 or kind == 20:
+        return _elementary_direct(kind, x, bits)
     if kind == 15 or kind == 21:
         var zero = _zero(x)
         if zero == 1:
@@ -190,7 +212,7 @@ def _elementary(kind: Int, x: _Number, bits: Int) raises -> _Number:
         if zero < 0:
             return _unknown("exceptional inverse-function value may apply")
     var target = 14 if kind == 15 else 13 if kind == 16 else 12 if kind == 17 else 20 if kind == 21 else 19 if kind == 22 else 18
-    return _elementary(target, _inv(x, bits), bits)
+    return _elementary_direct(target, _inv(x, bits), bits)
 
 
 @no_inline

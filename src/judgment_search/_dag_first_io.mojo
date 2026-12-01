@@ -26,18 +26,19 @@ between them.
 """
 
 from std.atomic import Atomic
-from std.memory import ArcPointer
+from std.memory import ArcPointer, Pointer
+from fp.algebra import tail_rec_m
 from fp.callables import OnceThunk, OnceUnary
 from fp.effects import ThreadTransferable
-from fp.effects.async_runtime import Duration, IO, IORuntimeConfig, Semaphore, Supervisor, run
-from fp.algebra import tail_rec_m
-from fp.effects.async_runtime import Async, Queue
+from fp.effects.async_runtime import Async, Duration, IO, IORuntimeConfig, Queue, Semaphore, Supervisor, run
+from fp.matching import `match` as _match
 from judgment_shell import Candidate, LibError, LibErrorKind, StopSignal, TacticData
 from judgment_shell import Proof as _DagProof
 from ._search_common import (
-    MAX_CANDIDATES, MAX_WORKERS, SearchEvidence, SearchLimits, SearchOutcome, SearchResult, _DagAfterSpawn,
-    _DagCoordinate, _DagFinish, _DagFrontier, _DagReport, _DagSelection, _DagSpawn, _DagSummary, _exhaustion,
-    _prefixed, _success,
+    MAX_CANDIDATES, MAX_WORKERS, SearchEvidence, SearchLimits, SearchOutcome, SearchResult, _AllFailed,
+    _DagAfterSpawn, _DagCoordinate, _DagFinish, _DagFrontier, _DagReport, _DagSelection, _DagSpawn, _DagSummary,
+    _DeadlineExpired, _SelectedError, _SelectedSuccess, _SummaryErrored, _SummaryExhausted, _SummaryNoMatch,
+    _SummaryOutcome, _SummarySucceeded, _exhaustion, _prefixed, _success,
 )
 
 
@@ -127,19 +128,24 @@ struct _RunDagCandidate(OnceThunk):
         var claimed = self.slot.claim()
         if not claimed:
             # The finalizer dropped it: the decision was made without it.
-            return _DagSummary(self.slot.index, "resource_exhausted", List[List[String]](), 0, None)
+            return _DagSummary(self.slot.index, 0, _SummaryOutcome(_SummaryExhausted()))
         var unit = claimed.take()
         if unit.stop.requested():
-            return _DagSummary(unit.index, "resource_exhausted", List[List[String]](), 0, None)
+            return _DagSummary(unit.index, 0, _SummaryOutcome(_SummaryExhausted()))
         try:
             var report = unit.proof.by(unit.candidate)
             var spent = unit.start - unit.proof.work_remaining()
-            return _DagSummary(unit.index, report.status(), report.goals(), spent, None)
+            var status = report.status()
+            if _success(status):
+                return _DagSummary(unit.index, spent, _SummaryOutcome(_SummarySucceeded(status^, report.goals())))
+            if status == "resource_exhausted":
+                return _DagSummary(unit.index, spent, _SummaryOutcome(_SummaryExhausted()))
+            return _DagSummary(unit.index, spent, _SummaryOutcome(_SummaryNoMatch()))
         except error:
             var spent = unit.start - unit.proof.work_remaining()
             if _exhaustion(error):
-                return _DagSummary(unit.index, "resource_exhausted", List[List[String]](), spent, None)
-            return _DagSummary(unit.index, String(), List[List[String]](), spent, error^)
+                return _DagSummary(unit.index, spent, _SummaryOutcome(_SummaryExhausted()))
+            return _DagSummary(unit.index, spent, _SummaryOutcome(_SummaryErrored(error^)))
 
 
 struct _DagBody(OnceUnary):
@@ -166,7 +172,7 @@ struct _DagBody(OnceUnary):
             queue = Queue[_DagSummary](max(count, 1))
             permits = Semaphore(self.workers)
         except:
-            return IO[_DagSelection, Never].pure(_DagSelection(2, -1, List[_DagSummary]()))
+            return IO[_DagSelection, Never].pure(_DagSelection(_AllFailed(List[_DagSummary]())))
         var program = IO[NoneType, Never].pure(None)
         var units = self.units^
         var slots = List[_DagSlotHandle]()
@@ -187,7 +193,7 @@ struct _DagBody(OnceUnary):
                 deadline = Duration.nanoseconds(self.deadline_ns.value())
             except:
                 deadline = Duration()
-            var expired = IO[_DagSelection, Never].pure(_DagSelection(3, -1, List[_DagSummary]()))
+            var expired = IO[_DagSelection, Never].pure(_DagSelection(_DeadlineExpired()))
             decided = decided^.timeout_to(deadline, expired^)
         return decided^.guarantee(IO[NoneType, Never].delay(_DagDrain(self.stops.copy(), slots.copy())))
 
@@ -238,7 +244,7 @@ struct SearchPlan(Movable):
         var finish = _DagFinish(self._programs^, self._path^, self._revision, self._allowance)
         var scoped = Supervisor[Never].scoped(_DagBody(self._units^, self._stops^, workers, deadline_ns))
         if expired_before:
-            return IO[SearchOutcome, Never].pure(finish^.call_once(_DagSelection(3, -1, List[_DagSummary]())))
+            return IO[SearchOutcome, Never].pure(finish^.call_once(_DagSelection(_DeadlineExpired())))
         return scoped^.map(finish^)
 
 
@@ -315,6 +321,89 @@ def first_io(var plan: SearchPlan) -> IO[SearchOutcome, Never]:
     return plan^._program()
 
 
+@fieldwise_init
+struct _CommitCtx[po: MutOrigin, oo: ImmOrigin, so: ImmOrigin](ImplicitlyCopyable):
+    var proof: Pointer[_DagProof, Self.po]
+    var outcome: Pointer[SearchOutcome, Self.oo]
+    var statuses: Pointer[List[String], Self.so]
+
+
+def _sum_work(summaries: List[_DagSummary]) -> UInt64:
+    var total = UInt64(0)
+    for i in range(len(summaries)):
+        total += summaries[i].work
+    return total
+
+
+def _commit_success[po: MutOrigin, oo: ImmOrigin, so: ImmOrigin](
+    sel: _SelectedSuccess, ctx: _CommitCtx[po, oo, so]
+) raises LibError -> SearchResult:
+    var spent = _sum_work(sel.summaries)
+    ctx.proof[].spend(spent)
+    ref chosen = sel.summaries[sel.index]
+    ref ok = chosen.outcome[_SummarySucceeded]
+    var program = ctx.outcome[]._programs[sel.index]
+    var before = ctx.proof[].work_remaining()
+    var saved = ctx.proof[].checkpoint()
+    var report = ctx.proof[].by(Candidate(ctx.outcome[]._path, ctx.outcome[]._revision, program))
+    if report.status() != ok.status or report.goals() != ok.goals:
+        ctx.proof[].restore(saved)
+        raise LibError(LibErrorKind.SHAPE, "the replay of the selected candidate differs from its fork's run")
+    return SearchResult(
+        sel.index,
+        report.status(),
+        report.goals(),
+        spent + (before - ctx.proof[].work_remaining()),
+        program,
+        SearchEvidence.REPLAY,
+        ctx.statuses[].copy(),
+    )
+
+
+def _commit_error[po: MutOrigin, oo: ImmOrigin, so: ImmOrigin](
+    sel: _SelectedError, ctx: _CommitCtx[po, oo, so]
+) raises LibError -> SearchResult:
+    var spent = _sum_work(sel.summaries)
+    ctx.proof[].spend(spent)
+    ref chosen = sel.summaries[sel.index]
+    raise _prefixed(chosen.outcome[_SummaryErrored].error, sel.index)
+
+
+def _commit_all_failed[po: MutOrigin, oo: ImmOrigin, so: ImmOrigin](
+    sel: _AllFailed, ctx: _CommitCtx[po, oo, so]
+) raises LibError -> SearchResult:
+    var spent = _sum_work(sel.summaries)
+    ctx.proof[].spend(spent)
+    var exhausted = len(sel.summaries) > 0
+    for i in range(len(sel.summaries)):
+        exhausted = exhausted and sel.summaries[i].outcome.isa[_SummaryExhausted]()
+    return SearchResult(
+        -1,
+        "resource_exhausted" if exhausted else "no_match",
+        List[List[String]](),
+        spent,
+        None,
+        SearchEvidence.NONE,
+        ctx.statuses[].copy(),
+    )
+
+
+def _commit_expired[po: MutOrigin, oo: ImmOrigin, so: ImmOrigin](
+    d: _DeadlineExpired, ctx: _CommitCtx[po, oo, so]
+) raises LibError -> SearchResult:
+    var all = ctx.outcome[]._allowance * UInt64(len(ctx.outcome[]._programs))
+    ctx.proof[].spend(all)
+    return SearchResult(
+        -1,
+        "resource_exhausted",
+        List[List[String]](),
+        all,
+        None,
+        SearchEvidence.NONE,
+        ctx.statuses[].copy(),
+    )
+
+
 def commit_first(mut proof: _DagProof, var outcome: SearchOutcome) raises LibError -> SearchResult:
     """Charge the draft for the decided search and commit the selected candidate by replaying it, as `commit_first`.
 
@@ -335,35 +424,16 @@ def commit_first(mut proof: _DagProof, var outcome: SearchOutcome) raises LibErr
             allowance cannot pay; `SHAPE` when the goal changed since the plan or the replay's report differs from the
             fork's. The draft is then unchanged.
     """
-    ref selection = outcome._selection
     var statuses = outcome.statuses()
-    if selection.kind == 3:
-        var all = outcome._allowance * UInt64(len(outcome._programs))
-        proof.spend(all)
-        return SearchResult(-1, "resource_exhausted", List[List[String]](), all, None, SearchEvidence.NONE,
-                            statuses^)
-    var spent = UInt64(0)
-    for i in range(len(selection.summaries)):
-        spent += selection.summaries[i].work
-    proof.spend(spent)
-    if selection.kind == 2:
-        var exhausted = len(selection.summaries) > 0
-        for i in range(len(selection.summaries)):
-            exhausted = exhausted and selection.summaries[i].status == "resource_exhausted"
-        return SearchResult(-1, "resource_exhausted" if exhausted else "no_match", List[List[String]](), spent, None,
-                            SearchEvidence.NONE, statuses^)
-    ref chosen = selection.summaries[selection.index]
-    if selection.kind == 1:
-        raise _prefixed(chosen.error.value(), selection.index)
-    var program = outcome._programs[selection.index]
-    var before = proof.work_remaining()
-    var saved = proof.checkpoint()
-    var report = proof.by(Candidate(outcome._path, outcome._revision, program))
-    if report.status() != chosen.status or report.goals() != chosen.goals:
-        proof.restore(saved)
-        raise LibError(LibErrorKind.SHAPE, "the replay of the selected candidate differs from its fork's run")
-    return SearchResult(selection.index, report.status(), report.goals(), spent + (before - proof.work_remaining()),
-                        program, SearchEvidence.REPLAY, statuses^)
+    var ctx = _CommitCtx(Pointer(to=proof), Pointer(to=outcome), Pointer(to=statuses))
+    return _match(
+        outcome._selection,
+        _commit_success[origin_of(proof), origin_of(outcome), origin_of(statuses)],
+        _commit_error[origin_of(proof), origin_of(outcome), origin_of(statuses)],
+        _commit_all_failed[origin_of(proof), origin_of(outcome), origin_of(statuses)],
+        _commit_expired[origin_of(proof), origin_of(outcome), origin_of(statuses)],
+        context=ctx,
+    )
 
 
 def first(mut proof: _DagProof, candidates: List[TacticData], work_each: UInt64,
@@ -395,4 +465,9 @@ def first(mut proof: _DagProof, candidates: List[TacticData], work_each: UInt64,
     if not outcome:
         raise LibError(LibErrorKind.LIMIT, "the search program was cancelled")
     var result = outcome.take()
-    return commit_first(proof, result^._take_ok())
+    var search_outcome: SearchOutcome
+    try:
+        search_outcome = result^.raise_on_err()
+    except:
+        raise LibError(LibErrorKind.LIMIT, "the search program failed")
+    return commit_first(proof, search_outcome^)

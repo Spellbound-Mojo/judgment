@@ -57,7 +57,7 @@ struct _DagProofs(Movable):
         this object has fixed over `F`, labelled `prefix.hint.n` and skipping labels the session has used (as
         `_Fresh`)."""
         var local_name = String("·", self.fresh.prefix, ".", hint)
-        while True:
+        for _ in range(65_536):
             self.fresh.count += 1
             try:
                 return d._fix_internal(frame, String(self.fresh.prefix, ".", hint, ".", self.fresh.count), local_name,
@@ -66,6 +66,7 @@ struct _DagProofs(Movable):
                 # The internal entry refuses SHAPE only for a used label.
                 if e.kind != LibErrorKind.SHAPE:
                     raise e^
+        raise LibError(LibErrorKind.LIMIT, "fresh local name retries exhausted")
 
     def fact(self, d: _DagSession, role: String) raises LibError -> DagStep:
         """A role's fact at the base frame, as `k.use(root, D, [], [])`."""

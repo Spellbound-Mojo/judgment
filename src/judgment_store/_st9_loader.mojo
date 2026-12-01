@@ -36,7 +36,10 @@ strictly increasing (a `REF` row carries its part), and section 2 each own
 declaration's identity and ST1.4 bytes, which must hash to it.
 """
 from std.collections import Array as InlineArray, Dict
+from std.memory import Pointer
+from fp.adt import GraphScratch, GraphVisitor, dag_visit_memoized
 from termbank import BankError, BankErrorKind, Budget
+from ._dag_graph import _BankDagNodeGraph
 from termbank.dag import (
     CtxId, DECL_ACU_OPERATOR, DECL_PROVEN, DSetId, DagBank, DagView, DagWriter, DeclId, HSetId, HeadId, LocalId, NONE, NodeId, PoolId,
     ProofId, RULE_THM, SegId, T_CONTEXT, T_DECL, T_DSET, T_HSET, T_LOCAL, T_NODE, T_POOL, T_PROOF,
@@ -145,29 +148,43 @@ def _st9_core_refs(view: DagView) raises StoreError -> _CoreRefs:
     return out^
 
 
+struct _FrameSortsVisitor[fo: Origin[mut=True], bo: Origin[mut=True]](GraphVisitor):
+    comptime Node = UInt32
+    comptime Error = BankError
+
+    var view: DagView
+    var tvar: UInt32
+    var found: Pointer[List[UInt64], Self.fo]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(out self, view: DagView, tvar: UInt32, found: Pointer[List[UInt64], Self.fo],
+                 budget: Pointer[Budget, Self.bo]):
+        self.view = view.copy()
+        self.tvar = tvar
+        self.found = found
+        self.budget = budget
+
+    def visit(mut self, node: UInt32) raises BankError -> Bool:
+        self.budget[].charge(1)
+        var n = NodeId(node)
+        if self.view.node_head(n).index == self.tvar:
+            if self.view.node_arity(n) > 0:
+                self.found[].append((UInt64(6) << 32) | UInt64(node))
+            return False
+        return True
+
+
 def _frame_sorts(mut w: DagWriter, view: DagView, parent: DSetId, entry: NodeId, mut budget: Budget) raises BankError -> DSetId:
     """A frame's sorted type variables: its parent's with those of its entry node (Definition LC-7(5)), as tag-6 items.
 
     A local's type adds nothing beyond its fix frame, which is on the parent's chain. The parent's set when the entry
     adds none.
     """
-    var tvar = view.core().tvar
     var found = List[UInt64]()
-    var seen = Dict[UInt32, Bool]()
-    var work: List[NodeId] = [entry]
-    while len(work) > 0:
-        budget.charge(1)
-        var n = work.pop()
-        if n.index in seen:
-            continue
-        seen[n.index] = True
-        var arity = view.node_arity(n)
-        if view.node_head(n).index == tvar:
-            if arity > 0:
-                found.append((UInt64(6) << 32) | UInt64(n.index))
-            continue
-        for i in range(arity):
-            work.append(view.child(n, i))
+    var graph = _BankDagNodeGraph(view)
+    var visitor = _FrameSortsVisitor(view, view.core().tvar, Pointer(to=found), Pointer(to=budget))
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, entry.index, visitor, scratch)
     if len(found) == 0:
         return parent
     var items = List[UInt64]()

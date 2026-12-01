@@ -6,7 +6,10 @@ and `ScalarProfile` and return checked `DagExpr`, `DagFact`, `DagStep`, or value
 any public signature.
 """
 from std.collections import Dict
+from std.memory import Pointer
 from apn_mojo import Rational
+from fp.adt import Cases, Choice, Data, Value
+from fp.matching import `match` as _match
 from termbank import Budget
 from termbank.dag import DECL_AXIOM, DECL_CONSTANT, DECL_DEFINITION, DECL_PROVEN
 
@@ -171,12 +174,32 @@ def is_generic(atom: ScalarAtom) -> Bool:
 
 
 @fieldwise_init
+struct _TransferProved(Copyable):
+    var guard: List[DagExpr]
+    var step: DagStep
+
+
+@fieldwise_init
+struct _TransferNotEqual(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _TransferUnsupported(ImplicitlyCopyable):
+    pass
+
+
+struct _TransferOutcomeForm(Data):
+    comptime Layer[R: Value] = Cases[_TransferProved, _TransferNotEqual, _TransferUnsupported]
+
+
+comptime _TransferOutcome = Choice[_TransferOutcomeForm]
+
+
 struct TransferResult(Movable):
     """Outcome of checking rational-function equality under its generic guard."""
 
-    var _kind: UInt8
-    var _guard: List[DagExpr]
-    var _step: Optional[DagStep]
+    var _outcome: _TransferOutcome
     comptime PROVED = UInt8(0)
     """The result carries its exact generic guard propositions and checked implication step."""
     comptime NOT_EQUAL = UInt8(1)
@@ -184,13 +207,26 @@ struct TransferResult(Movable):
     comptime UNSUPPORTED = UInt8(2)
     """An expression is outside Definition X-5 or has a zero denominator polynomial."""
 
+    def __init__(out self, var outcome: _TransferOutcome):
+        """Internal constructor from a decoded transfer outcome.
+
+        Args:
+            outcome: Closed transfer outcome variant.
+        """
+        self._outcome = outcome^
+
     def kind(self) -> UInt8:
         """Read the outcome tag.
 
         Returns:
             `PROVED`, `NOT_EQUAL`, or `UNSUPPORTED`.
         """
-        return self._kind
+        return _match(
+            self._outcome,
+            lambda (p: _TransferProved) -> UInt8: Self.PROVED,
+            lambda (n: _TransferNotEqual) -> UInt8: Self.NOT_EQUAL,
+            lambda (u: _TransferUnsupported) -> UInt8: Self.UNSUPPORTED,
+        )
 
     def guard(self) raises LibError -> List[DagExpr]:
         """Read the generic guard propositions of a proved result.
@@ -201,9 +237,12 @@ struct TransferResult(Movable):
         Raises:
             LibError: `SHAPE` unless the result is `PROVED`.
         """
-        if self._kind != Self.PROVED:
-            raise LibError(LibErrorKind.SHAPE, "transfer result has no guard")
-        return self._guard.copy()
+        return _match(
+            self._outcome,
+            lambda (p: _TransferProved) raises LibError -> List[DagExpr]: p.guard.copy(),
+            lambda (n: _TransferNotEqual) raises LibError -> List[DagExpr]: _no_guard(),
+            lambda (u: _TransferUnsupported) raises LibError -> List[DagExpr]: _no_guard(),
+        )
 
     def step(self) raises LibError -> DagStep:
         """Read the checked step proving `guard → lhs = rhs`.
@@ -214,9 +253,20 @@ struct TransferResult(Movable):
         Raises:
             LibError: `SHAPE` unless the result is `PROVED`.
         """
-        if not self._step:
-            raise LibError(LibErrorKind.SHAPE, "transfer result has no proof step")
-        return self._step.value()
+        return _match(
+            self._outcome,
+            lambda (p: _TransferProved) raises LibError -> DagStep: p.step,
+            lambda (n: _TransferNotEqual) raises LibError -> DagStep: _no_step(),
+            lambda (u: _TransferUnsupported) raises LibError -> DagStep: _no_step(),
+        )
+
+
+def _no_guard() raises LibError -> List[DagExpr]:
+    raise LibError(LibErrorKind.SHAPE, "transfer result has no guard")
+
+
+def _no_step() raises LibError -> DagStep:
+    raise LibError(LibErrorKind.SHAPE, "transfer result has no proof step")
 
 
 @fieldwise_init
@@ -234,10 +284,32 @@ struct Reified(Movable):
 
 
 @fieldwise_init
+struct _ExprRoleKind(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _TypeRoleKind(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _FactRoleKind(ImplicitlyCopyable):
+    pass
+
+
+struct _RoleKindForm(Data):
+    comptime Layer[R: Value] = Cases[_ExprRoleKind, _TypeRoleKind, _FactRoleKind]
+
+
+comptime _RoleKind = Choice[_RoleKindForm]
+
+
+@fieldwise_init
 struct _RoleEntry(Copyable, Movable):
     var role: String
     var name: String
-    var kind: UInt8  # 0 = expr, 1 = type, 2 = fact
+    var kind: _RoleKind
 
 
 def _capture_template(profile: _DagProfile) -> List[_RoleEntry]:
@@ -249,9 +321,46 @@ def _capture_template(profile: _DagProfile) -> List[_RoleEntry]:
     var out = List[_RoleEntry](capacity=len(profile.entries))
     for i in range(len(profile.entries)):
         ref entry = profile.entries[i]
-        var tag: UInt8 = UInt8(2) if entry.fact else (UInt8(1) if entry.type_ else UInt8(0))
-        out.append(_RoleEntry(role_of[i].copy(), entry.name.copy(), tag))
+        var kind = (
+            _RoleKind(_FactRoleKind())
+            if entry.fact
+            else (_RoleKind(_TypeRoleKind()) if entry.type_ else _RoleKind(_ExprRoleKind()))
+        )
+        out.append(_RoleEntry(role_of[i].copy(), entry.name.copy(), kind))
     return out^
+
+
+@fieldwise_init
+struct _ReopenCtx[do: ImmOrigin, ro: MutOrigin, bo: MutOrigin, eo: ImmOrigin](ImplicitlyCopyable):
+    var d: Pointer[DagSession, Self.do]
+    var result: Pointer[_DagProfile, Self.ro]
+    var budget: Pointer[Budget, Self.bo]
+    var entry: Pointer[_RoleEntry, Self.eo]
+
+
+def _reopen_expr[do: ImmOrigin, ro: MutOrigin, bo: MutOrigin, eo: ImmOrigin](
+    k: _ExprRoleKind, ctx: _ReopenCtx[do, ro, bo, eo]
+) raises LibError -> NoneType:
+    var constant = _import_constant(ctx.d[], ctx.entry[].name)
+    _ = dag_view(ctx.d[], constant, ctx.budget[])
+    ctx.result[].record(ctx.entry[].role, ctx.entry[].name, constant)
+    return None
+
+
+def _reopen_type[do: ImmOrigin, ro: MutOrigin, bo: MutOrigin, eo: ImmOrigin](
+    k: _TypeRoleKind, ctx: _ReopenCtx[do, ro, bo, eo]
+) raises LibError -> NoneType:
+    var kind = ctx.d[].import_type(ctx.entry[].name)
+    ctx.result[].record(ctx.entry[].role, ctx.entry[].name, kind)
+    return None
+
+
+def _reopen_fact[do: ImmOrigin, ro: MutOrigin, bo: MutOrigin, eo: ImmOrigin](
+    k: _FactRoleKind, ctx: _ReopenCtx[do, ro, bo, eo]
+) raises LibError -> NoneType:
+    var fact = ctx.d[].snapshot_fact(ctx.entry[].name)
+    ctx.result[].record(ctx.entry[].role, ctx.entry[].name, fact)
+    return None
 
 
 def _reopen_template(d: DagSession, template: List[_RoleEntry]) raises LibError -> _DagProfile:
@@ -259,17 +368,16 @@ def _reopen_template(d: DagSession, template: List[_RoleEntry]) raises LibError 
     try:
         var result = _DagProfile()
         var budget = Budget(UInt64.MAX)
-        for entry in template:
-            if entry.kind == 2:
-                var fact = d.snapshot_fact(entry.name)
-                result.record(entry.role, entry.name, fact)
-            elif entry.kind == 1:
-                var kind = d.import_type(entry.name)
-                result.record(entry.role, entry.name, kind)
-            else:
-                var constant = _import_constant(d, entry.name)
-                _ = dag_view(d, constant, budget)
-                result.record(entry.role, entry.name, constant)
+        for i in range(len(template)):
+            ref entry = template[i]
+            var ctx = _ReopenCtx(Pointer(to=d), Pointer(to=result), Pointer(to=budget), Pointer(to=entry))
+            _ = _match(
+                entry.kind,
+                _reopen_expr[origin_of(d), origin_of(result), origin_of(budget), origin_of(entry)],
+                _reopen_type[origin_of(d), origin_of(result), origin_of(budget), origin_of(entry)],
+                _reopen_fact[origin_of(d), origin_of(result), origin_of(budget), origin_of(entry)],
+                context=ctx,
+            )
         result.commit(tx, 0)
         return result^
     except e:
@@ -928,7 +1036,11 @@ def transfer(session: DagSession, profile: ScalarProfile, frame: DagFrame, lhs: 
     """
     var p = profile._proofs(session, "scalar.transfer")
     var res = _dag_transfer(session, p, frame, lhs, rhs, budget)
-    return TransferResult(res[0], res[1].copy(), res[2])
+    if res[0] == TransferResult.PROVED:
+        return TransferResult(_TransferOutcome(_TransferProved(res[1].copy(), res[2].value())))
+    if res[0] == TransferResult.NOT_EQUAL:
+        return TransferResult(_TransferOutcome(_TransferNotEqual()))
+    return TransferResult(_TransferOutcome(_TransferUnsupported()))
 
 
 def reify(session: DagSession, poly: PolyTheory, frame: DagFrame, expression: DagExpr,

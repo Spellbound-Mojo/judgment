@@ -8,7 +8,7 @@ from judgment_shell import Expr as DagExpr, Frame as DagFrame, Step as DagStep, 
 from judgment_shell import conjunct as _conjunct, conjunction as _conjunction
 from termbank import Budget
 from ._dag_classical import _charge
-from ._primitive_tags import _ZERO, _ONE, _NEG, _INV, _POW, _TIMES, _FINITE, _LT
+from ._primitive_tags import _ZERO, _ONE, _NEG, _FINITE, _LT
 from ._dag_carrier import _dag_table
 from ._dag_literal_facts import _integer_literal, _literal_facts
 from ._dag_proofs import _DagProofs
@@ -16,7 +16,15 @@ from ._dag_transfer_equalities import _equation
 from ._dag_transfer_fraction import (
     _Fraction, _fraction_binary, _fraction_compare, _fraction_inverse, _fraction_rewrite, _leaf,
 )
-from ._dag_transfer_parse import _expression_dag
+from ._dag_transfer_parse import (
+    _ExprInv,
+    _ExprLiteral,
+    _ExprNary,
+    _ExprNeg,
+    _ExprOpaque,
+    _ExprPow,
+    _expression_dag,
+)
 from ._dag_transfer_power import _positive_power
 
 
@@ -47,7 +55,7 @@ def _dag_transfer(d: _DagSession, mut p: _DagProofs, context: DagFrame, lhs: Dag
     var zero = s.op(_ZERO, [])
     for node in nodes:
         _charge(budget)
-        if node.op == 1:
+        if node.form.isa[_ExprOpaque]():
             variable_positions.append(len(atoms))
             atoms.append(s.op(_FINITE, [node.term]))
         else:
@@ -56,9 +64,14 @@ def _dag_transfer(d: _DagSession, mut p: _DagProofs, context: DagFrame, lhs: Dag
     for i in range(len(nodes)):
         _charge(budget)
         ref node = nodes[i]
-        if node.op != _INV and not (node.op == _POW and node.exponent <= 0):
+        var base_idx = -1
+        if node.form.isa[_ExprInv]():
+            base_idx = node.form[_ExprInv].child
+        elif node.form.isa[_ExprPow]() and node.form[_ExprPow].exponent <= 0:
+            base_idx = node.form[_ExprPow].base
+        if base_idx < 0:
             continue
-        var denominator = nodes[node.children[0]].term
+        var denominator = nodes[base_idx].term
         var atom = s.not_(s.eq(denominator, zero))
         var position = -1
         for j in range(len(atoms)):
@@ -82,31 +95,33 @@ def _dag_transfer(d: _DagSession, mut p: _DagProofs, context: DagFrame, lhs: Dag
     for i in range(len(nodes)):
         _charge(budget)
         ref node = nodes[i]
-        if node.op == 0:
-            var literal = _literal_facts(d, p, node.literal.value(), budget)
+        if node.form.isa[_ExprLiteral]():
+            var literal = _literal_facts(d, p, node.form[_ExprLiteral].value, budget)
             values.append(_leaf(d, p, c, node.term, literal[1], True, budget))
-        elif node.op == 1:
+        elif node.form.isa[_ExprOpaque]():
             values.append(_leaf(d, p, c, node.term, facts[variable_positions[i]], False, budget))
-        elif node.op == _INV or (node.op == _POW and node.exponent < 0):
-            var base = values[node.children[0]].copy()
+        elif node.form.isa[_ExprInv]():
+            var base = values[node.form[_ExprInv].child].copy()
             if len(base.numerator.rows) == 0:
                 return (_UNSUPPORTED, List[DagExpr](), None)
-            var inverse = _fraction_inverse(d, p, c, base, facts[denominator_positions[i]], budget)
-            if node.op == _INV:
-                values.append(inverse^)
-            else:
-                var positive = _positive_power(d, p, c, inverse, -node.exponent, budget)
-                var exponent = _integer_literal(d, p, c, Rational(-node.exponent).numerator(), budget)
+            values.append(_fraction_inverse(d, p, c, base, facts[denominator_positions[i]], budget))
+        elif node.form.isa[_ExprPow]():
+            ref pw = node.form[_ExprPow]
+            var base = values[pw.base].copy()
+            if pw.exponent < 0:
+                if len(base.numerator.rows) == 0:
+                    return (_UNSUPPORTED, List[DagExpr](), None)
+                var inverse = _fraction_inverse(d, p, c, base, facts[denominator_positions[i]], budget)
+                var positive = _positive_power(d, p, c, inverse, -pw.exponent, budget)
+                var exponent = _integer_literal(d, p, c, Rational(-pw.exponent).numerator(), budget)
                 var gt = d.convert(d.truth(c), s.op(_LT, [zero, exponent[0]]))
                 var rule = d.imp_elim(_dag_table(d, p, c, "pow_finite_neg", [base.term, exponent[0]]),
                                       _conjunction(d, c, [base.finite, facts[denominator_positions[i]], exponent[1],
                                                           gt]))
                 values.append(_fraction_rewrite(d, p, c, node.term, _equation(d, node.term, positive.term, rule),
                                                 positive))
-        elif node.op == _POW:
-            var base = values[node.children[0]].copy()
-            if node.exponent > 0:
-                values.append(_positive_power(d, p, c, base, node.exponent, budget))
+            elif pw.exponent > 0:
+                values.append(_positive_power(d, p, c, base, pw.exponent, budget))
             else:
                 if len(base.numerator.rows) == 0:
                     return (_UNSUPPORTED, List[DagExpr](), None)
@@ -117,21 +132,22 @@ def _dag_transfer(d: _DagSession, mut p: _DagProofs, context: DagFrame, lhs: Dag
                                           d.and_intro(base.finite, facts[denominator_positions[i]]))
                 values.append(_fraction_rewrite(d, p, c, node.term, _equation(d, node.term, value.term, equation),
                                                 value))
-        elif node.op == _NEG:
+        elif node.form.isa[_ExprNeg]():
             var one = s.op(_ONE, [])
             var fo = p.g2(d, c, 1, [], [])
             var minus = s.op(_NEG, [one])
             var fm = p.g2(d, c, 5, [one], [fo])
             var coefficient = _leaf(d, p, c, minus, fm, True, budget)
-            var operand = values[node.children[0]].copy()
+            var operand = values[node.form[_ExprNeg].child].copy()
             var product = _fraction_binary(d, p, c, coefficient, operand, True, budget)
             var rule = _dag_table(d, p, c, "neg", [operand.term])
             values.append(_fraction_rewrite(d, p, c, node.term, _equation(d, node.term, product.term, rule), product))
         else:
-            var value = values[node.children[0]].copy()
-            for j in range(1, len(node.children)):
+            ref nary = node.form[_ExprNary]
+            var value = values[nary.children[0]].copy()
+            for j in range(1, len(nary.children)):
                 _charge(budget)
-                value = _fraction_binary(d, p, c, value, values[node.children[j]], node.op == _TIMES, budget)
+                value = _fraction_binary(d, p, c, value, values[nary.children[j]], nary.is_times, budget)
             values.append(value^)
     var proof = _fraction_compare(d, p, c, values[parsed.roots[0]], values[parsed.roots[1]], budget)
     if not proof:

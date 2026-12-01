@@ -13,6 +13,7 @@ from std.os.path import exists
 from std.tempfile import mkdtemp
 from std.testing import assert_equal, assert_true
 
+from fp.adt import GraphScratch
 from termbank import Budget
 from termbank.dag import DagBank, DagWriter, HeadId, LocalId, NodeId
 from judgment_core.checker import core_prefix
@@ -48,7 +49,7 @@ def test_writer_walks() raises:
     var t = towers(c.w[], x, 40, b)
     var writer = _ArticleWriter(w[].view())
     var used = Dict[Int, Bool]()
-    var seen = Dict[Int, Bool]()
+    var seen = GraphScratch[UInt8]()
     var small = Budget(1000)
     writer.locals_of(t[0], used, seen, small)
     assert_equal(len(used), 1, "x, the one local")
@@ -62,7 +63,7 @@ def test_writer_walks() raises:
     var exhausted = False
     try:
         var fresh_used = Dict[Int, Bool]()
-        var fresh_seen = Dict[Int, Bool]()
+        var fresh_seen = GraphScratch[UInt8]()
         writer.locals_of(t[0], fresh_used, fresh_seen, tiny)
     except:
         exhausted = True

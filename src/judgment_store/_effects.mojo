@@ -17,13 +17,14 @@ def _run_store_io[T: Movable & Deinitable](var action: IO[T, StoreError]) raises
     if not outcome:
         raise StoreError(StoreErrorKind.IO, "Store IO ended without a result")
     var result = outcome.take()
-    if result.is_ok():
-        return result^._take_ok()
-    var errors = result^._take_err().into_errors().into_list()
-    var first = errors[0].copy()
-    for i in range(1, len(errors)):
-        first.message += String("; cleanup: ", errors[i])
-    raise first^
+    try:
+        return result^.raise_on_err()
+    except failure:
+        var errors = failure^.into_errors().into_list()
+        var first = errors[0].copy()
+        for i in range(1, len(errors)):
+            first.message += String("; cleanup: ", errors[i])
+        raise first^
 
 
 @fieldwise_init

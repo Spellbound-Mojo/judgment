@@ -3,6 +3,7 @@ from std.memory import ArcPointer
 from std.sys import num_logical_cores
 from fp.algebra import par_traverse_n
 from fp.callables import OnceThunk, Unary
+from fp.data import Err, Ok, Result
 from fp.effects import ThreadTransferable
 from fp.effects.async_runtime import BlockingPool, IO, IORuntimeConfig, Profile, run
 from judgment_shell import LibError, LibErrorKind
@@ -17,8 +18,12 @@ comptime _SAMPLES_PER_JOB = 8
 @fieldwise_init
 struct _SampleResult(Movable):
     var values: List[ExactValue]
-    var sample: Optional[_Sample]
-    var error: Optional[LibError]
+    var outcome: Result[_Sample, LibError]
+
+    def unpack(deinit self) raises LibError -> Tuple[List[ExactValue], _Sample]:
+        var values = self.values^
+        var sample = self.outcome^.raise_on_err()
+        return (values^, sample^)
 
 
 @fieldwise_init
@@ -41,11 +46,11 @@ struct _SampleJob(OnceThunk, Movable, ThreadTransferable):
             try:
                 var sample = _check(self.program[], point, self.config)
                 var refuted = sample.isa[_Refuted]()
-                out.append(_SampleResult(point^, Optional(sample^), None))
+                out.append(_SampleResult(point^, Ok(sample^)))
                 if refuted:
                     break
             except e:
-                out.append(_SampleResult(point^, None, Optional(e^)))
+                out.append(_SampleResult(point^, Err(e^)))
                 break
         return out^
 
@@ -106,7 +111,11 @@ struct _SamplePool(Movable):
         if not outcome:
             raise LibError(LibErrorKind.LIMIT, "numeric sample evaluation was cancelled")
         var result = outcome.take()
-        var groups = result^._take_ok()
+        var groups: List[List[_SampleResult]]
+        try:
+            groups = result^.raise_on_err()
+        except:
+            raise LibError(LibErrorKind.LIMIT, "numeric sample evaluation failed")
         groups.reverse()
         while len(groups):
             var part = groups.pop()

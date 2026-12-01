@@ -330,7 +330,7 @@ def _arrow_arity(d: _DagSession, expr: DagExpr, mut budget: Budget) raises LibEr
         ty = v.arrow()[1]
 
 
-def _term(source: _DagSession, target: _DagSession, base: Snapshot, term: DagExpr,
+def _term[allow_images: Bool = True](source: _DagSession, target: _DagSession, base: Snapshot, term: DagExpr,
           images: Dict[UInt64, _ConstantImage], literals: Dict[UInt32, DagDeclaration], mut types: _BaseTypes,
           mut budget: Budget, source_frame: Optional[DagFrame] = None, target_frame: Optional[DagFrame] = None,
           local_images: List[Tuple[DagExpr, DagExpr]] = List[Tuple[DagExpr, DagExpr]](),
@@ -383,26 +383,27 @@ def _term(source: _DagSession, target: _DagSession, base: Snapshot, term: DagExp
                 arguments.append(types.translate(source, target, argument, budget))
             # A validated image has one parameter per type argument. Charge before copying it.
             _charge(budget, UInt64(len(arguments)))
-            var image = images.get(constant)
-            if image:
-                if len(arguments) != len(image.value().parameters):
-                    raise LibError(LibErrorKind.SHAPE, "constant image has the wrong type-parameter arity")
-                if len(arguments) == 0:
-                    dag_require_scope(target, task[2], image.value().body, budget)
-                    results[key] = image.value().body
-                else:
-                    var instance_types = _BaseTypes(UInt32.MAX, Dict[UInt32, String]())
-                    instance_types.within = True
-                    for i in range(len(arguments)):
-                        _charge(budget)
-                        instance_types.translated[image.value().parameters[i].node()] = arguments[i]
-                    results[key] = _term(target, target, base, image.value().body, Dict[UInt64, _ConstantImage](),
-                                         Dict[UInt32, DagDeclaration](), instance_types, budget, source_frame=task[2], target_frame=task[2])
-                # Check the instantiated image too, including a parameter omitted from its result type.
-                var expected = types.translate(source, target, dag_expr_type(source, task[0], budget), budget)
-                if expected.node() != dag_expr_type(target, _result(results, task[0], task[3]), budget).node():
-                    raise LibError(LibErrorKind.SHAPE, "instantiated constant image has the wrong type")
-                continue
+            comptime if allow_images:
+                var image = images.get(constant)
+                if image:
+                    if len(arguments) != len(image.value().parameters):
+                        raise LibError(LibErrorKind.SHAPE, "constant image has the wrong type-parameter arity")
+                    if len(arguments) == 0:
+                        dag_require_scope(target, task[2], image.value().body, budget)
+                        results[key] = image.value().body
+                    else:
+                        var instance_types = _BaseTypes(UInt32.MAX, Dict[UInt32, String]())
+                        instance_types.within = True
+                        for i in range(len(arguments)):
+                            _charge(budget)
+                            instance_types.translated[image.value().parameters[i].node()] = arguments[i]
+                        results[key] = _term[False](target, target, base, image.value().body, Dict[UInt64, _ConstantImage](),
+                                                    Dict[UInt32, DagDeclaration](), instance_types, budget, source_frame=task[2], target_frame=task[2])
+                    # Check the instantiated image too, including a parameter omitted from its result type.
+                    var expected = types.translate(source, target, dag_expr_type(source, task[0], budget), budget)
+                    if expected.node() != dag_expr_type(target, _result(results, task[0], task[3]), budget).node():
+                        raise LibError(LibErrorKind.SHAPE, "instantiated constant image has the wrong type")
+                    continue
             if not types.within and inspected._constant_id() >= types.limit:
                 raise LibError(LibErrorKind.NO_MATCH, String("missing constant image for declaration ",
                                                             inspected._constant_id(), " part ", constant & 65535))

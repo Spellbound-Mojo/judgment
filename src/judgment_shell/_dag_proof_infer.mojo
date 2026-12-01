@@ -4,7 +4,7 @@ diagnostics.
 """
 from std.collections import Dict
 from std.memory import ArcPointer
-from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit, dag_visit_memoized
+from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
     NONE, CtxId, DagView, DeclId, HeadId, LocalId, NodeId, PoolId, ProofId, TheoryId, DECL_DEFINITION, DECL_PROVEN, T_DECL,
@@ -133,10 +133,12 @@ struct _TypePairGraphView[vo: ImmOrigin](GraphView, Movable):
     comptime Node = Tuple[UInt32, UInt32]
     comptime Error = LibError
     var view: Pointer[DagView, Self.vo]
+    var has_parameters: Bool
 
     @always_inline
-    def __init__(out self, view: Pointer[DagView, Self.vo]):
+    def __init__(out self, view: Pointer[DagView, Self.vo], has_parameters: Bool):
         self.view = view
+        self.has_parameters = has_parameters
 
     @always_inline
     def node_key(self, node: Tuple[UInt32, UInt32]) -> UInt64:
@@ -144,7 +146,7 @@ struct _TypePairGraphView[vo: ImmOrigin](GraphView, Movable):
 
     @always_inline
     def child_count(self, node: Tuple[UInt32, UInt32]) raises LibError -> Int:
-        if node[0] == node[1]:
+        if node[0] == node[1] and not self.has_parameters:
             return 0
         try:
             return Int(self.view[].node(NodeId(node[0])).arity)
@@ -162,9 +164,9 @@ struct _TypePairGraphView[vo: ImmOrigin](GraphView, Movable):
             raise _kernel_error("reading a type: ", e)
 
 
-struct _TypePairVisitor[vo: ImmOrigin, bo: MutOrigin, po: ImmOrigin, mo: ImmOrigin, uo: MutOrigin](
-    GraphVisitor, Movable
-):
+struct _TypePairVisitor[
+    vo: ImmOrigin, bo: MutOrigin, po: ImmOrigin, mo: ImmOrigin, uo: MutOrigin, so: ImmOrigin, lo: MutOrigin
+](GraphVisitor, Movable):
     comptime Node = Tuple[UInt32, UInt32]
     comptime Error = LibError
     var view: Pointer[DagView, Self.vo]
@@ -172,6 +174,8 @@ struct _TypePairVisitor[vo: ImmOrigin, bo: MutOrigin, po: ImmOrigin, mo: ImmOrig
     var parameters: Pointer[Dict[Int, Bool], Self.po]
     var type_map: Pointer[Dict[Int, UInt32], Self.mo]
     var updates: Pointer[Dict[Int, UInt32], Self.uo]
+    var shared_seen: Pointer[Dict[UInt64, Bool], Self.so]
+    var local_seen: Pointer[List[UInt64], Self.lo]
     var failed: Bool
     var issue_type: Int
     var conflicting_type: Bool
@@ -183,12 +187,16 @@ struct _TypePairVisitor[vo: ImmOrigin, bo: MutOrigin, po: ImmOrigin, mo: ImmOrig
         parameters: Pointer[Dict[Int, Bool], Self.po],
         type_map: Pointer[Dict[Int, UInt32], Self.mo],
         updates: Pointer[Dict[Int, UInt32], Self.uo],
+        shared_seen: Pointer[Dict[UInt64, Bool], Self.so],
+        local_seen: Pointer[List[UInt64], Self.lo],
     ):
         self.view = view
         self.budget = budget
         self.parameters = parameters
         self.type_map = type_map
         self.updates = updates
+        self.shared_seen = shared_seen
+        self.local_seen = local_seen
         self.failed = False
         self.issue_type = -1
         self.conflicting_type = False
@@ -199,6 +207,10 @@ struct _TypePairVisitor[vo: ImmOrigin, bo: MutOrigin, po: ImmOrigin, mo: ImmOrig
         _fmt_charge_budget(self.budget[], 1)
         var a = node[0]
         var b = node[1]
+        var key = (UInt64(a) << 32) | UInt64(b)
+        if key in self.shared_seen[]:
+            return False
+        self.local_seen[].append(key)
         if a == NONE or b == NONE:
             self.failed = True
             return False
@@ -215,16 +227,22 @@ struct _TypePairVisitor[vo: ImmOrigin, bo: MutOrigin, po: ImmOrigin, mo: ImmOrig
                 self.updates[][Int(a)] = b
             return False
         var same_head: Bool
+        var arity = 0
         try:
             var ra = self.view[].node(NodeId(a))
             var rb = self.view[].node(NodeId(b))
             same_head = ra.head == rb.head and ra.payload == rb.payload and ra.arity == rb.arity
+            if same_head and (a != b or len(self.parameters[]) > 0):
+                arity = Int(ra.arity)
         except e:
             raise _kernel_error("reading a type: ", e)
         if not same_head:
             self.failed = True
             return False
-        return a != b
+        var descend = a != b or len(self.parameters[]) > 0
+        if descend and arity > 0:
+            _fmt_charge_budget(self.budget[], UInt64(arity))
+        return descend
 
 
 struct _SyntaxPairGraphView[so: ImmOrigin](GraphView, Movable):
@@ -238,7 +256,7 @@ struct _SyntaxPairGraphView[so: ImmOrigin](GraphView, Movable):
 
     @always_inline
     def node_key(self, node: Tuple[Int, Int]) -> UInt64:
-        return (UInt64(node[0]) << 32) | UInt64(node[1])
+        return (UInt64(UInt32(node[0])) << 32) | UInt64(UInt32(node[1]))
 
     @always_inline
     def child_count(self, node: Tuple[Int, Int]) -> Int:
@@ -258,21 +276,28 @@ struct _SyntaxPairGraphView[so: ImmOrigin](GraphView, Movable):
         return (ra.args[index - 1], rb.args[index - 1])
 
 
-struct _MatchVisitor[io: MutOrigin](GraphVisitor, Movable):
+struct _MatchVisitor[io: MutOrigin, to: MutOrigin](GraphVisitor, Movable):
     comptime Node = Tuple[Int, Int]
     comptime Error = LibError
     var inf: Pointer[_DagInference, Self.io]
     var state: ArcPointer[_DagState]
+    var seen_types: Pointer[Dict[UInt64, Bool], Self.to]
 
-    def __init__(out self, inf: Pointer[_DagInference, Self.io], state: ArcPointer[_DagState]):
+    def __init__(
+        out self,
+        inf: Pointer[_DagInference, Self.io],
+        state: ArcPointer[_DagState],
+        seen_types: Pointer[Dict[UInt64, Bool], Self.to],
+    ):
         self.inf = inf
         self.state = state.copy()
+        self.seen_types = seen_types
 
     def visit(mut self, node: Tuple[Int, Int]) raises LibError -> Bool:
         self.state[].fmt_charge(1)
         var a = node[0]
         var b = node[1]
-        self.inf[]._types(self.inf[]._type_of(a), self.inf[]._type_of(b))
+        self.inf[]._types_seen(self.inf[]._type_of(a), self.inf[]._type_of(b), self.seen_types[])
         if a in self.inf[].unknowns:
             self.inf[]._term(a, b)
             return False
@@ -358,32 +383,46 @@ struct _DagInference(Movable):
         return _term_type(self.proof[].session, self.proof[].session[].syntax[row].node)
 
     def _types(mut self, pattern: UInt32, actual: UInt32) raises LibError:
+        var seen = Dict[UInt64, Bool]()
+        self._types_seen(pattern, actual, seen)
+
+    def _types_seen(mut self, pattern: UInt32, actual: UInt32, mut seen: Dict[UInt64, Bool]) raises LibError:
         # Match a type against an instance, binding the theorem's unbound parameters; a parameter already bound must
         # meet its instance again, and every other node its own. The bindings are committed only when the whole
-        # type matches. One unit per pair of nodes visited.
+        # type matches. Repeated canonical pairs are skipped within one match; failed calls publish nothing.
         var state = self.proof[].session.copy()
+        var root_key = (UInt64(pattern) << 32) | UInt64(actual)
+        if root_key in seen:
+            state[].fmt_charge(1)
+            return
         var updates = Dict[Int, UInt32]()
+        var local_seen = List[UInt64]()
         var view = state[].engine.w[].view()
-        var graph = _TypePairGraphView(Pointer(to=view))
+        var graph = _TypePairGraphView(Pointer(to=view), len(self.parameters) > 0)
         var visitor = _TypePairVisitor(
             Pointer(to=view),
             Pointer(to=state[].budget),
             Pointer(to=self.parameters),
             Pointer(to=self.type_map),
             Pointer(to=updates),
+            Pointer(to=seen),
+            Pointer(to=local_seen),
         )
-        dag_visit(graph, (pattern, actual), visitor)
+        var scratch = GraphScratch[UInt8]()
+        dag_visit_memoized(graph, (pattern, actual), visitor, scratch)
         if visitor.failed:
             if visitor.issue_type >= 0:
                 self.issue_type = visitor.issue_type
             if visitor.conflicting_type:
                 self.conflicting_type = True
             raise LibError(LibErrorKind.NO_MATCH, "types do not match")
-        state[].fmt_charge(UInt64(len(updates)) + 1)
+        state[].fmt_charge(UInt64(len(updates)) + UInt64(len(local_seen)) + 1)
         for item in updates.items():
             self.proof[]._rigid_scope(item.value)
         for item in updates.items():
             self.type_map[item.key] = item.value
+        for key in local_seen:
+            seen[key] = True
 
     def _term(mut self, variable: Int, actual: Int) raises LibError:
         var state = self.proof[].session.copy()
@@ -394,15 +433,20 @@ struct _DagInference(Movable):
         _in_scope(state, self.frame, Expr(state, state[].epoch, actual))
         self.proof[]._visible(self.frame, Expr(state, state[].epoch, actual))
         self.proof[]._rigid_scope(state[].syntax[actual].node)
-        self.term_map[variable] = actual
+        if not known:
+            self.term_map[variable] = actual
 
     def match(mut self, pattern: Int, actual: Int) raises LibError:
-        # Matching over authored rows: a variable takes its instance; equal nodes match; otherwise the forms
-        # and their parts, logical connectives by label. Each pair charged; a row's parts are finitely many.
+        # Matching over authored rows: a variable takes its first compatible instance (preserving deterministic
+        # authored representatives under DAG memoization); equal nodes match after type checking; otherwise the
+        # forms and their parts, logical connectives by label. Distinct authored pairs are visited once in
+        # left-to-right pre-order.
         var state = self.proof[].session.copy()
+        var seen_types = Dict[UInt64, Bool]()
         var graph = _SyntaxPairGraphView(Pointer(to=state[].syntax))
-        var visitor = _MatchVisitor(Pointer(to=self), state)
-        dag_visit(graph, (pattern, actual), visitor)
+        var visitor = _MatchVisitor(Pointer(to=self), state, Pointer(to=seen_types))
+        var scratch = GraphScratch[UInt8]()
+        dag_visit_memoized(graph, (pattern, actual), visitor, scratch)
 
     def arguments(mut self, terms: List[Expr], using: List[Step]) raises LibError:
         var state = self.proof[].session.copy()

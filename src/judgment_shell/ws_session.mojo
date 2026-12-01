@@ -2311,17 +2311,27 @@ struct Session(Movable):
             var row = -1
             if st.syntax[predicate._row].form == 4:
                 # A lambda motive `λx. φ`: the statement is authored as φ[b/x], the kernel's canonical conclusion.
-                # An instance the session cannot author by substitution (one φ's binders would capture) keeps the
-                # application below.
+                # An instance the session cannot author by substitution (one φ's binders would capture, or an
+                # opaque atom whose canonical node mentions x) keeps the application below.
                 var before = _mark(st)
                 try:
                     var memo = Dict[Int, Int]()
                     row = _substitute(st, st.syntax[predicate._row].args[0],
                                       st.syntax[st.syntax[predicate._row].binder].local, b, memo,
                                       source.signature.index)
-                except:
+                except e:
                     _truncate(st, before)
+                    if e.kind != LibErrorKind.SHAPE:
+                        raise e^
                     row = -1
+                if row >= 0:
+                    var pr = st.engine.w[].view().proof(ProofId(p))
+                    var stated = _statement_row(st, row, pr.conclusion.index, pr.signature.index)
+                    if stated < 0:
+                        _truncate(st, before)
+                        row = -1
+                    else:
+                        row = stated
             if row < 0:
                 row = _build_expr(st, _OP_APPLY, predicate._row, [b], String(), -1, source.signature.index)
             var sources = _sources(equation)

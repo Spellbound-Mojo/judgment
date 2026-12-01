@@ -13,7 +13,7 @@ and unfold are `test_dag_proof_rewrite`'s.
 from std.memory import ArcPointer
 from std.testing import assert_equal, assert_true
 
-from termbank import Budget
+from termbank import BankError, BankErrorKind, Budget
 from termbank.dag import DagBank, DagWriter
 from judgment_core.checker import DagCheckView, check_dag_chunk, core_prefix, rows_verdict
 from judgment_core.checker.theory import check_theory
@@ -957,13 +957,13 @@ def test_rfl_decision() raises:
 def test_exhaustion_kind() raises:
     """A wrapped exhausted allowance carries the kernel kind `LIMIT`, the message unchanged; exhaustion is told by
     kind, never by message."""
-    var limit = _kernel_error("reading the bank: ", Error("LIMIT: 3 steps, 2 left"))
+    var limit = _kernel_error("reading the bank: ", BankError(BankErrorKind.LIMIT, "3 steps, 2 left"))
     assert_true(limit.kind == LibErrorKind.KERNEL, "a wrapped exhaustion is a kernel error")
     assert_true(limit.kernel_kind == ErrorKind.LIMIT, "its kernel kind is LIMIT")
     assert_equal(limit.message, "reading the bank: LIMIT: 3 steps, 2 left", "the message is unchanged")
     assert_true(_exhausted(limit), "exhaustion by kind")
-    var other = _kernel_error("reading the bank: ", Error("UNKNOWN_ID: row 7 (says LIMIT)"))
-    assert_true(not other.kernel_kind, "another failure has no kernel kind")
+    var other = _kernel_error("reading the bank: ", BankError(BankErrorKind.UNKNOWN_ID, "row 7 (says LIMIT)"))
+    assert_true(other.kernel_kind == ErrorKind.INTERNAL, "another bank failure is not LIMIT")
     assert_equal(other.message, "reading the bank: UNKNOWN_ID: row 7 (says LIMIT)", "its message is unchanged")
     assert_true(not _exhausted(other), "another failure is not exhaustion")
     assert_true(not _exhausted(LibError(LibErrorKind.KERNEL, "a: LIMIT")), "a message alone is not exhaustion")

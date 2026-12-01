@@ -985,7 +985,7 @@ def _raw_find(mut st: _DagState, row: Int, wanted: UInt32, boundaries: List[Node
                 var path = item.path.copy()
                 path.append(i)
                 pending.append(_RawRoute(nested[i], path^))
-    raise LibError(LibErrorKind.SHAPE, "SHAPE: the canonical position has no matching authored occurrence")
+    raise LibError(LibErrorKind.SHAPE, "the canonical position has no matching authored occurrence")
 
 
 def _raw_paths(mut st: _DagState, row: Int, positions: List[List[Int]], original: UInt32,
@@ -1431,7 +1431,7 @@ def _motive(d: Session, frame: Frame, statement: Int, side: Int,
             try:
                 body = _motive_authored(st, fixed[0]._context, fixed[1]._row, signature, statement, side, positions)
             except e:
-                if String(e) == "SHAPE: the canonical position has no matching authored occurrence":
+                if e.kind == LibErrorKind.SHAPE and e.message == "the canonical position has no matching authored occurrence":
                     _rollback(st, inner_marks)
                     fallback = True
                 else:

@@ -27,7 +27,7 @@ def test_constant_finish_and_instance_limits() raises:
         var kind = dag_arrow(B, A)
         var rows = d._state[].ws[][].view().top()
         var entries = len(builder._header._state[].params)
-        var names = len(builder._header._state[].tables.names)
+        var names = len(builder._header._state[].names)
         var result = Optional[Constant]()
         for allowance in range(4096):
             d._state[].work.remaining = UInt64(1) << 40
@@ -44,7 +44,7 @@ def test_constant_finish_and_instance_limits() raises:
             assert_true(exhausted, "every unsuccessful finish retains the budget failure kind")
             assert_equal(d._state[].ws[][].view().top(), rows)
             assert_equal(len(builder._header._state[].params), entries)
-            assert_equal(len(builder._header._state[].tables.names), names)
+            assert_equal(len(builder._header._state[].names), names)
             assert_true(not builder._header._state[].finished)
             assert_equal(builder._header._state[].params[0].node(), A.node())
             assert_equal(builder._header._state[].params[1].node(), B.node())

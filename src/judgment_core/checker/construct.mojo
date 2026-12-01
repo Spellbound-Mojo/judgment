@@ -57,6 +57,17 @@ Handles: types and terms are `NodeId`s, locals `LocalId`s, type operators
 and constants their heads (an unknown name is `UNKNOWN | name`), and
 declarations `DeclId`s.
 """
+from fp.adt import (
+    Cases,
+    Choice,
+    Data,
+    GraphFoldHandler,
+    GraphScratch,
+    GraphVisitor,
+    Value,
+    dag_fold,
+    dag_visit_memoized,
+)
 from fp.effects import ThreadTransferable
 from std.collections import Dict
 from std.memory import ArcPointer, Pointer
@@ -71,7 +82,7 @@ from termbank.dag import (
 
 from ..checker_base import (
     SCRATCH_BIT,
-    CheckFail, RefusalKind, ENTRY_ASSUME, ENTRY_FIX, K_APPLY, K_CLASS, K_CONSTANT, K_LAMBDA, K_LET, K_LITERAL, K_TVAR, K_TYPE_CONSTRUCTOR, NONE, DEP_TVAR,
+    CheckFail, Fact, FactKey, Info, RefusalKind, ENTRY_ASSUME, ENTRY_FIX, K_APPLY, K_CLASS, K_CONSTANT, K_LAMBDA, K_LET, K_LITERAL, K_TVAR, K_TYPE_CONSTRUCTOR, NONE, DEP_TVAR,
     RULE_AND_INTRO, RULE_CONVERT, RULE_FIRST_AUTHORING, RULE_OF_CLASS, RULE_FORALL_ELIM, RULE_FORALL_INTRO, RULE_HYPOTHESIS, RULE_IMP_ELIM, RULE_IMP_INTRO, RULE_PROVE_HYP, RULE_TRUTH, NO_REF, FACT_CANONICAL, OP_COUNT, PAYLOAD_NONE, PAYLOAD_POOLED, Ref, T_CONTEXT, T_DSET, T_HEAD, T_HSET, T_LOCAL, T_NODE, T_POOL, T_SEGMENT,
     T_THEORY, TAG_INFO, DEP_LOCAL, dep_id, dep_item, dep_tag, is_scratch, scratch_index,
 )
@@ -79,16 +90,17 @@ from ..checker_engine import (
     abstract, canonical_app, constant_type, instantiate, make_spine, part_generic_type, rebuild, subst_term_types,
     substitute, type_arity, unfold,
 )
+from ..checker_graph import _BankRefGraphView, _ScratchRefGraphView
 from ..checker_keys import PERMUTED, key_variable, statement_key
-from ..checker_facts import dset_count, dset_item, publish_fact, term_info, th_after, th_count, th_entry, th_includes
+from ..checker_facts import dset_count, dset_item, term_info, th_after, th_count, th_entry, th_includes
 from ..checker_rules import (
     class_statement, produce_accepts, produce_canonical, produce_closure, produce_row_closure, produce_proof_row, specification_fact, type_definition_fact,
 )
 from ..checker_closure import CanonicalClosure, _sort_words
-from ..checker_scratch import MemoTable, Scratch, ScratchLimits, ScratchMark
+from ..checker_scratch import MemoTable, SNode, Scratch, ScratchLimits, ScratchMark
 from ..checker_sorts import _minimal_classes
 from ..checker_terms import (
-    make_bvar, make_leaf, make_node, precedes, read_payload_bytes, t_arity, t_payload, t_child, t_class, t_head, t_shash,
+    make_bvar, make_leaf, make_node, precedes, t_arity, t_payload, t_child, t_class, t_head, t_shash,
     sort_refs, type_params,
 )
 from .dag_view import DagCheckView, PendingSignatures
@@ -196,12 +208,32 @@ struct WorkspaceSlot(Movable):
         return self.ws.take()
 
 
+@fieldwise_init
+struct _BankOwner(Copyable):
+    var w: ArcPointer[DagWriter]
+
+
+@fieldwise_init
+struct _WorkspaceOwner(Copyable):
+    var ws: ArcPointer[Workspace]
+
+
+@fieldwise_init
+struct _SlotOwner(Copyable):
+    var slot: ArcPointer[WorkspaceSlot]
+
+
+struct _WriterOwnerForm(Data):
+    comptime Layer[R: Value] = Cases[_BankOwner, _WorkspaceOwner, _SlotOwner]
+
+
+comptime _WriterOwner = Choice[_WriterOwnerForm]
+
+
 struct WriterSource(Movable):
     """The writer a `Constructor` appends through: a bank's, or a workspace's, kept alive with its owner."""
 
-    var _bank: Optional[ArcPointer[DagWriter]]
-    var _ws: Optional[ArcPointer[Workspace]]
-    var _slot: Optional[ArcPointer[WorkspaceSlot]]
+    var _owner: _WriterOwner
     var _p: Pointer[DagWriter, MutUntrackedOrigin]
 
     def __init__(out self, w: ArcPointer[DagWriter]):
@@ -210,10 +242,8 @@ struct WriterSource(Movable):
         Args:
             w: The writer.
         """
-        self._bank = w.copy()
-        self._ws = None
-        self._slot = None
-        self._p = Pointer(to=self._bank.value()[]).unsafe_origin_cast[MutUntrackedOrigin]()
+        self._p = Pointer(to=w[]).unsafe_origin_cast[MutUntrackedOrigin]()
+        self._owner = _WriterOwner(_BankOwner(w.copy()))
 
     def __init__(out self, ws: ArcPointer[Workspace]):
         """A workspace's one writer; the workspace stays alive while this does.
@@ -221,10 +251,8 @@ struct WriterSource(Movable):
         Args:
             ws: The workspace.
         """
-        self._bank = None
-        self._ws = ws.copy()
-        self._slot = None
-        self._p = Pointer(to=self._ws.value()[].writer()).unsafe_origin_cast[MutUntrackedOrigin]()
+        self._p = Pointer(to=ws[].writer()).unsafe_origin_cast[MutUntrackedOrigin]()
+        self._owner = _WriterOwner(_WorkspaceOwner(ws.copy()))
 
     def __init__(out self, slot: ArcPointer[WorkspaceSlot]):
         """The writer of the workspace in a slot; the slot stays alive while this does, and must not be emptied while
@@ -233,10 +261,8 @@ struct WriterSource(Movable):
         Args:
             slot: The slot.
         """
-        self._bank = None
-        self._ws = None
-        self._slot = slot.copy()
-        self._p = Pointer(to=self._slot.value()[][].writer()).unsafe_origin_cast[MutUntrackedOrigin]()
+        self._p = Pointer(to=slot[][].writer()).unsafe_origin_cast[MutUntrackedOrigin]()
+        self._owner = _WriterOwner(_SlotOwner(slot.copy()))
 
     def __getitem__(self) -> ref [MutAnyOrigin] DagWriter:
         """The writer, as `ArcPointer[DagWriter]`'s subscript gives it.
@@ -245,6 +271,149 @@ struct WriterSource(Movable):
             The writer; any origin, so that nothing it may alias, the source's owner included, ends before its use.
         """
         return self._p.unsafe_origin_cast[MutAnyOrigin]()[]
+
+
+struct _InternFold[
+    no: ImmOrigin,
+    spo: ImmOrigin,
+    bo: ImmOrigin,
+    io: ImmOrigin,
+    mo: MutOrigin,
+    fo: MutOrigin,
+    wo: ImmOrigin,
+    bgo: MutOrigin,
+](GraphFoldHandler):
+    comptime Node = Ref
+    comptime Result = NodeId
+    comptime Error = BankError
+
+    var nodes: Pointer[List[SNode], Self.no]
+    var spans: Pointer[List[UInt64], Self.spo]
+    var bytes: Pointer[List[UInt8], Self.bo]
+    var infos: Pointer[List[Info], Self.io]
+    var memo: Pointer[MemoTable, Self.mo]
+    var facts: Pointer[List[Fact], Self.fo]
+    var w: Pointer[WriterSource, Self.wo]
+    var budget: Pointer[Budget, Self.bgo]
+    var sig: UInt32
+    var row: UInt64
+
+    def __init__(
+        out self,
+        ref [Self.no] nodes: List[SNode],
+        ref [Self.spo] spans: List[UInt64],
+        ref [Self.bo] bytes: List[UInt8],
+        ref [Self.io] infos: List[Info],
+        ref [Self.mo] memo: MemoTable,
+        ref [Self.fo] facts: List[Fact],
+        ref [Self.wo] w: WriterSource,
+        ref [Self.bgo] budget: Budget,
+        sig: UInt32,
+        row: UInt64,
+    ):
+        self.nodes = Pointer(to=nodes)
+        self.spans = Pointer(to=spans)
+        self.bytes = Pointer(to=bytes)
+        self.infos = Pointer(to=infos)
+        self.memo = Pointer(to=memo)
+        self.facts = Pointer(to=facts)
+        self.w = Pointer(to=w)
+        self.budget = Pointer(to=budget)
+        self.sig = sig
+        self.row = row
+
+    @always_inline
+    def enter(mut self, node: Ref, state: NoneType) raises BankError -> Optional[NodeId]:
+        if not is_scratch(node):
+            return Optional(NodeId(UInt32(node)))
+        var done = self.memo[].get(TAG_INTERNED, node)
+        if done != UInt64.MAX:
+            return Optional(NodeId(UInt32(done)))
+        return None
+
+    def fold(mut self, node: Ref, state: NoneType, children: Span[NodeId, _]) raises BankError -> NodeId:
+        var n = self.nodes[][scratch_index(node)]
+        var payload = n.payload
+        if n.spooled != 0:
+            var sp = self.spans[][Int(payload)]
+            var start = Int(sp >> 32)
+            var length = Int(sp & 0xFFFF_FFFF)
+            payload = UInt64(
+                self.w[][].intern_bytes(Span(self.bytes[])[start : start + length], self.budget[]).index
+            )
+        var id = self.w[][].intern_node(HeadId(n.head), payload, children, self.budget[])
+        self.memo[].put(TAG_INTERNED, node, UInt64(id.index))
+        # Carry any fact derived for this scratch node onto its newly interned row.
+        var known = self.memo[].get(TAG_INFO | UInt64(self.sig), node)
+        if known != UInt64.MAX:
+            var info = self.infos[][Int(known)]
+            if info.type != NO_REF and is_scratch(info.type):
+                var t = self.memo[].get(TAG_INTERNED, info.type)
+                if t == UInt64.MAX:
+                    return id
+                info.type = Ref(t)
+            if (
+                not is_scratch(info.home)
+                and not is_scratch(info.sorts)
+                and not is_scratch(info.locals)
+            ):
+                self.facts[].append(
+                    Fact(
+                        FactKey(id.index, self.sig),
+                        self.row,
+                        UInt32(info.type) if info.type != NO_REF else NONE,
+                        UInt32(info.home),
+                        info.scope,
+                        UInt32(info.sorts),
+                        UInt32(info.locals),
+                        info.flags,
+                        info.weight,
+                    )
+                )
+        return id
+
+
+struct _EntrySortsVisitor[vo: ImmOrigin, fo: MutOrigin, bgo: MutOrigin](GraphVisitor):
+    comptime Node = Ref
+    comptime Error = CheckFail
+
+    var v: Pointer[DagCheckView, Self.vo]
+    var found: Pointer[List[UInt64], Self.fo]
+    var budget: Pointer[Budget, Self.bgo]
+    var budget_err: Optional[BankError]
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.vo] v: DagCheckView,
+        ref [Self.fo] found: List[UInt64],
+        ref [Self.bgo] budget: Budget,
+    ):
+        self.v = Pointer(to=v)
+        self.found = Pointer(to=found)
+        self.budget = Pointer(to=budget)
+        self.budget_err = None
+
+    @always_inline
+    def should_stop(self) -> Bool:
+        return Bool(self.budget_err)
+
+    @always_inline
+    def visit(mut self, node: Ref) raises CheckFail -> Bool:
+        var u = UInt32(node)
+        var cls = self.v[].head_class(self.v[].node_head(u))
+        var arity = self.v[].node_arity(u)
+        var units = UInt64(1) if cls == K_TVAR else UInt64(1 + Int(arity))
+        try:
+            self.budget[].charge(units)
+        except e:
+            self.budget_err = e^
+            return False
+        if cls == K_TVAR:
+            if arity > 0:
+                self.found[].append(dep_item(DEP_TVAR, u))
+            return False
+        return True
 
 
 struct _Logged[K: KeyElement & Copyable & Deinitable, V: Copyable & Deinitable, Failure: ConstructionFailure = _ErasedConstructionError](Movable):
@@ -456,10 +625,8 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
     """Declarations' sequents, for their rows."""
     var axioms: _Logged[Int, Int, Self.Failure]
     """Axioms by statement."""
-    var stack: List[Ref]
-    """Interning's work stack."""
     var ids: List[NodeId]
-    """Interning's child buffer."""
+    """Child buffer for node interning."""
     var hyp_ids: List[NodeId]
     """A produced row's hypotheses, interned."""
     var names: Int
@@ -503,10 +670,8 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
     """`_match_term_params`' reused work stack."""
     var match_seen: Dict[Tuple[Ref, Ref], Bool]
     """`_match_term_params`' reused pair memo (prevents exponential DAG retraversal)."""
-    var sorts_seen: Dict[Int, Bool]
-    """`_entry_sorts`' reused buffer: the nodes visited."""
-    var sorts_work: List[UInt32]
-    """`_entry_sorts`' reused work stack."""
+    var sorts_scratch: GraphScratch[UInt8]
+    """`_entry_sorts`' reused generation-stamped visited workspace."""
     var sorts_found: List[UInt64]
     """`_entry_sorts`' reused buffer: the entry's sorted type variables, then the frame's."""
 
@@ -564,7 +729,6 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
         self.locals = _Logged[Tuple[UInt64, UInt64], Int, Self.Failure]()
         self.sequents = _Logged[Int, _Sequent, Self.Failure]()
         self.axioms = _Logged[Int, Int, Self.Failure]()
-        self.stack = List[Ref]()
         self.ids = List[NodeId]()
         self.hyp_ids = List[NodeId]()
         self.names = 0
@@ -582,8 +746,7 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
         self.match_values = List[UInt32]()
         self.match_work = List[Tuple[Ref, Ref]]()
         self.match_seen = Dict[Tuple[Ref, Ref], Bool]()
-        self.sorts_seen = Dict[Int, Bool]()
-        self.sorts_work = List[UInt32]()
+        self.sorts_scratch = GraphScratch[UInt8]()
         self.sorts_found = List[UInt64]()
         self.providers = _Logged[Int, Int, Self.Failure]()
         self.provider_statements = _Logged[Int, Int, Self.Failure]()
@@ -720,50 +883,20 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
         var done = self.s.memo.get(TAG_INTERNED, r)
         if done != UInt64.MAX:
             return NodeId(UInt32(done))
-        self.stack.clear()
-        self.stack.append(r)
-        while len(self.stack) > 0:
-            var x = self.stack[len(self.stack) - 1]
-            if self.s.memo.get(TAG_INTERNED, x) != UInt64.MAX:
-                _ = self.stack.pop()
-                continue
-            var n = self.s.nodes[scratch_index(x)]
-            var pending = False
-            for i in range(Int(n.arity)):
-                var c = t_child(self.view, self.s, x, i)
-                if is_scratch(c) and self.s.memo.get(TAG_INTERNED, c) == UInt64.MAX:
-                    self.stack.append(c)
-                    pending = True
-            if pending:
-                continue
-            self.ids.clear()
-            for i in range(Int(n.arity)):
-                var c = t_child(self.view, self.s, x, i)
-                self.ids.append(NodeId(UInt32(self.s.memo.get(TAG_INTERNED, c)) if is_scratch(c) else UInt32(c)))
-            var payload = n.payload
-            if n.spooled != 0:
-                read_payload_bytes(self.view, self.s, x)
-                payload = UInt64(self.w[].intern_bytes(Span(self.s.lit), budget).index)
-            var id = self.w[].intern_node(HeadId(n.head), payload, Span(self.ids), budget)
-            self.s.memo.put(TAG_INTERNED, x, UInt64(id.index))
-            self._carry_fact(x, id.index)
-            _ = self.stack.pop()
-        return NodeId(UInt32(self.s.memo.get(TAG_INTERNED, r)))
-
-    def _carry_fact(mut self, x: Ref, id: UInt32):
-        # A scratch node this step derived a fact for, now interned: the stored node has the same content, so it has
-        # the same fact; logged under the stored id (when its parts are rows), it joins the session cache, and the
-        # next step that meets the node does not derive it again.
-        var known = self.s.memo.get(TAG_INFO | UInt64(self.sig), x)
-        if known == UInt64.MAX:
-            return
-        var info = self.s.infos[Int(known)]
-        if info.type != NO_REF and is_scratch(info.type):
-            var t = self.s.memo.get(TAG_INTERNED, info.type)
-            if t == UInt64.MAX:
-                return
-            info.type = Ref(t)
-        publish_fact(self.s, self.sig, Ref(id), info)
+        var graph = _ScratchRefGraphView(self.s.nodes, self.s.ops)
+        var handler = _InternFold(
+            self.s.nodes,
+            self.s.spans,
+            self.s.bytes,
+            self.s.infos,
+            self.s.memo,
+            self.s.facts,
+            self.w,
+            budget,
+            self.sig,
+            self.s.row,
+        )
+        return dag_fold(graph, r, handler)
 
     def _intern_theory(mut self, t: UInt64, mut budget: Budget) raises Self.Failure -> UInt32:
         # A theory reference, a scratch join included, as a THEORY row.
@@ -1061,24 +1194,11 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
         # Over reused buffers: no allocation in the steady state.
         var view = self._producing(self.w[].view())
         self.sorts_found.clear()
-        self.sorts_seen.clear()
-        self.sorts_work.clear()
-        self.sorts_work.append(entry)
-        while len(self.sorts_work) > 0:
-            budget.charge(1)
-            var n = self.sorts_work.pop()
-            if Int(n) in self.sorts_seen:
-                continue
-            self.sorts_seen[Int(n)] = True
-            var r = Ref(n)
-            var cls = t_class(view, self.s, r)
-            var count = t_arity(view, self.s, r)
-            if cls == K_TVAR:
-                if count > 0:
-                    self.sorts_found.append(dep_item(DEP_TVAR, n))
-                continue
-            for i in range(count):
-                self.sorts_work.append(UInt32(t_child(view, self.s, r, i)))
+        var graph = _BankRefGraphView(view)
+        var visitor = _EntrySortsVisitor(view, self.sorts_found, budget)
+        dag_visit_memoized(graph, Ref(entry), visitor, self.sorts_scratch)
+        if visitor.budget_err:
+            raise visitor.budget_err.take()
         var ps = self._ctx_sorts(parent)
         if len(self.sorts_found) == 0:
             return ps
@@ -2405,8 +2525,7 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
 
     def _finish_conclusion(mut self, rule: UInt8, frame: UInt32, sig: UInt32, mut budget: Budget) raises Self.Failure -> Produced:
         var conclusion = self._intern(self.s.out_conclusion, budget)
-        # Interned into their own list: `_intern` uses `self.ids` as its child buffer, so a scratch hypothesis would
-        # replace the list with its children.
+        # Interned into `self.hyp_ids`, separate from `self.ids` used by type/term constructors.
         self.hyp_ids.clear()
         for h in self.s.out_hyps:
             var id = self._intern(h, budget)

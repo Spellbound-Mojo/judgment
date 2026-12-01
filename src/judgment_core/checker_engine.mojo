@@ -24,6 +24,9 @@ the simply typed λ-calculus on the well-typed inputs the checks pass in
 (Theorem C-8), canonical construction by the canonical-form theorems.
 No driver checks this; one budget unit per step backstops it (G3).
 """
+from std.memory import Pointer
+
+from fp.adt import GraphVisitor, dag_visit_memoized
 from termbank import fnv1a64
 from apn_mojo import Integer
 
@@ -34,8 +37,9 @@ from .checker_base import (
     OP_COEFF, OP_EQ, DETAIL_ILL_FORMED, DETAIL_BROKEN, DETAIL_ANSWER, DETAIL_SCRATCH_ANSWER, DETAIL_ENCODING,
     DETAIL_SCRATCH, DETAIL_BUDGET, TAG_INFO, FACT_CANONICAL, DECL_TYPE_DEFINITION, DECL_SPECIFICATION, DECL_CLASS,
 )
+from .checker_graph import _RefGraphView, _ref_class
 from .checker_view import CheckView
-from .checker_scratch import Scratch, Frame, Job
+from .checker_scratch import Scratch, SNode, Frame, Job, charge_steps
 from .checker_terms import (
     t_head, t_arity, t_child, t_payload, t_loose, t_flags, t_class, t_decl, t_spooled, is_type_ref, make_node, make_leaf,
     local_of, make_bvar, make_pooled_leaf, read_payload_bytes, sort_refs, type_params,
@@ -1091,23 +1095,36 @@ def _predicate_domain[V: CheckView](v: V, mut s: Scratch, pred: Ref) raises Chec
 
 def _head_type[V: CheckView](v: V, mut s: Scratch, x: Ref) raises CheckFail -> Ref:
     # The type of a well-typed closed-head term: a local's type, or a constant instance's or an application's
-    # function type with one arrow peeled per term argument. One unit per argument.
-    var c = t_class(v, s, x)
-    var n = t_arity(v, s, x)
+    # function type with one arrow peeled per term argument. Every descent step and arrow peel is charged (G3).
+    var cur = x
+    var peel = 0
     var t: Ref
-    var first: Int
-    if c == K_LOCAL:
-        return Ref(v.local_type(local_of(s, t_payload(v, s, x))))
-    elif c == K_CONSTANT:
-        var h = t_head(v, s, x)
-        first = type_arity(v, s, h)
-        t = constant_type(v, s, v.head_decl(h), x)
-    elif c == K_APPLY:
-        first = 1
-        t = _head_type(v, s, t_child(v, s, x, 0))
-    else:
-        raise fail(RefusalKind.ILL_TYPED, DETAIL_ILL_FORMED)
-    for _ in range(first, n):
+    while True:
+        var c = t_class(v, s, cur)
+        var n = t_arity(v, s, cur)
+        if c == K_LOCAL:
+            var l = local_of(s, t_payload(v, s, cur))
+            if l == NONE:
+                raise fail(RefusalKind.SCOPE, DETAIL_ILL_FORMED)
+            t = Ref(v.local_type(l))
+            break
+        elif c == K_CONSTANT:
+            var h = t_head(v, s, cur)
+            var first = type_arity(v, s, h)
+            if n < first:
+                raise fail(RefusalKind.ILL_TYPED, DETAIL_ILL_FORMED)
+            t = constant_type(v, s, v.head_decl(h), cur)
+            peel += n - first
+            break
+        elif c == K_APPLY:
+            if n < 2:
+                raise fail(RefusalKind.ILL_TYPED, DETAIL_ILL_FORMED)
+            s.charge(1)
+            peel += n - 1
+            cur = t_child(v, s, cur, 0)
+        else:
+            raise fail(RefusalKind.ILL_TYPED, DETAIL_ILL_FORMED)
+    for _ in range(peel):
         s.charge(1)
         if t_head(v, s, t) != v.core().arrow:
             raise fail(RefusalKind.ILL_TYPED, DETAIL_ILL_FORMED)
@@ -1584,26 +1601,65 @@ def _in_unfold_set(s: Scratch, d: UInt32, u_start: Int, u_count: Int) -> Bool:
     return False
 
 
+struct _HoldsLetVisitor[V: CheckView, vo: ImmOrigin, no: ImmOrigin, so: MutOrigin, co: MutOrigin](GraphVisitor):
+    comptime Node = Ref
+    comptime Error = CheckFail
+
+    var v: Pointer[Self.V, Self.vo]
+    var nodes: Pointer[List[SNode], Self.no]
+    var steps: Pointer[UInt64, Self.so]
+    var charged: Pointer[UInt64, Self.co]
+    var visited: UInt64
+    var max_visits: UInt64
+    var found: Bool
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.vo] v: Self.V,
+        ref [Self.no] nodes: List[SNode],
+        ref [Self.so] steps: UInt64,
+        ref [Self.co] charged: UInt64,
+        max_visits: UInt64,
+    ):
+        self.v = Pointer(to=v)
+        self.nodes = Pointer(to=nodes)
+        self.steps = Pointer(to=steps)
+        self.charged = Pointer(to=charged)
+        self.visited = 0
+        self.max_visits = max_visits
+        self.found = False
+
+    @always_inline
+    def should_stop(self) -> Bool:
+        return self.found
+
+    @always_inline
+    def visit(mut self, node: Ref) raises CheckFail -> Bool:
+        self.visited += 1
+        if self.visited > self.max_visits:
+            raise fail(RefusalKind.CAPACITY, DETAIL_SCRATCH)
+        charge_steps(self.steps[], self.charged[], 1)
+        var cls = _ref_class(self.v[], self.nodes[], node)
+        if cls == K_TVAR or cls == K_TYPE_CONSTRUCTOR:
+            return False
+        if cls == K_LET:
+            self.found = True
+            return False
+        return True
+
+
 def _holds_let[V: CheckView](v: V, mut s: Scratch, t: Ref) raises CheckFail -> Bool:
     # Whether a term node holds a `let` anywhere (types hold none): one unit per distinct node visited.
-    s.comp += 1
-    var seen = TAG_UNFOLD | (s.comp & 0xFFFF_FFFF)
-    var rs = len(s.refs)
-    s.refs.append(t)
-    while len(s.refs) > rs:
-        var n = s.refs.pop()
-        if s.memo.get(seen, n) != UInt64.MAX:
-            continue
-        s.memo.put(seen, n, n)
-        s.charge(1)
-        if is_type_ref(v, s, n):
-            continue
-        if v.head_class(t_head(v, s, n)) == K_LET:
-            s.refs.shrink(rs)
-            return True
-        for i in range(t_arity(v, s, n)):
-            s.refs.append(t_child(v, s, n, i))
-    return False
+    var max_visits = s.graph_visit_budget()
+    var graph = _RefGraphView(v, s.nodes, s.ops)
+    var visitor = _HoldsLetVisitor(v, s.nodes, s.steps, s.charged, max_visits)
+    try:
+        dag_visit_memoized(graph, t, visitor, s.graph_visit_scratch)
+        s.room()
+    finally:
+        s.graph_visit_scratch.clear()
+    return visitor.found
 
 
 def unfold[V: CheckView](v: V, mut s: Scratch, sig: UInt32, t: Ref, u_start: Int, u_count: Int) raises CheckFail -> Ref:

@@ -14,11 +14,32 @@ by a generation stamp (KC1.3, item 5). The row memo is cleared whenever a
 row's temporaries are truncated, so no memo entry outlives the scratch
 nodes it names.
 """
+from fp.adt import GraphScratch
 from fp.effects import ThreadTransferable
 
 from .checker_base import (
     Answer, CheckFail, Fact, Info, Ref, Refusal, RefusalKind, NONE, DETAIL_SCRATCH, DETAIL_BUDGET, fail,
 )
+
+
+@always_inline
+def charge_steps(mut steps: UInt64, mut charged: UInt64, n: UInt64) raises CheckFail:
+    """Charge units of work against a step counter pair (G3, KC1.10).
+
+    Args:
+        steps: The units still allowed.
+        charged: The units charged since the last reset.
+        n: The units to charge.
+
+    Raises:
+        CheckFail: `LIMIT` when `n` exceeds `steps`.
+    """
+    if n > steps:
+        charged += steps
+        steps = 0
+        raise fail(RefusalKind.LIMIT, DETAIL_BUDGET)
+    steps -= n
+    charged += n
 
 
 @fieldwise_init
@@ -282,6 +303,8 @@ struct Scratch(Movable, ThreadTransferable):
     """The engine's jobs."""
     var map_index: MemoTable
     """Exact substitution keys by twice the job id, plus one for locals; rule validation uses the high-bit namespace."""
+    var graph_visit_scratch: GraphScratch[UInt8]
+    """Reusable generation-stamped visited set for non-reentrant leaf DAG traversals."""
     var refs: List[Ref]
     """A stack of references for callers' temporaries."""
     var sort_buffer: List[UInt64]
@@ -372,6 +395,7 @@ struct Scratch(Movable, ThreadTransferable):
         self.values = List[Ref](capacity=n)
         self.jobs = List[Job](capacity=64)
         self.map_index = MemoTable(2 * n)
+        self.graph_visit_scratch = GraphScratch[UInt8]()
         self.refs = List[Ref](capacity=n)
         self.sort_buffer = List[UInt64]()
         self.envs = List[UInt64](capacity=n)
@@ -425,6 +449,7 @@ struct Scratch(Movable, ThreadTransferable):
         self.values.clear()
         self.jobs.clear()
         self.map_index.clear()
+        self.graph_visit_scratch.clear()
         self.refs.clear()
         self.sort_buffer.clear()
         self.envs.clear()
@@ -484,6 +509,7 @@ struct Scratch(Movable, ThreadTransferable):
         self.values.clear()
         self.jobs.clear()
         self.map_index.clear()
+        self.graph_visit_scratch.clear()
         self.refs.clear()
         self.sort_buffer.clear()
         self.envs.clear()
@@ -499,7 +525,26 @@ struct Scratch(Movable, ThreadTransferable):
         n += UInt64(len(self.envs)) * 8
         n += UInt64(len(self.spans)) * 24 + UInt64(len(self._span_heads)) * 32
         n += UInt64(len(self.map_index)) * 42
+        n += UInt64(len(self.graph_visit_scratch)) * 60
         return n + self.temporary_bytes
+
+    def graph_visit_budget(self, extra_per_visit: UInt64 = 0) raises CheckFail -> UInt64:
+        """Maximum distinct nodes a leaf graph walk may visit within `ScratchLimits.max_bytes` (G4).
+
+        Args:
+            extra_per_visit: Extra bytes per visited node (for example, 8 when appending to `words`).
+
+        Returns:
+            The maximum allowed visit count before refusing with `CAPACITY`.
+
+        Raises:
+            CheckFail: `CAPACITY` when the scratch is already over its limit.
+        """
+        var used = self._used_bytes()
+        if used > self.limits.max_bytes:
+            raise fail(RefusalKind.CAPACITY, DETAIL_SCRATCH)
+        var per = UInt64(60) + extra_per_visit
+        return (self.limits.max_bytes - used) // per
 
     def room(self, extra: UInt64 = 0) raises CheckFail:
         """Refuse when the areas in use exceed `max_bytes` (KC1.3, item 3).
@@ -536,12 +581,7 @@ struct Scratch(Movable, ThreadTransferable):
         Raises:
             CheckFail: `LIMIT` when they exceed what remains.
         """
-        if n > self.steps:
-            self.charged += self.steps
-            self.steps = 0
-            raise fail(RefusalKind.LIMIT, DETAIL_BUDGET)
-        self.steps -= n
-        self.charged += n
+        charge_steps(self.steps, self.charged, n)
 
     # ------------------------------------------------------------- node interning
 

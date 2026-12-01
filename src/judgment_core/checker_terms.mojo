@@ -15,14 +15,18 @@ by termbank's fold (T1.5), so a scratch node and an equal stored node have
 equal hashes. `compare_refs` decides the structural order (T1.6) through
 references.
 """
+from std.memory import Pointer
+
+from fp.adt import GraphVisitor, dag_visit_memoized
 from termbank import combine, fnv1a64
 
 from .checker_base import (
-    CheckFail, NONE, NO_REF, Ref, RefusalKind, is_scratch, scratch_index, scratch_ref, fail,
+    CheckFail, DETAIL_SCRATCH, NONE, NO_REF, Ref, RefusalKind, is_scratch, scratch_index, scratch_ref, fail,
     PAYLOAD_IMMEDIATE, PAYLOAD_POOLED, DETAIL_BROKEN, K_BOUND, K_TVAR, K_TYPE_CONSTRUCTOR, K_CLASS,
 )
+from .checker_graph import _RefGraphView, _ref_class
 from .checker_view import CheckView
-from .checker_scratch import Scratch, SNode, scratch_key
+from .checker_scratch import Scratch, SNode, charge_steps, scratch_key
 
 
 @always_inline
@@ -689,8 +693,48 @@ def sort_refs[V: CheckView](v: V, mut s: Scratch, start: Int) raises CheckFail:
             s.refs[start + i] = s.sort_buffer[i]
 
 
-comptime TAG_KEY: UInt64 = 14 << 56
-"""Row-memo keys of the nodes a first-occurrence walk has entered: `TAG_KEY | walk`, node."""
+struct _TypeParamsVisitor[V: CheckView, vo: ImmOrigin, no: ImmOrigin, so: MutOrigin, co: MutOrigin, wo: MutOrigin](
+    GraphVisitor
+):
+    comptime Node = Ref
+    comptime Error = CheckFail
+
+    var v: Pointer[Self.V, Self.vo]
+    var nodes: Pointer[List[SNode], Self.no]
+    var steps: Pointer[UInt64, Self.so]
+    var charged: Pointer[UInt64, Self.co]
+    var words: Pointer[List[UInt64], Self.wo]
+    var visited: UInt64
+    var max_visits: UInt64
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.vo] v: Self.V,
+        ref [Self.no] nodes: List[SNode],
+        ref [Self.so] steps: UInt64,
+        ref [Self.co] charged: UInt64,
+        ref [Self.wo] words: List[UInt64],
+        max_visits: UInt64,
+    ):
+        self.v = Pointer(to=v)
+        self.nodes = Pointer(to=nodes)
+        self.steps = Pointer(to=steps)
+        self.charged = Pointer(to=charged)
+        self.words = Pointer(to=words)
+        self.visited = 0
+        self.max_visits = max_visits
+
+    @always_inline
+    def visit(mut self, node: Ref) raises CheckFail -> Bool:
+        self.visited += 1
+        if self.visited > self.max_visits:
+            raise fail(RefusalKind.CAPACITY, DETAIL_SCRATCH)
+        charge_steps(self.steps[], self.charged[], 1)
+        if _ref_class(self.v[], self.nodes[], node) == K_TVAR:
+            self.words[].append(node)
+            return False
+        return True
 
 
 def type_params[V: CheckView](v: V, mut s: Scratch, t: Ref) raises CheckFail -> Int:
@@ -714,24 +758,18 @@ def type_params[V: CheckView](v: V, mut s: Scratch, t: Ref) raises CheckFail -> 
         How many type variables were pushed.
 
     Raises:
-        CheckFail: `LIMIT`; `STORAGE`.
+        CheckFail: `LIMIT`; `CAPACITY`; `STORAGE`.
     """
-    s.comp += 1
-    var seen = TAG_KEY | (s.comp & 0xFFFF_FFFF)
     var first = len(s.words)
-    var rs = len(s.refs)
-    s.refs.append(t)
-    while len(s.refs) > rs:
-        var n = s.refs.pop()
-        if s.memo.get(seen, n) != UInt64.MAX:
-            continue
-        s.memo.put(seen, n, 0)
-        s.charge(1)
-        if t_class(v, s, n) == K_TVAR:
-            s.words.append(n)
-            continue
-        var count = t_arity(v, s, n)
-        # Children go on the stack last first, so the leftmost is entered next.
-        for i in range(count - 1, -1, -1):
-            s.refs.append(t_child(v, s, n, i))
+    var max_visits = s.graph_visit_budget(extra_per_visit=8)
+    var graph = _RefGraphView(v, s.nodes, s.ops)
+    var visitor = _TypeParamsVisitor(v, s.nodes, s.steps, s.charged, s.words, max_visits)
+    try:
+        dag_visit_memoized(graph, t, visitor, s.graph_visit_scratch)
+        s.room()
+    except e:
+        s.words.shrink(first)
+        s.graph_visit_scratch.clear()
+        raise e
+    s.graph_visit_scratch.clear()
     return len(s.words) - first

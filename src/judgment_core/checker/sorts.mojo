@@ -328,15 +328,15 @@ def _key_join(mut s: Scratch, a: List[UInt64], a0: Int, an: Int, b: List[UInt64]
     return out^
 
 
-def _key_add(v: DagCheckView, mut s: Scratch, key: List[UInt64], e: UInt32) raises CheckFail -> List[UInt64]:
-    # The key one relation further: joined with H(e)'s vector.
+def _key_add_slice(v: DagCheckView, mut s: Scratch, key: List[UInt64], k0: Int, kn: Int, e: UInt32) raises CheckFail -> List[UInt64]:
+    # The key one relation further: joined with H(e)'s vector, without copying the parent key.
     var other = List[UInt64]()
     var h = th_after(v, s, e)
     var n = th_count(v, s, h)
     s.charge(UInt64(n))
     for i in range(n):
         other.append(th_entry(v, s, h, i))
-    return _key_join(s, key, 0, len(key), other, 0, len(other))
+    return _key_join(s, key, k0, kn, other, 0, len(other))
 
 
 def _key_le(mut s: Scratch, a: List[UInt64], a0: Int, an: Int, b: List[UInt64], b0: Int, bn: Int) raises CheckFail -> Bool:
@@ -353,16 +353,18 @@ def _key_le(mut s: Scratch, a: List[UInt64], a0: Int, an: Int, b: List[UInt64], 
     return True
 
 
-def _with(mut s: Scratch, rels: List[UInt32], e: UInt32) raises CheckFail -> List[UInt32]:
+def _with_slice(mut s: Scratch, rels: List[UInt32], r0: Int, rn: Int, e: UInt32) raises CheckFail -> List[UInt32]:
     # A path's relations with e appended; charged per element copied.
-    s.charge(UInt64(len(rels) + 1))
-    var out = rels.copy()
+    s.charge(UInt64(rn + 1))
+    var out = List[UInt32](capacity=rn + 1)
+    for i in range(rn):
+        out.append(rels[r0 + i])
     out.append(e)
     return out^
 
 
-def _dominated(mut s: Scratch, ps: _PathSet, by_class: Dict[Int, List[Int]], c: UInt32, key: List[UInt64],
-               uses: Bool) raises CheckFail -> Bool:
+def _dominated_slice(mut s: Scratch, ps: _PathSet, by_class: Dict[Int, List[Int]], c: UInt32,
+                     key: List[UInt64], k0: Int, kn: Int, uses: Bool) raises CheckFail -> Bool:
     # Whether a recorded state at c with the same `uses` has a key included in this one's.
     var at = by_class.get(Int(c))
     if not at:
@@ -370,35 +372,118 @@ def _dominated(mut s: Scratch, ps: _PathSet, by_class: Dict[Int, List[Int]], c: 
     for k in at.value():
         var p = ps.out[k]
         s.charge(1)
-        if p.uses == uses and _key_le(s, ps.flat, p.start, p.count, key, 0, len(key)):
+        if p.uses == uses and _key_le(s, ps.flat, p.start, p.count, key, k0, kn):
             return True
     return False
+
+
+struct _WalkFrame(Movable):
+    var c: UInt32
+    var path_idx: Int
+    var own_key: List[UInt64]
+    var own_rels: List[UInt32]
+    var uses: Bool
+    var depth: Int
+    var entered: Bool
+    var sup_idx: Int
+    var nsup: Int
+    var rel_loaded: Bool
+    var rel_list: List[UInt32]
+    var rel_idx: Int
+
+    def __init__(
+        out self,
+        c: UInt32,
+        path_idx: Int,
+        var own_key: List[UInt64],
+        var own_rels: List[UInt32],
+        uses: Bool,
+        depth: Int,
+    ):
+        self.c = c
+        self.path_idx = path_idx
+        self.own_key = own_key^
+        self.own_rels = own_rels^
+        self.uses = uses
+        self.depth = depth
+        self.entered = False
+        self.sup_idx = 0
+        self.nsup = 0
+        self.rel_loaded = False
+        self.rel_list = List[UInt32]()
+        self.rel_idx = 0
 
 
 def _walk(v: DagCheckView, mut s: Scratch, t: UInt64, c: UInt32, key: List[UInt64], rels: List[UInt32], uses: Bool,
           mut ps: _PathSet, mut by_class: Dict[Int, List[Int]], depth: Int, must_use: UInt32) raises CheckFail:
     # Depth first, in operand order then commit order, over states (class, key, uses); a state dominated by a recorded
-    # one at its class is not recorded or expanded (`_path_set`).
-    s.charge(1)
-    if depth > _MAX_DEPTH:
-        raise fail(RefusalKind.LIMIT, DETAIL_DECL_FORM)
-    if _dominated(s, ps, by_class, c, key, uses):
-        return
-    s.charge(UInt64(len(key) + len(rels)))
-    var k = len(ps.out)
-    ps.out.append(_Path(c, len(ps.flat), len(key), len(ps.rflat), len(rels), uses))
-    ps.flat.extend(key[:])
-    ps.rflat.extend(rels[:])
-    var at = by_class.pop(Int(c), List[Int]())
-    at.append(k)
-    by_class[Int(c)] = at^
-    var nsup = Int(_op(v, c, 1))
-    for i in range(nsup):
-        _walk(v, s, t, _op(v, c, 2 + i), key, rels, uses, ps, by_class, depth + 1, must_use)
-    for e in _relations(v, s, c):
-        if in_theory(v, s, t, e):
-            _walk(v, s, t, _op(v, e, 1), _key_add(v, s, key, e), _with(s, rels, e), uses or e == must_use,
-                  ps, by_class, depth + 1, must_use)
+    # one at its class is not recorded or expanded (`_path_set`). Explicit stack (G2); superclass edges share their
+    # parent's recorded `ps.flat`/`ps.rflat` slice without copying.
+    var stack = List[_WalkFrame]()
+    stack.append(_WalkFrame(c, -1, key.copy(), rels.copy(), uses, depth))
+    while len(stack) > 0:
+        var top_idx = len(stack) - 1
+        if not stack[top_idx].entered:
+            s.charge(1)
+            if stack[top_idx].depth > _MAX_DEPTH:
+                raise fail(RefusalKind.LIMIT, DETAIL_DECL_FORM)
+            var fc = stack[top_idx].c
+            var fuses = stack[top_idx].uses
+            var src_idx = stack[top_idx].path_idx
+            var k = len(ps.out)
+            if src_idx >= 0:
+                var src = ps.out[src_idx]
+                if _dominated_slice(s, ps, by_class, fc, ps.flat, src.start, src.count, fuses):
+                    _ = stack.pop()
+                    continue
+                s.charge(UInt64(src.count + src.rcount))
+                ps.out.append(_Path(fc, src.start, src.count, src.rstart, src.rcount, fuses))
+            else:
+                if _dominated_slice(s, ps, by_class, fc, stack[top_idx].own_key, 0, len(stack[top_idx].own_key), fuses):
+                    _ = stack.pop()
+                    continue
+                var kn = len(stack[top_idx].own_key)
+                var rn = len(stack[top_idx].own_rels)
+                s.charge(UInt64(kn + rn))
+                ps.out.append(_Path(fc, len(ps.flat), kn, len(ps.rflat), rn, fuses))
+                ps.flat.extend(stack[top_idx].own_key[:])
+                ps.rflat.extend(stack[top_idx].own_rels[:])
+                stack[top_idx].own_key.clear()
+                stack[top_idx].own_rels.clear()
+            stack[top_idx].path_idx = k
+            var at = by_class.pop(Int(fc), List[Int]())
+            at.append(k)
+            by_class[Int(fc)] = at^
+            stack[top_idx].nsup = Int(_op(v, fc, 1))
+            stack[top_idx].entered = True
+        if stack[top_idx].sup_idx < stack[top_idx].nsup:
+            var i = stack[top_idx].sup_idx
+            stack[top_idx].sup_idx = i + 1
+            var next_c = _op(v, stack[top_idx].c, 2 + i)
+            var parent_path = stack[top_idx].path_idx
+            var next_uses = stack[top_idx].uses
+            var next_depth = stack[top_idx].depth + 1
+            stack.append(_WalkFrame(next_c, parent_path, List[UInt64](), List[UInt32](), next_uses, next_depth))
+            continue
+        if not stack[top_idx].rel_loaded:
+            stack[top_idx].rel_list = _relations(v, s, stack[top_idx].c)
+            stack[top_idx].rel_loaded = True
+        var pushed = False
+        while stack[top_idx].rel_idx < len(stack[top_idx].rel_list):
+            var e = stack[top_idx].rel_list[stack[top_idx].rel_idx]
+            stack[top_idx].rel_idx += 1
+            if in_theory(v, s, t, e):
+                var p = ps.out[stack[top_idx].path_idx]
+                var next_c = _op(v, e, 1)
+                var next_key = _key_add_slice(v, s, ps.flat, p.start, p.count, e)
+                var next_rels = _with_slice(s, ps.rflat, p.rstart, p.rcount, e)
+                var next_uses = stack[top_idx].uses or e == must_use
+                var next_depth = stack[top_idx].depth + 1
+                stack.append(_WalkFrame(next_c, -1, next_key^, next_rels^, next_uses, next_depth))
+                pushed = True
+                break
+        if not pushed:
+            _ = stack.pop()
 
 
 def _path_set(v: DagCheckView, mut s: Scratch, t: UInt64, c: UInt32, must_use: UInt32) raises CheckFail -> _PathSet:

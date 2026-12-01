@@ -32,20 +32,23 @@ structural, so a scratch node and the view node of the same structure
 agree. Every step is charged (G3).
 """
 from std.collections import Dict
+from std.memory import Pointer
 
+from fp.adt import GraphVisitor, dag_visit_memoized
 from termbank.dag import (
     DECL_CLASS, DECL_DEFINITION, DECL_INSTANCE_DEFINITION, DECL_LITERAL_KIND, DECL_OVERLOADED_CONSTANT,
     DECL_SPECIFICATION, DECL_TYPE_DEFINITION, T_NODE,
 )
 
 from ..checker_base import (
-    CheckFail, DETAIL_DECL_FORM, NO_REF, is_scratch, K_APPLY, K_BOUND, K_CONSTANT, K_LAMBDA, K_LITERAL, K_LOCAL,
-    K_TYPE_CONSTRUCTOR, NONE, OP_COUNT, Ref, RefusalKind, fail,
+    CheckFail, DETAIL_DECL_FORM, DETAIL_SCRATCH, NO_REF, is_scratch, K_APPLY, K_BOUND, K_CONSTANT, K_LAMBDA, K_LITERAL, K_LOCAL,
+    K_TYPE_CONSTRUCTOR, NONE, OP_COUNT, Ref, RefusalKind, fail, scratch_index,
 )
 from ..checker_engine import J_TYPES, constant_type, make_spine, new_map_job, subst_type, type_arity
 from ..checker_facts import th_after, th_count, th_entry, th_includes
+from ..checker_graph import _RefGraphView, _ref_head
 from ..checker_rules import class_alpha, class_body, class_statement
-from ..checker_scratch import Scratch
+from ..checker_scratch import SNode, Scratch, charge_steps
 from ..checker_terms import make_node, t_arity, t_child, t_head, t_payload, t_spooled, type_params
 from .dag_view import DagCheckView
 from .literal_kinds import KindLayout
@@ -268,6 +271,67 @@ def _unit_of_head(v: DagCheckView, h: UInt32) raises CheckFail -> Int:
     return -1
 
 
+struct _BodyTypesVisitor[
+    vo: ImmOrigin,
+    no: ImmOrigin,
+    so: MutOrigin,
+    co: MutOrigin,
+    ho: MutOrigin,
+    oo: MutOrigin,
+](GraphVisitor):
+    comptime Node = Ref
+    comptime Error = CheckFail
+
+    var v: Pointer[DagCheckView, Self.vo]
+    var nodes: Pointer[List[SNode], Self.no]
+    var steps: Pointer[UInt64, Self.so]
+    var charged: Pointer[UInt64, Self.co]
+    var have: Pointer[Dict[Int, Bool], Self.ho]
+    var out: Pointer[List[Ref], Self.oo]
+    var visited: UInt64
+    var max_visits: UInt64
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.vo] v: DagCheckView,
+        ref [Self.no] nodes: List[SNode],
+        ref [Self.so] steps: UInt64,
+        ref [Self.co] charged: UInt64,
+        ref [Self.ho] have: Dict[Int, Bool],
+        ref [Self.oo] out: List[Ref],
+        max_visits: UInt64,
+    ):
+        self.v = Pointer(to=v)
+        self.nodes = Pointer(to=nodes)
+        self.steps = Pointer(to=steps)
+        self.charged = Pointer(to=charged)
+        self.have = Pointer(to=have)
+        self.out = Pointer(to=out)
+        self.visited = 0
+        self.max_visits = max_visits
+
+    @always_inline
+    def visit(mut self, node: Ref) raises CheckFail -> Bool:
+        self.visited += 1
+        if self.visited > self.max_visits:
+            raise fail(RefusalKind.CAPACITY, DETAIL_SCRATCH)
+        var h = _ref_head(self.v[], self.nodes[], node)
+        if h == self.v[].core().tvar:
+            charge_steps(self.steps[], self.charged[], 1)
+            return False
+        var arity = (
+            UInt64(self.nodes[][scratch_index(node)].arity)
+            if is_scratch(node)
+            else UInt64(self.v[].node_arity(UInt32(node)))
+        )
+        charge_steps(self.steps[], self.charged[], 1 + arity)
+        if _unit_of_head(self.v[], h) != -1 and Int(node) not in self.have[]:
+            self.have[][Int(node)] = True
+            self.out[].append(node)
+        return True
+
+
 def body_items(v: DagCheckView, mut s: Scratch, sig: UInt32, body: Ref, mut out: List[Ref]) raises CheckFail:
     """A closed body's items (Definition Y-4): its instances of units' constants and of overloaded constants, and the
     types headed by a type definition in its binder types and its constants' instantiated types.
@@ -343,21 +407,17 @@ def body_items(v: DagCheckView, mut s: Scratch, sig: UInt32, body: Ref, mut out:
             raise fail(RefusalKind.MISMATCH, DETAIL_DECL_FORM)
         else:
             raise fail(RefusalKind.UNSUPPORTED, DETAIL_DECL_FORM)
-    var walked = Dict[Int, Bool]()
-    while len(types) > 0:
-        s.charge(1)
-        var t = types.pop()
-        if Int(t) in walked:
-            continue
-        walked[Int(t)] = True
-        var h = t_head(v, s, t)
-        if h == v.core().tvar:
-            continue
-        if _unit_of_head(v, h) != -1 and Int(t) not in have:
-            have[Int(t)] = True
-            out.append(t)
-        for i in range(t_arity(v, s, t)):
-            types.append(t_child(v, s, t, i))
+    s.graph_visit_scratch.clear()
+    var max_visits = s.graph_visit_budget(extra_per_visit=8)
+    var graph = _RefGraphView(v, s.nodes, s.ops)
+    var visitor = _BodyTypesVisitor(v, s.nodes, s.steps, s.charged, have, out, max_visits)
+    try:
+        for root in types:
+            charge_steps(visitor.steps[], visitor.charged[], 1)
+            dag_visit_memoized(graph, root, visitor, s.graph_visit_scratch, keep_memo=True)
+        s.room()
+    finally:
+        s.graph_visit_scratch.clear()
 
 
 # ------------------------------------------------------------------ matching and unification

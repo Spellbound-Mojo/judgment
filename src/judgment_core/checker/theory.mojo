@@ -53,7 +53,9 @@ reads a missing answer for a published signature as "no ACU operator"
 unpublished one.
 """
 from std.collections import Dict
+from std.memory import Pointer
 
+from fp.adt import GraphVisitor, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
     ANSWER_ACU_OPERATORS, ANSWER_BINDING, ANSWER_CARRIER, ANSWER_SIGNATURE, AnswerRow, DECL_ACU_OPERATOR, DECL_AXIOM, DECL_CONSTANT, DECL_DEFINITION, DECL_LITERAL_KIND,
@@ -63,18 +65,16 @@ from termbank.dag import (
 
 from ..checker_base import (
     CheckFail, DEP_HYP, DEP_LOCAL, DEP_SORT, DETAIL_ADMISSIBLE, DETAIL_SORTS, DETAIL_PREMISE, DETAIL_CHUNK, DETAIL_CONCLUSION, DETAIL_DECL_FORM, DETAIL_FREE_LOCALS,
-    DETAIL_HOME, DETAIL_LOOKUP_MISS, DETAIL_NOT_CANONICAL, DETAIL_NOT_PROP, DETAIL_SIGNATURE, DETAIL_TYPE, DETAIL_VISIBLE, FACT_CANONICAL,
+    DETAIL_HOME, DETAIL_LOOKUP_MISS, DETAIL_NOT_CANONICAL, DETAIL_NOT_PROP, DETAIL_SCRATCH, DETAIL_SIGNATURE, DETAIL_TYPE, DETAIL_VISIBLE, FACT_CANONICAL,
     FACT_PROP, FACT_TYPE, K_APPLY, K_BOUND, K_CONSTANT, K_LAMBDA, K_LITERAL, K_LOCAL, K_TVAR, K_TYPE_CONSTRUCTOR, NONE, NO_OPERAND, NO_REF, OP_ADD, OP_COUNT, OP_EQ, OP_MUL, Ref, Refusal, RefusalKind, T_DECL, T_DSET, T_THEORY, dep_id, dep_tag, fail, is_scratch,
 )
 from ..checker_engine import constant_type, make_spine, rebuild, sort_node_of, type_arity
+from ..checker_graph import _RefGraphView, _ref_head
 from ..checker_keys import statement_key
 from ..checker_facts import dset_count, dset_item, sort_unique_words, term_info, th_after, th_count, th_entry, th_equal, th_includes, th_join
 from ..checker_rules import class_alpha, produce_closure
-from ..checker_scratch import Scratch
+from ..checker_scratch import SNode, Scratch, charge_steps
 from ..checker_terms import make_bvar, make_node, t_arity, t_child, t_class, t_head, t_loose, type_params
-
-comptime TAG_CORE: UInt64 = 16 << 56
-"""Row-memo keys of the nodes a core declaration's walk has entered."""
 from .dag_view import DagCheckView, _fail
 from .overloading import Defining, add_defining, scan, unifiable, unit_count, unit_key, unit_lhs_body, unit_part
 from .sorts import ClassCache, check_class_relation, check_instance, check_merge
@@ -115,28 +115,72 @@ struct TheoryVerdict(Movable):
         return self.verdict^
 
 
+struct _CoreBeforeVisitor[vo: ImmOrigin, no: ImmOrigin, so: MutOrigin, co: MutOrigin](GraphVisitor):
+    comptime Node = Ref
+    comptime Error = CheckFail
+
+    var v: Pointer[DagCheckView, Self.vo]
+    var nodes: Pointer[List[SNode], Self.no]
+    var steps: Pointer[UInt64, Self.so]
+    var charged: Pointer[UInt64, Self.co]
+    var seg: UInt32
+    var pos: UInt32
+    var visited: UInt64
+    var max_visits: UInt64
+    var ok: Bool
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.vo] v: DagCheckView,
+        ref [Self.no] nodes: List[SNode],
+        ref [Self.so] steps: UInt64,
+        ref [Self.co] charged: UInt64,
+        seg: UInt32,
+        pos: UInt32,
+        max_visits: UInt64,
+    ):
+        self.v = Pointer(to=v)
+        self.nodes = Pointer(to=nodes)
+        self.steps = Pointer(to=steps)
+        self.charged = Pointer(to=charged)
+        self.seg = seg
+        self.pos = pos
+        self.visited = 0
+        self.max_visits = max_visits
+        self.ok = True
+
+    @always_inline
+    def should_stop(self) -> Bool:
+        return not self.ok
+
+    @always_inline
+    def visit(mut self, node: Ref) raises CheckFail -> Bool:
+        self.visited += 1
+        if self.visited > self.max_visits:
+            raise fail(RefusalKind.CAPACITY, DETAIL_SCRATCH)
+        charge_steps(self.steps[], self.charged[], 1)
+        var dd = self.v[].head_decl(_ref_head(self.v[], self.nodes[], node))
+        if dd != NONE and (self.v[].decl_segment(dd) != self.seg or self.v[].decl_position(dd) >= self.pos):
+            self.ok = False
+            return False
+        return True
+
+
 def _core_before(v: DagCheckView, mut s: Scratch, d: UInt32, t: Ref) raises CheckFail -> Bool:
     # For a declaration of the root theory's segment: every declaration the term's nodes name is earlier in that
     # segment. Homes always join the root theory, so they cannot say this for the logic core itself.
     var seg = v.decl_segment(d)
     var pos = v.decl_position(d)
-    s.comp += 1
-    var seen = TAG_CORE | (s.comp & 0xFFFF_FFFF)
-    var rs = len(s.refs)
-    s.refs.append(t)
-    while len(s.refs) > rs:
-        var n = s.refs.pop()
-        if s.memo.get(seen, n) != UInt64.MAX:
-            continue
-        s.memo.put(seen, n, 0)
-        s.charge(1)
-        var dd = v.head_decl(t_head(v, s, n))
-        if dd != NONE and (v.decl_segment(dd) != seg or v.decl_position(dd) >= pos):
-            s.refs.shrink(rs)
-            return False
-        for i in range(t_arity(v, s, n)):
-            s.refs.append(t_child(v, s, n, i))
-    return True
+    var max_visits = s.graph_visit_budget()
+    var graph = _RefGraphView(v, s.nodes, s.ops)
+    var visitor = _CoreBeforeVisitor(v, s.nodes, s.steps, s.charged, seg, pos, max_visits)
+    try:
+        dag_visit_memoized(graph, t, visitor, s.graph_visit_scratch)
+        s.room()
+    finally:
+        s.graph_visit_scratch.clear()
+    return visitor.ok
 
 
 def _in_core(v: DagCheckView, mut s: Scratch, d: UInt32) raises CheckFail -> Bool:

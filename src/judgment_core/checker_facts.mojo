@@ -32,6 +32,10 @@ nonzero count, and termbank enforces that at commit. The theory just after a dec
 is its parent with the declaration's segment counted up to it. A theory
 built in scratch is mapped to the view's row by one lookup, as nodes are.
 """
+from std.memory import Pointer
+
+from fp.adt import GraphFoldHandler, dag_fold
+
 from .checker_base import (
     CheckFail, Fact, FactKey, Info, NONE, NO_REF, Ref, RefusalKind, SCRATCH_BIT, fail, is_scratch,
     K_BOUND, K_LOCAL, K_LAMBDA, K_LET, K_APPLY, K_TVAR, K_CONSTANT, K_TYPE_CONSTRUCTOR, K_LITERAL, K_CLASS,
@@ -39,8 +43,9 @@ from .checker_base import (
     DETAIL_ILL_FORMED, DETAIL_TYPE, DETAIL_OPEN, DETAIL_BROKEN, DETAIL_SCRATCH, DETAIL_SCRATCH_ANSWER, DETAIL_CONTEXT, TAG_INFO,
     add_weight,
 )
+from .checker_graph import _RefGraphView, _ref_loose
 from .checker_view import CheckView
-from .checker_scratch import Scratch
+from .checker_scratch import MemoTable, SNode, Scratch
 from .checker_terms import t_head, t_arity, t_child, t_payload, t_loose, t_class, t_decl, is_type_ref, local_of, make_node
 from .checker_sets import dset_count, dset_item, th_count, th_entry
 from .checker_engine import instance_info, new_map_job, subst_type, rebuild, J_TYPES, _prepare, constant_type, type_arity
@@ -798,6 +803,81 @@ def _derive_all[V: CheckView](v: V, mut s: Scratch, sig: UInt32, t: Ref) raises 
             s.memo.put(TAG_SEEN_OPEN, n, 1)
 
 
+struct _WeightFold[
+    V: CheckView,
+    vo: ImmOrigin,
+    no: ImmOrigin,
+    co: ImmOrigin,
+    fo: ImmOrigin,
+    io: MutOrigin,
+    mo: MutOrigin,
+](GraphFoldHandler):
+    comptime Node = Ref
+    comptime Result = UInt64
+    comptime Error = CheckFail
+
+    var v: Pointer[Self.V, Self.vo]
+    var nodes: Pointer[List[SNode], Self.no]
+    var chunk: Pointer[MemoTable, Self.co]
+    var facts: Pointer[List[Fact], Self.fo]
+    var infos: Pointer[List[Info], Self.io]
+    var memo: Pointer[MemoTable, Self.mo]
+    var sig: UInt32
+
+    @always_inline
+    def __init__(
+        out self,
+        ref [Self.vo] v: Self.V,
+        ref [Self.no] nodes: List[SNode],
+        ref [Self.co] chunk: MemoTable,
+        ref [Self.fo] facts: List[Fact],
+        ref [Self.io] infos: List[Info],
+        ref [Self.mo] memo: MemoTable,
+        sig: UInt32,
+    ):
+        self.v = Pointer(to=v)
+        self.nodes = Pointer(to=nodes)
+        self.chunk = Pointer(to=chunk)
+        self.facts = Pointer(to=facts)
+        self.infos = Pointer(to=infos)
+        self.memo = Pointer(to=memo)
+        self.sig = sig
+
+    @always_inline
+    def enter(mut self, node: Ref, state: NoneType) raises CheckFail -> Optional[UInt64]:
+        var hit = self.memo[].get(TAG_WEIGHT, node)
+        if hit != UInt64.MAX:
+            return Optional(hit)
+        if _ref_loose(self.v[], self.nodes[], node) == 0:
+            var info_key = TAG_INFO | UInt64(self.sig)
+            var known = self.memo[].get(info_key, node)
+            if known != UInt64.MAX:
+                return Optional(self.infos[][Int(known)].weight)
+            if not is_scratch(node):
+                var logged = self.chunk[].get(UInt64(node), UInt64(self.sig))
+                if logged != UInt64.MAX:
+                    var info = _info_of(self.facts[][Int(logged)])
+                    self.infos[].append(info)
+                    self.memo[].put(info_key, node, UInt64(len(self.infos[]) - 1))
+                    return Optional(info.weight)
+                var published = self.v[].fact(UInt32(node), self.sig)
+                if published:
+                    var info = _info_of(published.value())
+                    self.infos[].append(info)
+                    self.memo[].put(info_key, node, UInt64(len(self.infos[]) - 1))
+                    return Optional(info.weight)
+        return None
+
+    @always_inline
+    def fold(mut self, node: Ref, state: NoneType, children: Span[UInt64, _]) raises CheckFail -> UInt64:
+        var w = UInt64(1 + len(children))
+        for cw in children:
+            w = add_weight(w, cw)
+        var clamped = min(w, UInt64.MAX - 1)
+        self.memo[].put(TAG_WEIGHT, node, clamped)
+        return clamped
+
+
 def _weight_of[V: CheckView](v: V, mut s: Scratch, sig: UInt32, n: Ref) raises CheckFail -> UInt64:
     # w(n) = 1 + arity + Σ w(child), saturating: a closed child's from its fact, an open one's by a memoized walk.
     if t_loose(v, s, n) == 0:
@@ -807,32 +887,9 @@ def _weight_of[V: CheckView](v: V, mut s: Scratch, sig: UInt32, n: Ref) raises C
     var hit = s.memo.get(TAG_WEIGHT, n)
     if hit != UInt64.MAX:
         return hit
-    var base = len(s.words)
-    s.words.append(n)
-    s.words.append(0)
-    while len(s.words) > base:
-        var phase = s.words.pop()
-        var x = s.words.pop()
-        if phase == 0:
-            if s.memo.get(TAG_WEIGHT, x) != UInt64.MAX:
-                continue
-            if t_loose(v, s, x) == 0 and _known(v, s, sig, x) >= 0:
-                continue
-            s.words.append(x)
-            s.words.append(1)
-            for i in range(t_arity(v, s, x)):
-                s.words.append(t_child(v, s, x, i))
-                s.words.append(0)
-            continue
-        var w = UInt64(1 + t_arity(v, s, x))
-        for i in range(t_arity(v, s, x)):
-            var child = t_child(v, s, x, i)
-            var cw = s.memo.get(TAG_WEIGHT, child)
-            if cw == UInt64.MAX:
-                cw = s.infos[_known(v, s, sig, child)].weight
-            w = add_weight(w, cw)
-        s.memo.put(TAG_WEIGHT, x, min(w, UInt64.MAX - 1))
-    return s.memo.get(TAG_WEIGHT, n)
+    var graph = _RefGraphView(v, s.nodes, s.ops)
+    var handler = _WeightFold(v, s.nodes, s.chunk, s.facts, s.infos, s.memo, sig)
+    return dag_fold(graph, n, handler)
 
 
 def _derive_one[V: CheckView](v: V, mut s: Scratch, sig: UInt32, t: Ref) raises CheckFail:

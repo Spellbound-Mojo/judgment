@@ -1,6 +1,6 @@
 # Capabilities and limits
 
-`judgment` v1.0.0 runs on **Linux (`linux-64`, `linux-aarch64`) and Apple
+`judgment` v1.0.1 runs on **Linux (`linux-64`, `linux-aarch64`) and Apple
 Silicon macOS (`osx-arm64`)** with Mojo 1.2.0 and Python 3. The Mojo
 implementation is not itself formally verified; the
 [trusted base](../architecture/trusted-base.md) states what soundness rests on.

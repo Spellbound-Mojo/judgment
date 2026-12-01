@@ -2,16 +2,88 @@
 from .errors import _classified_error
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphScratch, GraphVisitor, dag_visit_memoized
 from termbank import BankErrorKind, Budget
-from termbank.dag import CtxId, DeclId, NodeId, NONE, ProofId, PoolId, TheoryId, T_THEORY, T_NODE, T_POOL, T_HSET, T_DSET, T_LOCAL
+from termbank.dag import CtxId, DagView, DeclId, NodeId, NONE, ProofId, PoolId, TheoryId, T_THEORY, T_NODE, T_POOL, T_HSET, T_DSET, T_LOCAL
 from judgment_core import DagCheckView, FACT_CANONICAL, RefusalKind, Scratch, ScratchLimits, term_info, th_includes, member_answer
 from .errors import LibError, LibErrorKind, _charge, _kernel_error, from_check_fail
-from ._ws_state import _DagState
-from ._ws_rows import TypeExpr, _payload_local, _same
+from ._ws_state import _DagState, _DagSyntax
+from ._ws_rows import TypeExpr, _DagNodeWithLocalTypeGraphView, _SyntaxAllGraphView, _payload_local, _same
 from ._ws_terms import _live_row
 from ._ws_replay import _scope_theory
 from ._ws_handles import Expr, Frame, Step, _own
 from .ws_session import Session
+
+
+struct _PreflightVisitor[vo: ImmOrigin, bo: MutOrigin, sbo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var bank: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var session_budget: Pointer[Budget, Self.sbo]
+
+    def __init__(
+        out self,
+        bank: Pointer[DagView, Self.vo],
+        budget: Pointer[Budget, Self.bo],
+        session_budget: Pointer[Budget, Self.sbo],
+    ):
+        self.bank = bank
+        self.budget = budget
+        self.session_budget = session_budget
+
+    @always_inline
+    def visit(mut self, id: UInt32) raises LibError -> Bool:
+        # Root pop is prepaid once before traversal; each outgoing edge prepays both push and pop (2 units),
+        # matching the exact per-edge + per-pop accounting on shared DAGs.
+        var row = self.bank[].node(NodeId(id))
+        var cls = self.bank[].head_class(row.head)
+        if cls == 8:
+            var bytes = UInt64(self.bank[].pool_length(PoolId(UInt32(row.payload))))
+            self.budget[].charge(bytes)
+            self.session_budget[].charge(bytes)
+        var edge_cost = UInt64(row.arity) * 2
+        if cls == 1 and _payload_local(self.bank[], row.payload):
+            edge_cost += 2
+        if edge_cost > 0:
+            self.budget[].charge(edge_cost)
+            self.session_budget[].charge(edge_cost)
+        return True
+
+
+struct _ReceiptsVisitor[to: ImmOrigin, do: ImmOrigin, so: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var theory: Pointer[DagTheory, Self.to]
+    var session: Pointer[Session, Self.do]
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(
+        out self,
+        theory: Pointer[DagTheory, Self.to],
+        session: Pointer[Session, Self.do],
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.theory = theory
+        self.session = session
+        self.syntax = syntax
+        self.budget = budget
+
+    def visit(mut self, row: Int) raises LibError -> Bool:
+        if row < 0 or not self.syntax[][row].definition_dependencies:
+            return False
+        _charge(self.budget[])
+        var actual = self.syntax[][row].definition_args.copy()
+        if actual:
+            _charge(self.budget[], UInt64(len(actual.value()[])))
+            for argument in actual.value()[]:
+                self.theory[]._type(
+                    self.session[], TypeExpr(self.theory[]._state, argument.generation, argument.row), self.budget[]
+                )
+        _charge(self.budget[], UInt64(len(self.syntax[][row].args)) + 2)
+        return True
 
 
 struct DagTheory(ImplicitlyCopyable):
@@ -112,36 +184,16 @@ struct DagTheory(ImplicitlyCopyable):
     def _preflight(self, node: UInt32, mut budget: Budget) raises LibError:
         # Admit the physical DAG before a cold checker fact can derive it. This walk is
         # charged on cache hits too, so cache presence never changes acceptance (G1, G2).
-        _charge(budget)
-        self._state[].fmt_charge(1)
-        var pending: List[UInt32] = [node]
-        var seen = Dict[UInt32, Bool]()
+        _charge(budget, 2)
+        self._state[].fmt_charge(2)
         try:
             var bank = self._state[].ws[][].verified_view()
-            while len(pending):
-                budget.charge(1)
-                self._state[].budget.charge(1)
-                var id = pending.pop()
-                if id in seen:
-                    continue
-                seen[id] = True
-                var row = bank.node(NodeId(id))
-                if bank.head_class(row.head) == 8:
-                    var bytes = UInt64(bank.pool_length(PoolId(UInt32(row.payload))))
-                    budget.charge(bytes)
-                    self._state[].budget.charge(bytes)
-                budget.charge(UInt64(row.arity))
-                self._state[].budget.charge(UInt64(row.arity))
-                for i in range(Int(row.arity)):
-                    pending.append(bank.child(NodeId(id), i).index)
-                if bank.head_class(row.head) == 1:
-                    var local = _payload_local(bank, row.payload)
-                    if local:
-                        budget.charge(1)
-                        self._state[].budget.charge(1)
-                        pending.append(bank.local(local.value()).type.index)
+            var graph = _DagNodeWithLocalTypeGraphView(Pointer(to=bank))
+            var visitor = _PreflightVisitor(Pointer(to=bank), Pointer(to=budget), Pointer(to=self._state[].budget))
+            var scratch = GraphScratch[UInt8]()
+            dag_visit_memoized(graph, node, visitor, scratch)
         except error:
-            if error.kind == BankErrorKind.LIMIT:
+            if error._is_limit():
                 raise _classified_error(error, LibErrorKind.LIMIT, String(error))
             raise _kernel_error("reading query syntax admission: ", error)
 
@@ -208,29 +260,10 @@ struct DagTheory(ImplicitlyCopyable):
         if not st.syntax[root].definition_dependencies:
             return
         _charge(budget)
-        var pending: List[Int] = [root]
-        var seen = Dict[Int, Bool]()
-        while len(pending):
-            _charge(budget)
-            var row = pending.pop()
-            if row in seen:
-                continue
-            seen[row] = True
-            var actual = st.syntax[row].definition_args.copy()
-            if actual:
-                _charge(budget, UInt64(len(actual.value()[])))
-                for argument in actual.value()[]:
-                    self._type(d, TypeExpr(self._state, argument.generation, argument.row), budget)
-            _charge(budget, UInt64(len(st.syntax[row].args)) + 2)
-            var function = st.syntax[row].function
-            if function >= 0 and st.syntax[function].definition_dependencies:
-                pending.append(function)
-            var binder = st.syntax[row].binder
-            if binder >= 0 and st.syntax[binder].definition_dependencies:
-                pending.append(binder)
-            for child in st.syntax[row].args:
-                if st.syntax[child].definition_dependencies:
-                    pending.append(child)
+        var graph = _SyntaxAllGraphView(Pointer(to=st.syntax))
+        var visitor = _ReceiptsVisitor(Pointer(to=self), Pointer(to=d), Pointer(to=st.syntax), Pointer(to=budget))
+        var scratch = GraphScratch[UInt8]()
+        dag_visit_memoized(graph, root, visitor, scratch)
 
     def _expr(self, d: Session, expression: Expr, mut budget: Budget) raises LibError:
         self._check(d)

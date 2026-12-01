@@ -8,11 +8,12 @@ from .errors import _charge as _charge_work
 
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphScratch, GraphVisitor, dag_visit_memoized
 from termbank import Budget
 
 from .errors import LibError, LibErrorKind, _kernel_error
-from ._ws_state import _DagState, _begin, _rollback, _mark
-from ._ws_rows import TypeExpr, _node_type, _same
+from ._ws_state import _DagState, _DagSyntax, _begin, _rollback, _mark
+from ._ws_rows import TypeExpr, _SyntaxAllGraphView, _node_type, _same
 from ._ws_handles import Expr, Frame
 from .ws_session import Session
 from ._dag_derived import fresh_name, _instance, _lies_under
@@ -73,27 +74,41 @@ def _type_node(d: Session, t: Expr) raises LibError -> UInt32:
     return ty
 
 
+struct _MetaMentionsVisitor[so: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var budget: Pointer[Budget, Self.bo]
+    var local: UInt32
+    var found: Bool
+
+    def __init__(out self, syntax: Pointer[List[_DagSyntax], Self.so], budget: Pointer[Budget, Self.bo], local: UInt32):
+        self.syntax = syntax
+        self.budget = budget
+        self.local = local
+        self.found = False
+
+    @always_inline
+    def visit(mut self, r: Int) raises LibError -> Bool:
+        if self.found or r < 0:
+            return False
+        _charge(self.budget[])
+        if self.syntax[][r].local == self.local:
+            self.found = True
+            return False
+        return True
+
+
 def _mentions(d: Session, term: Expr, variable: Expr, mut budget: Budget) raises LibError -> Bool:
     # Whether the authored term mentions the variable's local; each shared row once.
     _charge(budget)
     ref st = d._state[]
     var local = st.syntax[variable._row].local
-    var seen = Dict[Int, Bool]()
-    var work: List[Int] = [term._row]
-    while len(work) > 0:
-        var r = work.pop()
-        if r < 0 or r in seen:
-            continue
-        _charge(budget)
-        seen[r] = True
-        ref syntax = st.syntax[r]
-        if syntax.local == local:
-            return True
-        work.append(syntax.function)
-        work.append(syntax.binder)
-        for a in syntax.args:
-            work.append(a)
-    return False
+    var graph = _SyntaxAllGraphView(Pointer(to=st.syntax))
+    var visitor = _MetaMentionsVisitor(Pointer(to=st.syntax), Pointer(to=budget), local)
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, term._row, visitor, scratch)
+    return visitor.found
 
 
 struct MetaStore(Movable):
@@ -256,27 +271,51 @@ struct MetaStore(Movable):
         self._trail.append(i)
 
 
+struct _AssignedOccurrencesVisitor[so: ImmOrigin, ao: ImmOrigin, no: MutOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var assigned: Pointer[Dict[UInt32, Int], Self.ao]
+    var needed: Pointer[Dict[Int, Bool], Self.no]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        assigned: Pointer[Dict[UInt32, Int], Self.ao],
+        needed: Pointer[Dict[Int, Bool], Self.no],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.syntax = syntax
+        self.assigned = assigned
+        self.needed = needed
+        self.budget = budget
+
+    @always_inline
+    def visit(mut self, r: Int) raises LibError -> Bool:
+        if r < 0:
+            return False
+        _charge(self.budget[])
+        ref row = self.syntax[][r]
+        var entry = self.assigned[].get(row.local)
+        if entry:
+            self.needed[][entry.value()] = True
+        _charge(self.budget[], UInt64(len(row.args)) + 2)
+        return True
+
+
 def _assigned_occurrences(d: Session, row: Int, assigned: Dict[UInt32, Int], mut needed: Dict[Int, Bool],
-                          mut seen: Dict[Int, Bool], mut budget: Budget) raises LibError:
+                          mut scratch: GraphScratch[UInt8], mut budget: Budget) raises LibError:
     # Authored rows preserve occurrences erased by canonicalization. Each shared
     # row/edge is charged once across the term and introduced replacement values.
-    var work: List[Int] = [row]
+    if row < 0:
+        return
     ref st = d._state[]
-    while len(work):
-        _charge(budget)
-        var r = work.pop()
-        if r < 0 or r in seen:
-            continue
-        seen[r] = True
-        ref syntax = st.syntax[r]
-        var entry = assigned.get(syntax.local)
-        if entry:
-            needed[entry.value()] = True
-        _charge(budget, UInt64(len(syntax.args)) + 2)
-        work.append(syntax.function)
-        work.append(syntax.binder)
-        for a in syntax.args:
-            work.append(a)
+    var graph = _SyntaxAllGraphView(Pointer(to=st.syntax))
+    var visitor = _AssignedOccurrencesVisitor(
+        Pointer(to=st.syntax), Pointer(to=assigned), Pointer(to=needed), Pointer(to=budget)
+    )
+    dag_visit_memoized(graph, row, visitor, scratch, keep_memo=True)
 
 
 def _expand(d: Session, store: MetaStore, t: Expr, mut budget: Budget) raises LibError -> Expr:
@@ -292,8 +331,8 @@ def _expand(d: Session, store: MetaStore, t: Expr, mut budget: Budget) raises Li
     if len(assigned) == 0:
         return t
     var needed = Dict[Int, Bool]()
-    var seen = Dict[Int, Bool]()
-    _assigned_occurrences(d, t._row, assigned, needed, seen, budget)
+    var scratch = GraphScratch[UInt8]()
+    _assigned_occurrences(d, t._row, assigned, needed, scratch, budget)
     var result = t
     for i in range(len(store._entries) - 1, -1, -1):
         _charge(budget)
@@ -301,7 +340,7 @@ def _expand(d: Session, store: MetaStore, t: Expr, mut budget: Budget) raises Li
         if i in needed and _mentions(d, result, entry.variable, budget):
             # Values can introduce earlier placeholders. Shadowing/rebinding may
             # erase a candidate, so retain the exact check on the current term.
-            _assigned_occurrences(d, entry.value.value()._row, assigned, needed, seen, budget)
+            _assigned_occurrences(d, entry.value.value()._row, assigned, needed, scratch, budget)
             result = _instance(d, result, entry.variable, entry.value.value()._row)
     return result
 

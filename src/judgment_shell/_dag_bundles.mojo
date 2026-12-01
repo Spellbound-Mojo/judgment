@@ -10,14 +10,15 @@ the constant's ACU operator declarations, in declaration order, whose declared i
 instance's, and its declared unit at those arguments must be the unit slot's constant.
 """
 from std.collections import Dict
+from fp.adt import GraphScratch, GraphVisitor, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
     DECL_ACU_OPERATOR, DECL_AXIOM, DECL_CLASS_RELATION, DECL_FACT, DECL_PROVEN, DeclId, NONE, T_DECL,
 )
 
 from .errors import LibError, LibErrorKind, _kernel_error
-from ._ws_state import _DagState, _begin, _fact_key, _rollback, _mark, _start, _undone, _failed
-from ._ws_rows import TypeExpr, _same, _settle
+from ._ws_state import _DagState, _DagSyntax, _begin, _fact_key, _rollback, _mark, _start, _undone, _failed
+from ._ws_rows import TypeExpr, _SyntaxGraphView, _same, _settle
 from ._ws_replay import _ensure_authored, _same_statement
 from ._ws_handles import Class, Declaration, Expr, Fact
 from .ws_session import Session
@@ -443,23 +444,44 @@ def _authored_if_stored(d: Session, fact: Fact) raises LibError:
             raise error^
 
 
-def _function_atoms(st: _DagState, row: Int, mut out: Dict[UInt32, Bool], mut budget: Budget) raises LibError:
+struct _FunctionAtomsVisitor[so: ImmOrigin, oo: MutOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var out: Pointer[Dict[UInt32, Bool], Self.oo]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        out_map: Pointer[Dict[UInt32, Bool], Self.oo],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.syntax = syntax
+        self.out = out_map
+        self.budget = budget
+
+    @always_inline
+    def visit(mut self, r: Int) raises LibError -> Bool:
+        if r < 0:
+            return False
+        self.budget[].charge(1)
+        ref row = self.syntax[][r]
+        if row.form == 1:
+            var f = row.function
+            if f >= 0 and self.syntax[][f].form == 0:
+                self.out[][self.syntax[][f].node] = True
+        return True
+
+
+def _function_atoms(st: _DagState, row: Int, mut out: Dict[UInt32, Bool], mut scratch: GraphScratch[UInt8],
+                    mut budget: Budget) raises LibError:
     # The nodes of the atoms applied as functions in an authored expression, each distinct row visited once.
-    var pending: List[Int] = [row]
-    var seen = Dict[Int, Bool]()
-    while len(pending) > 0:
-        var r = pending.pop()
-        if r < 0 or r in seen:
-            continue
-        seen[r] = True
-        budget.charge(1)
-        if st.syntax[r].form == 1:
-            var f = st.syntax[r].function
-            if f >= 0 and st.syntax[f].form == 0:
-                out[st.syntax[f].node] = True
-            pending.append(f)
-        for a in st.syntax[r].args:
-            pending.append(a)
+    if row < 0:
+        return
+    var graph = _SyntaxGraphView(Pointer(to=st.syntax))
+    var visitor = _FunctionAtomsVisitor(Pointer(to=st.syntax), Pointer(to=out), Pointer(to=budget))
+    dag_visit_memoized(graph, row, visitor, scratch, keep_memo=True)
 
 
 def _governed(d: Session, acu: Dict[UInt32, List[UInt32]], a: Int, b: Int,
@@ -467,9 +489,10 @@ def _governed(d: Session, acu: Dict[UInt32, List[UInt32]], a: Int, b: Int,
     # The function atoms of two authored expressions that are instances an ACU operator declaration governs, as
     # `acu_declaration` resolves them: a polymorphic constant is ACU at its declared instances only.
     var atoms = Dict[UInt32, Bool]()
+    var scratch = GraphScratch[UInt8]()
     try:
-        _function_atoms(d._state[], a, atoms, budget)
-        _function_atoms(d._state[], b, atoms, budget)
+        _function_atoms(d._state[], a, atoms, scratch, budget)
+        _function_atoms(d._state[], b, atoms, scratch, budget)
     except e:
         raise LibError(LibErrorKind.LIMIT, String("comparing statements: ", e))
     var governed = Dict[UInt32, Bool]()

@@ -5,8 +5,9 @@ from .errors import _classified_error, _is_context_scope
 from judgment_core import ErrorKind
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphScratch, GraphVisitor, dag_visit_memoized
 from termbank import Budget
-from termbank.dag import CtxId, DeclId, LocalId, NodeId, NONE, T_NODE
+from termbank.dag import CtxId, DagView, DeclId, LocalId, NodeId, NONE, T_NODE
 from termbank.dag import K_APPLY, K_BOUND, K_CONSTANT, K_LAMBDA, K_LET, K_LITERAL, K_LOCAL, K_TYPE_CONSTRUCTOR
 from judgment_core import RefusalKind, Scratch, ScratchLimits, statement_key
 from .errors import _kernel_error, LibError, LibErrorKind
@@ -15,8 +16,9 @@ from ._ws_state import (
     _OP_EQ, _OP_EXISTS, _OP_FORALL, _OP_IFF, _OP_IMP, _OP_LAMBDA, _OP_NOT, _OP_OR, _truncate,
 )
 from ._ws_rows import (
-    _arrow_node, _atom_row, _binary_syntax, _core_constant, _local_type, _node_locals, _node_type, _payload_local,
-    _pool, _predicate_row, _record, _reserved, _same, _token_row, TypeExpr, _variant_e, _variant_r,
+    _arrow_node, _atom_row, _binary_syntax, _core_constant, _DagNodeGraphView, _fmt_charge_budget, _local_type,
+    _node_locals, _node_locals_view, _node_type, _payload_local, _pool, _predicate_row, _record, _reserved, _same,
+    _SyntaxGraphView, _token_row, TypeExpr, _variant_e, _variant_r,
 )
 
 
@@ -186,6 +188,84 @@ def _copy_at(mut st: _DagState, original: Int, frame: UInt32) raises LibError ->
     return row
 
 
+struct _LiftScanVisitor[
+    so: ImmOrigin,
+    vo: ImmOrigin,
+    co: ImmOrigin,
+    oo: ImmOrigin,
+    bo: MutOrigin,
+    bdo: MutOrigin,
+    fo: MutOrigin,
+    fxo: MutOrigin,
+](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var view: Pointer[DagView, Self.vo]
+    var copy_original: Pointer[Dict[Int, Int], Self.co]
+    var own_chain: Pointer[Dict[Int, Bool], Self.oo]
+    var budget: Pointer[Budget, Self.bo]
+    var bound: Pointer[Dict[Int, Bool], Self.bdo]
+    var found: Pointer[List[Tuple[UInt32, Int]], Self.fo]
+    var fixed: Pointer[List[UInt32], Self.fxo]
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        view: Pointer[DagView, Self.vo],
+        copy_original: Pointer[Dict[Int, Int], Self.co],
+        own_chain: Pointer[Dict[Int, Bool], Self.oo],
+        budget: Pointer[Budget, Self.bo],
+        bound: Pointer[Dict[Int, Bool], Self.bdo],
+        found: Pointer[List[Tuple[UInt32, Int]], Self.fo],
+        fixed: Pointer[List[UInt32], Self.fxo],
+    ):
+        self.syntax = syntax
+        self.view = view
+        self.copy_original = copy_original
+        self.own_chain = own_chain
+        self.budget = budget
+        self.bound = bound
+        self.found = found
+        self.fixed = fixed
+
+    def visit(mut self, r: Int) raises LibError -> Bool:
+        if r < 0:
+            return False
+        _fmt_charge_budget(self.budget[], 1)
+        ref row = self.syntax[][r]
+        if row.form == 0:
+            var l = row.local
+            if l == NONE:
+                # An atom standing for a subterm: its node's locals are classified as a named row's are, except that
+                # a bound variable or a copy inside it cannot be replaced (the atom has no rows to rebuild), so it is
+                # skipped; an off-chain local is fixed.
+                var inside = List[UInt32]()
+                _node_locals_view(self.view[], self.budget[], row.node, inside)
+                for x in inside:
+                    if Int(x) in self.copy_original[]:
+                        continue
+                    var x_at = self.view[].local_frame(LocalId(x))
+                    if x_at and Int(x_at.value().index) not in self.own_chain[]:
+                        self.fixed[].append(x_at.value().index)
+                        self.fixed[].append(x)
+                return False
+            var origin = self.copy_original[].get(Int(l))
+            if origin:
+                self.found[].append((l, origin.value()))
+                return False
+            var at = self.view[].local_frame(LocalId(l))
+            if at and Int(at.value().index) in self.own_chain[]:
+                self.found[].append((l, r))
+            elif at:
+                self.fixed[].append(at.value().index)
+                self.fixed[].append(l)
+            return False
+        if row.form == 3 or row.form == 4 or row.form == 7:
+            self.bound[][Int(self.syntax[][row.binder].local)] = True
+        return True
+
+
 def _lift(mut st: _DagState, rows: List[Int], signature: UInt32 = NONE) raises LibError -> List[Int]:
     # The operands with every bound variable they hold free, or any copy of one, replaced by its copy on the chain of
     # the deepest fixed variable among them; unchanged when they hold no fixed variable. A bound variable is a local
@@ -203,51 +283,24 @@ def _lift(mut st: _DagState, rows: List[Int], signature: UInt32 = NONE) raises L
         f = parent
     _index_copies(st)
     # One walk of each distinct row: free atoms by kind, binders' locals not free.
-    var pending = rows.copy()
-    var seen = Dict[Int, Bool]()
     var bound = Dict[Int, Bool]()
     var found = List[Tuple[UInt32, Int]]()
     var fixed = List[UInt32]()
-    while len(pending):
-        var r = pending.pop()
-        if r < 0 or r in seen:
-            continue
-        seen[r] = True
-        st.fmt_charge(1)
-        var form = st.syntax[r].form
-        if form == 0:
-            var l = st.syntax[r].local
-            if l == NONE:
-                # An atom standing for a subterm: its node's locals are classified as a named row's are, except that
-                # a bound variable or a copy inside it cannot be replaced (the atom has no rows to rebuild), so it is
-                # skipped; an off-chain local is fixed.
-                var inside = List[UInt32]()
-                _node_locals(st, st.syntax[r].node, inside)
-                for x in inside:
-                    if Int(x) in st.tables.copy_original:
-                        continue
-                    var x_at = view.local_frame(LocalId(x))
-                    if x_at and Int(x_at.value().index) not in own_chain:
-                        fixed.append(x_at.value().index)
-                        fixed.append(x)
-                continue
-            var origin = st.tables.copy_original.get(Int(l))
-            if origin:
-                found.append((l, origin.value()))
-                continue
-            var at = view.local_frame(LocalId(l))
-            if at and Int(at.value().index) in own_chain:
-                found.append((l, r))
-            elif at:
-                fixed.append(at.value().index)
-                fixed.append(l)
-            continue
-        if form == 3 or form == 4 or form == 7:
-            bound[Int(st.syntax[st.syntax[r].binder].local)] = True
-        if form == 1:
-            pending.append(st.syntax[r].function)
-        for a in st.syntax[r].args:
-            pending.append(a)
+    var graph = _SyntaxGraphView(Pointer(to=st.syntax))
+    var visitor = _LiftScanVisitor(
+        Pointer(to=st.syntax),
+        Pointer(to=view),
+        Pointer(to=st.tables.copy_original),
+        Pointer(to=own_chain),
+        Pointer(to=st.budget),
+        Pointer(to=bound),
+        Pointer(to=found),
+        Pointer(to=fixed),
+    )
+    var scratch = GraphScratch[UInt8]()
+    for r in rows:
+        if r >= 0:
+            dag_visit_memoized(graph, r, visitor, scratch, keep_memo=True)
     # The deepest frame of the free fixed variables (a term's fixed locals lie on one chain).
     var deepest = UInt32(NONE)
     for i in range(0, len(fixed), 2):
@@ -476,25 +529,81 @@ def _label_op(label: String) raises LibError -> Int:
     raise LibError(LibErrorKind.KERNEL, String("an authored ", label, " the session cannot rebuild"))
 
 
+struct _MentionsVisitor[so: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var budget: Pointer[Budget, Self.bo]
+    var local: UInt32
+    var found: Bool
+
+    def __init__(out self, syntax: Pointer[List[_DagSyntax], Self.so], budget: Pointer[Budget, Self.bo], local: UInt32):
+        self.syntax = syntax
+        self.budget = budget
+        self.local = local
+        self.found = False
+
+    @always_inline
+    def visit(mut self, r: Int) raises LibError -> Bool:
+        if self.found or r < 0:
+            return False
+        _fmt_charge_budget(self.budget[], 1)
+        ref row = self.syntax[][r]
+        if row.form == 0:
+            if row.local == self.local:
+                self.found = True
+            return False
+        return True
+
+
 def _mentions(mut st: _DagState, row: Int, local: UInt32) raises LibError -> Bool:
     # Whether an authored expression mentions a variable: each shared row visited once, each visit charged.
-    var pending: List[Int] = [row]
-    var seen = Dict[Int, Bool]()
-    while len(pending):
-        var r = pending.pop()
-        if r in seen:
-            continue
-        seen[r] = True
-        st.fmt_charge(1)
-        if st.syntax[r].form == 0:
-            if st.syntax[r].local == local:
-                return True
-            continue
-        if st.syntax[r].form == 1:
-            pending.append(st.syntax[r].function)
-        for a in st.syntax[r].args:
-            pending.append(a)
-    return False
+    var graph = _SyntaxGraphView(Pointer(to=st.syntax))
+    var visitor = _MentionsVisitor(Pointer(to=st.syntax), Pointer(to=st.budget), local)
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, row, visitor, scratch)
+    return visitor.found
+
+
+struct _DeepestFreeVisitor[so: ImmOrigin, vo: ImmOrigin, bo: MutOrigin, oo: MutOrigin, bdo: MutOrigin](
+    GraphVisitor, Movable
+):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var view: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var occurring: Pointer[List[UInt32], Self.oo]
+    var bound: Pointer[Dict[Int, Bool], Self.bdo]
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        view: Pointer[DagView, Self.vo],
+        budget: Pointer[Budget, Self.bo],
+        occurring: Pointer[List[UInt32], Self.oo],
+        bound: Pointer[Dict[Int, Bool], Self.bdo],
+    ):
+        self.syntax = syntax
+        self.view = view
+        self.budget = budget
+        self.occurring = occurring
+        self.bound = bound
+
+    def visit(mut self, r: Int) raises LibError -> Bool:
+        if r < 0:
+            return False
+        _fmt_charge_budget(self.budget[], 1)
+        ref row = self.syntax[][r]
+        if row.form == 0:
+            if row.local != NONE:
+                self.occurring[].append(row.local)
+            else:
+                _node_locals_view(self.view[], self.budget[], row.node, self.occurring[])
+            return False
+        if row.form == 3 or row.form == 4 or row.form == 7:
+            self.bound[][Int(self.syntax[][row.binder].local)] = True
+        return True
 
 
 def _deepest_free(mut st: _DagState, rows: List[Int], exclude: List[UInt32]) raises LibError -> UInt32:
@@ -502,31 +611,22 @@ def _deepest_free(mut st: _DagState, rows: List[Int], exclude: List[UInt32]) rai
     # term's locals lie on one chain, so the deepest is the latest frame. Locals that a binder inside binds are not
     # free (a session's binders are distinct variables). Each shared row is visited once, each visit charged.
     var view = st.engine.w[].view()
-    var pending = rows.copy()
-    var seen = Dict[Int, Bool]()
     var occurring = List[UInt32]()
     var bound = Dict[Int, Bool]()
     for x in exclude:
         bound[Int(x)] = True
-    while len(pending):
-        var r = pending.pop()
-        if r < 0 or r in seen:
-            continue
-        seen[r] = True
-        st.fmt_charge(1)
-        var form = st.syntax[r].form
-        if form == 0:
-            if st.syntax[r].local != NONE:
-                occurring.append(st.syntax[r].local)
-            else:
-                _node_locals(st, st.syntax[r].node, occurring)
-            continue
-        if form == 3 or form == 4 or form == 7:
-            bound[Int(st.syntax[st.syntax[r].binder].local)] = True
-        if form == 1:
-            pending.append(st.syntax[r].function)
-        for a in st.syntax[r].args:
-            pending.append(a)
+    var graph = _SyntaxGraphView(Pointer(to=st.syntax))
+    var visitor = _DeepestFreeVisitor(
+        Pointer(to=st.syntax),
+        Pointer(to=view),
+        Pointer(to=st.budget),
+        Pointer(to=occurring),
+        Pointer(to=bound),
+    )
+    var scratch = GraphScratch[UInt8]()
+    for r in rows:
+        if r >= 0:
+            dag_visit_memoized(graph, r, visitor, scratch, keep_memo=True)
     var deepest = NONE
     for l in occurring:
         if Int(l) in bound:
@@ -815,6 +915,57 @@ def _attach_definition_args(mut st: _DagState, row: Int, var args: List[_DagType
     st.syntax[row].definition_args = ArcPointer(args^)
 
 
+struct _NodeUsableVisitor[vo: ImmOrigin, lo: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var limits: Pointer[Dict[UInt32, UInt32], Self.lo]
+    var budget: Pointer[Budget, Self.bo]
+    var frame_ctx: UInt32
+    var depth: UInt32
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        limits: Pointer[Dict[UInt32, UInt32], Self.lo],
+        budget: Pointer[Budget, Self.bo],
+        frame_ctx: UInt32,
+        depth: UInt32,
+    ):
+        self.view = view
+        self.limits = limits
+        self.budget = budget
+        self.frame_ctx = frame_ctx
+        self.depth = depth
+
+    def visit(mut self, n: UInt32) raises LibError -> Bool:
+        _fmt_charge_budget(self.budget[], 1)
+        var nr = self.view[].node(NodeId(n))
+        var cls = self.view[].head_class(nr.head)
+        if cls == K_LOCAL:
+            var l = _payload_local(self.view[], nr.payload)
+            if not l:
+                raise LibError.from_kind(ErrorKind.SCOPE, "SCOPE: the term mentions an unknown local")
+            var lf = self.view[].local_frame(l.value())
+            if not lf:
+                raise LibError.from_kind(ErrorKind.SCOPE, "SCOPE: the term mentions an unframed local")
+            var ld = self.view[].context(lf.value()).depth
+            var hops: UInt64 = 0
+            if ld > self.depth or self.view[].ancestor_at(CtxId(self.frame_ctx), ld, hops).index != lf.value().index:
+                _fmt_charge_budget(self.budget[], hops)
+                raise LibError.from_kind(ErrorKind.SCOPE, "SCOPE: the term mentions a variable outside the frame")
+            _fmt_charge_budget(self.budget[], hops)
+            return False
+        var d = self.view[].head(nr.head).decl
+        if d != NONE:
+            var dr = self.view[].decl(DeclId(d))
+            var lim = self.limits[].get(dr.segment.index)
+            if not lim or dr.position > lim.value():
+                raise LibError(LibErrorKind.SHAPE, "SHAPE: authored expression mentions a declaration outside the frame")
+        _fmt_charge_budget(self.budget[], UInt64(nr.arity))
+        return True
+
+
 def _node_usable_at_frame(mut st: _DagState, frame_ctx: UInt32, root: UInt32) raises LibError:
     var view = st.ws[][].verified_view()
     var ctx_row = view.context(CtxId(frame_ctx))
@@ -826,39 +977,10 @@ def _node_usable_at_frame(mut st: _DagState, frame_ctx: UInt32, root: UInt32) ra
     for i in range(t_count):
         var entry = view.theory_entry(theory, i)
         limits[entry[0].index] = entry[1]
-    var seen = Dict[UInt32, Bool]()
-    var stack: List[UInt32] = [root]
-    while len(stack):
-        var n = stack.pop()
-        if n in seen:
-            continue
-        st.fmt_charge(1)
-        seen[n] = True
-        var nr = view.node(NodeId(n))
-        var cls = view.head_class(nr.head)
-        if cls == K_LOCAL:
-            var l = _payload_local(view, nr.payload)
-            if not l:
-                raise LibError.from_kind(ErrorKind.SCOPE, "SCOPE: the term mentions an unknown local")
-            var lf = view.local_frame(l.value())
-            if not lf:
-                raise LibError.from_kind(ErrorKind.SCOPE, "SCOPE: the term mentions an unframed local")
-            var ld = view.context(lf.value()).depth
-            var hops: UInt64 = 0
-            if ld > depth or view.ancestor_at(CtxId(frame_ctx), ld, hops).index != lf.value().index:
-                st.fmt_charge(hops)
-                raise LibError.from_kind(ErrorKind.SCOPE, "SCOPE: the term mentions a variable outside the frame")
-            st.fmt_charge(hops)
-            continue
-        var d = view.head(nr.head).decl
-        if d != NONE:
-            var dr = view.decl(DeclId(d))
-            var lim = limits.get(dr.segment.index)
-            if not lim or dr.position > lim.value():
-                raise LibError(LibErrorKind.SHAPE, "SHAPE: authored expression mentions a declaration outside the frame")
-        st.fmt_charge(UInt64(nr.arity))
-        for i in range(Int(nr.arity)):
-            stack.append(view.child(NodeId(n), i).index)
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var visitor = _NodeUsableVisitor(Pointer(to=view), Pointer(to=limits), Pointer(to=st.budget), frame_ctx, depth)
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, root, visitor, scratch)
 
 
 def _rebuild_apply(mut st: _DagState, sig: UInt32, children: List[UInt32]) raises LibError -> UInt32:

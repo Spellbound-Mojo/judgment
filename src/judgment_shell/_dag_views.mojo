@@ -19,7 +19,7 @@ from .errors import _classified_error
 from .errors import _is_limit
 from std.collections import Dict
 from std.memory import ArcPointer
-from std.utils import Variant
+from fp.adt import Cases, GraphScratch, GraphVisitor, dag_visit_memoized
 
 from termbank import Budget
 from termbank.dag import (
@@ -33,7 +33,7 @@ from .errors import LibError, LibErrorKind, _case, _kernel_error
 from .errors import _charge
 from ._dag_theory import DagTheory
 from ._ws_state import _DagState, _DagTypeSyntax, _pool_string, _rollback, _start, _failed
-from ._ws_rows import TypeExpr, _record, _refuse_reserved, _variant_r, _payload_local, _atom_row, _pool, _same, _settle
+from ._ws_rows import TypeExpr, _DagNodeGraphView, _record, _refuse_reserved, _variant_r, _payload_local, _atom_row, _pool, _same, _settle
 from ._ws_terms import _live_row
 from ._ws_handles import Declaration, Expr, Frame, _FRAME_FIX
 from .ws_session import Session
@@ -141,10 +141,12 @@ comptime _Constant = Tuple[DagHead, List[TypeExpr]]
 comptime _Apply = Tuple[Expr, List[Expr]]
 comptime _Lambda = Tuple[TypeExpr, String]
 comptime _Literal = Tuple[Declaration, Optional[LiteralValue]]
-comptime _TermData = Variant[_Constant, _Apply, _Lambda, TypeExpr, DagLocal, _Literal]
+comptime _TermCases = Cases[_Constant, _Apply, _Lambda, TypeExpr, DagLocal, _Literal]
+comptime _TermData = _TermCases.Subject
 comptime _Variable = Tuple[String, List[Declaration]]
 comptime _Arrow = Tuple[TypeExpr, TypeExpr]
-comptime _TypeData = Variant[_Variable, _Arrow, _Constant]
+comptime _TypeCases = Cases[_Variable, _Arrow, _Constant]
+comptime _TypeData = _TypeCases.Subject
 
 
 @fieldwise_init
@@ -178,17 +180,8 @@ struct TermView(Movable):
         Returns:
             One of the named tags.
         """
-        if self._data.isa[_Constant]():
-            return Self.CONSTANT
-        if self._data.isa[_Apply]():
-            return Self.APPLY
-        if self._data.isa[_Lambda]():
-            return Self.LAMBDA
-        if self._data.isa[TypeExpr]():
-            return Self.LET
-        if self._data.isa[DagLocal]():
-            return Self.LOCAL
-        return Self.LITERAL
+        comptime assert _TermCases.count == 6 and _TermCases.Case[0] == _Constant and _TermCases.Case[5] == _Literal
+        return UInt8(_TermCases.tag(self._data))
 
     def constant(self) raises LibError -> ref[self._data] Tuple[DagHead, List[TypeExpr]]:
         """The `CONSTANT` payload.
@@ -329,11 +322,8 @@ struct TypeView(Movable):
         Returns:
             One of the named tags.
         """
-        if self._data.isa[_Variable]():
-            return Self.VARIABLE
-        if self._data.isa[_Arrow]():
-            return Self.ARROW
-        return Self.CONSTRUCTOR
+        comptime assert _TypeCases.count == 3 and _TypeCases.Case[0] == _Variable and _TypeCases.Case[2] == _Constant
+        return UInt8(_TypeCases.tag(self._data))
 
     def variable(self) raises LibError -> ref[self._data] Tuple[String, List[Declaration]]:
         """The `VARIABLE` payload.
@@ -555,42 +545,71 @@ def _let_child(mut st: _DagState, node: UInt32, mut budget: Budget, signature: U
     return _child_term(st, view, view.child(NodeId(node), 1).index, budget, signature)
 
 
+struct _FrameHoldsLocalsVisitor[vo: ImmOrigin, bo: MutOrigin, sbo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var frame: UInt32
+    var depth: UInt32
+    var budget: Pointer[Budget, Self.bo]
+    var session_budget: Pointer[Budget, Self.sbo]
+    var held: Bool
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        frame: UInt32,
+        depth: UInt32,
+        budget: Pointer[Budget, Self.bo],
+        session_budget: Pointer[Budget, Self.sbo],
+    ):
+        self.view = view
+        self.frame = frame
+        self.depth = depth
+        self.budget = budget
+        self.session_budget = session_budget
+        self.held = True
+
+    @always_inline
+    def visit(mut self, node: UInt32) raises LibError -> Bool:
+        if not self.held:
+            return False
+        self.budget[].charge(1)
+        self.session_budget[].charge(1)
+        var row = self.view[].node(NodeId(node))
+        if row.flags & LOCAL_FLAG == 0:
+            return False
+        if self.view[].head_class(row.head) == K_LOCAL:
+            var l = _payload_local(self.view[], row.payload)
+            if not l:
+                self.held = False
+                return False
+            var f = self.view[].local_frame(l.value())
+            if not f:
+                self.held = False
+                return False
+            var d = self.view[].context(f.value()).depth
+            if d > self.depth or self.view[].ancestor_at(CtxId(self.frame), d).index != f.value().index:
+                self.held = False
+            return False
+        self.budget[].charge(UInt64(row.arity))
+        self.session_budget[].charge(UInt64(row.arity))
+        return True
+
+
 def _frame_holds_locals(mut st: _DagState, node: UInt32, frame: UInt32, mut budget: Budget) raises LibError -> Bool:
     # Whether every local of the term is fixed on the frame's chain: a
     # walk of the term's distinct nodes that mention a local (their LOCAL_FLAG), one unit of the session's allowance
     # each, and one ancestor lookup per local.
     var view = st.ws[][].view()
     var depth = view.context(CtxId(frame)).depth
-    var seen = Dict[Int, Bool]()
     budget.charge(1)
     st.budget.charge(1)
-    var stack: List[UInt32] = [node]
-    while len(stack):
-        budget.charge(1)
-        st.budget.charge(1)
-        var n = stack.pop()
-        if Int(n) in seen:
-            continue
-        seen[Int(n)] = True
-        var row = view.node(NodeId(n))
-        if row.flags & LOCAL_FLAG == 0:
-            continue
-        if view.head_class(row.head) == K_LOCAL:
-            var l = _payload_local(view, row.payload)
-            if not l:
-                return False
-            var f = view.local_frame(l.value())
-            if not f:
-                return False
-            var d = view.context(f.value()).depth
-            if d > depth or view.ancestor_at(CtxId(frame), d).index != f.value().index:
-                return False
-            continue
-        budget.charge(UInt64(row.arity))
-        st.budget.charge(UInt64(row.arity))
-        for i in range(Int(row.arity)):
-            stack.append(view.child(NodeId(n), i).index)
-    return True
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var visitor = _FrameHoldsLocalsVisitor(Pointer(to=view), frame, depth, Pointer(to=budget), Pointer(to=st.budget))
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, node, visitor, scratch)
+    return visitor.held
 
 
 def _term_layer(state: ArcPointer[_DagState], node: UInt32, signature: UInt32, mut shape: String, mut budget: Budget) raises LibError -> Optional[_TermData]:

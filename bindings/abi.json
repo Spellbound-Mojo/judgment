@@ -1,6 +1,6 @@
 {
  "abi_version": 6,
- "generator_hash": "be1a8c3d2ce5dafd",
+ "generator_hash": "93df10785f9862a4",
  "statuses": {
   "OK": 0,
   "ERROR": 1,
@@ -37166,7 +37166,7 @@
    "reason": "internal constructor (rule)"
   },
   {
-   "key": "ProofRecipe.__init__(ArcPointer[_DagState], ArcPointer[_DagRecipeNode], UInt64)",
+   "key": "ProofRecipe.__init__(ArcPointer[_DagState], Indirect[_DagRecipe], UInt64)",
    "reason": "internal constructor (rule)"
   },
   {

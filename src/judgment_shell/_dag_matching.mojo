@@ -37,13 +37,17 @@ from .errors import _charge as _charge_work
 from std.collections import Dict
 from std.memory import ArcPointer
 from std.sys import get_defined_string
+from fp.adt import GraphScratch, GraphVisitor, dag_visit_memoized
 from termbank import Budget
-from termbank.dag import DECL_ACU_OPERATOR, DeclId, CtxId, DSetId, TheoryId, LocalId, NONE, NodeId, T_DECL
+from termbank.dag import DagView, DECL_ACU_OPERATOR, DeclId, CtxId, DSetId, TheoryId, LocalId, NONE, NodeId, T_DECL
 from judgment_core import Scratch, ScratchLimits, compare_refs
 
 from .errors import LibError, LibErrorKind, _kernel_error
-from ._ws_state import _DagState, _begin, _failure, _rollback, _start, _undone
-from ._ws_rows import TypeExpr, _payload_local, _base_context, _local_type, _node_type, _pool, _same, _settle
+from ._ws_state import _DagState, _DagSyntax, _begin, _failure, _rollback, _start, _undone
+from ._ws_rows import (
+    TypeExpr, _DagNodeGraphView, _SyntaxAllGraphView, _payload_local, _base_context, _local_type, _node_type, _pool,
+    _same, _settle,
+)
 from ._ws_terms import (
     _TypeSubst, _deepest_free, _rebind, _rebase_type_context, _subst_row, _subst_type_node, _subst_type_row,
     _substitute_all,
@@ -157,21 +161,45 @@ def _row(d: Session, node: UInt32) raises LibError -> _Row:
         raise _kernel_error("reading the bank: ", e)
 
 
+struct _FirstOrderVisitor[vo: ImmOrigin, varo: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var variables: Pointer[Dict[UInt32, Int], Self.varo]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        variables: Pointer[Dict[UInt32, Int], Self.varo],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.view = view
+        self.variables = variables
+        self.budget = budget
+
+    @always_inline
+    def visit(mut self, node: UInt32) raises LibError -> Bool:
+        _charge(self.budget[])
+        var r = self.view[].node(NodeId(node))
+        _charge(self.budget[], UInt64(r.arity))
+        if self.view[].head_class(r.head) == K_APPLY and r.arity > 0:
+            if self.view[].child(NodeId(node), 0).index in self.variables[]:
+                raise LibError(LibErrorKind.UNSUPPORTED, "A pattern variable occurs in function position")
+        return True
+
+
 def _first_order(d: Session, term: UInt32, variables: Dict[UInt32, Int], mut budget: Budget) raises LibError:
-    var work: List[UInt32] = [term]
-    var seen = Dict[UInt32, Bool]()
-    while len(work):
-        _charge(budget)
-        var node = work.pop()
-        if node in seen:
-            continue
-        seen[node] = True
-        var r = _row(d, node)
-        _charge(budget, UInt64(r.arity))
-        if r.cls == K_APPLY and r.arity > 0 and r.children[0] in variables:
-            raise LibError(LibErrorKind.UNSUPPORTED, "A pattern variable occurs in function position")
-        for c in r.children:
-            work.append(c)
+    var view = d._state[].ws[][].view()
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var visitor = _FirstOrderVisitor(Pointer(to=view), Pointer(to=variables), Pointer(to=budget))
+    var scratch = GraphScratch[UInt8]()
+    try:
+        dag_visit_memoized(graph, term, visitor, scratch)
+    except e:
+        if e.kind == LibErrorKind.UNSUPPORTED or e.kind == LibErrorKind.LIMIT:
+            raise e^
+        raise _kernel_error("reading the bank: ", e)
 
 
 def _composite(mut st: _DagState, node: UInt32) raises LibError -> Bool:
@@ -187,85 +215,106 @@ def _composite(mut st: _DagState, node: UInt32) raises LibError -> Bool:
     return Int(n.arity) != st.engine.instance_arity(UInt64(n.head.index), st.work)
 
 
+struct _AuthoredPatternVisitor[so: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var state: ArcPointer[_DagState]
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(
+        out self,
+        state: ArcPointer[_DagState],
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.state = state.copy()
+        self.syntax = syntax
+        self.budget = budget
+
+    def visit(mut self, r: Int) raises LibError -> Bool:
+        if r < 0:
+            return False
+        _charge(self.budget[])
+        ref row = self.syntax[][r]
+        if row.form == 0:
+            if row.local != NONE:
+                return False
+            var composite: Bool
+            try:
+                composite = _composite(self.state[], row.node)
+            except e:
+                raise _kernel_error("reading the pattern: ", e)
+            if composite:
+                raise LibError(LibErrorKind.SHAPE, "A pattern must be authored syntax: an atom stands for a composite term")
+            return False
+        return True
+
+
 def _authored(d: Session, row: Int, mut budget: Budget) raises LibError:
     # The pattern's rebuilding follows its authored rows: an atom must be a leaf (a variable, a literal, a constant or
     # a constant's instance), never a composite node a view handed out.
+    if row < 0:
+        return
     ref st = d._state[]
-    var work: List[Int] = [row]
-    var seen = Dict[Int, Bool]()
-    var composite = False
-    var failed = False
-    var cause = Optional[LibError]()
-    while len(work) and not composite:
-        _charge(budget)
-        var r = work.pop()
-        if r < 0 or r in seen:
-            continue
-        seen[r] = True
-        var form = st.syntax[r].form
-        if form == 0:
-            if st.syntax[r].local != NONE:
-                continue
-            try:
-                composite = _composite(st, st.syntax[r].node)
-            except e:
-                failed = True
-                cause = _kernel_error("", e)
-                break
-            continue
-        if form == 1:
-            work.append(st.syntax[r].function)
-        if form == 3 or form == 4 or form == 7:
-            work.append(st.syntax[r].binder)
-        for a in st.syntax[r].args:
-            work.append(a)
-    if failed:
-        raise _kernel_error("reading the pattern: ", cause.value())
-    if composite:
-        raise LibError(LibErrorKind.SHAPE, "A pattern must be authored syntax: an atom stands for a composite term")
+    var graph = _SyntaxAllGraphView(Pointer(to=st.syntax))
+    var visitor = _AuthoredPatternVisitor(d._state, Pointer(to=st.syntax), Pointer(to=budget))
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, row, visitor, scratch)
+
+
+struct _FrameForVisitor[vo: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var local_head: UInt32
+    var deepest: UInt32
+    var depth: Int
+
+    def __init__(out self, view: Pointer[DagView, Self.vo], budget: Pointer[Budget, Self.bo], local_head: UInt32):
+        self.view = view
+        self.budget = budget
+        self.local_head = local_head
+        self.deepest = NONE
+        self.depth = -1
+
+    @always_inline
+    def visit(mut self, n: UInt32) raises LibError -> Bool:
+        _charge(self.budget[])
+        var r = self.view[].node(NodeId(n))
+        if (r.flags & LOCAL_FLAG) == 0:
+            return False
+        if r.head.index == self.local_head:
+            var l = _payload_local(self.view[], r.payload)
+            if l:
+                var f = self.view[].local_frame(l.value())
+                if f:
+                    var k = Int(self.view[].context(f.value()).depth)
+                    if k > self.depth:
+                        self.depth = k
+                        self.deepest = f.value().index
+            return False
+        return True
 
 
 def _frame_for(d: Session, node: UInt32, mut budget: Budget, fallback: Optional[Frame] = None) raises LibError -> Frame:
     # The deepest frame of the term's locals (they lie on one chain), or the base frame for a term without locals: the
     # frame its binders are opened over.
-    var work: List[UInt32] = [node]
-    var seen = Dict[UInt32, Bool]()
-    var deepest = NONE
-    var depth = -1
-    var failed = False
-    var cause = Optional[LibError]()
-    while len(work):
-        _charge(budget)
-        var n = work.pop()
-        if n in seen:
-            continue
-        seen[n] = True
-        try:
-            var view = d._state[].ws[][].view()
-            var r = view.node(NodeId(n))
-            if (r.flags & LOCAL_FLAG) == 0:
-                continue
-            if r.head.index == view.core().local:
-                var l = _payload_local(view, r.payload)
-                if l:
-                    var f = view.local_frame(l.value())
-                    if f:
-                        var k = Int(view.context(f.value()).depth)
-                        if k > depth:
-                            depth = k
-                            deepest = f.value().index
-                continue
-            for i in range(Int(r.arity)):
-                work.append(view.child(NodeId(n), i).index)
-        except e:
-            failed = True
-            cause = _kernel_error("", e)
-            break
-    if failed:
-        raise _kernel_error("reading the bank: ", cause.value())
-    if deepest == NONE:
+    var view = d._state[].ws[][].view()
+    var local_head = view.core().local
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var visitor = _FrameForVisitor(Pointer(to=view), Pointer(to=budget), local_head)
+    var scratch = GraphScratch[UInt8]()
+    try:
+        dag_visit_memoized(graph, node, visitor, scratch)
+    except e:
+        if e.kind == LibErrorKind.LIMIT:
+            raise e^
+        raise _kernel_error("reading the bank: ", e)
+    if visitor.deepest == NONE:
         return fallback.value() if fallback else d.base()
-    return Frame(d._state, d._state[].epoch, deepest, _FRAME_BASE, -1, False, False)
+    return Frame(d._state, d._state[].epoch, visitor.deepest, _FRAME_BASE, -1, False, False)
 
 
 def _captured_frame(d: Session, source: Frame, selected: Frame, mut budget: Budget) raises LibError -> Frame:
@@ -294,26 +343,52 @@ def _captured_frame(d: Session, source: Frame, selected: Frame, mut budget: Budg
     return Frame(d._state, st.epoch, made, _FRAME_BASE, -1, source._local, source._local)
 
 
+struct _MentionsNodeVisitor[vo: ImmOrigin, lo: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var locals: Pointer[Dict[UInt32, Bool], Self.lo]
+    var budget: Pointer[Budget, Self.bo]
+    var found: Bool
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        locals: Pointer[Dict[UInt32, Bool], Self.lo],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.view = view
+        self.locals = locals
+        self.budget = budget
+        self.found = False
+
+    @always_inline
+    def visit(mut self, n: UInt32) raises LibError -> Bool:
+        if self.found:
+            return False
+        _charge(self.budget[])
+        if n in self.locals[]:
+            self.found = True
+            return False
+        var r = self.view[].node(NodeId(n))
+        return (r.flags & LOCAL_FLAG) != 0
+
+
 def _mentions(d: Session, node: UInt32, locals: Dict[UInt32, Bool], mut budget: Budget) raises LibError -> Bool:
     # Whether a term mentions one of the local nodes: the nodes holding a local are walked once each.
     if len(locals) == 0:
         return False
-    var work: List[UInt32] = [node]
-    var seen = Dict[UInt32, Bool]()
-    while len(work):
-        _charge(budget)
-        var n = work.pop()
-        if n in seen:
-            continue
-        seen[n] = True
-        if n in locals:
-            return True
-        var r = _row(d, n)
-        if not r.locals:
-            continue
-        for c in r.children:
-            work.append(c)
-    return False
+    var view = d._state[].ws[][].view()
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var visitor = _MentionsNodeVisitor(Pointer(to=view), Pointer(to=locals), Pointer(to=budget))
+    var scratch = GraphScratch[UInt8]()
+    try:
+        dag_visit_memoized(graph, node, visitor, scratch)
+    except e:
+        if e.kind == LibErrorKind.LIMIT:
+            raise e^
+        raise _kernel_error("reading the bank: ", e)
+    return visitor.found
 
 
 def _type_handle(d: Session, node: UInt32) raises LibError -> TypeExpr:

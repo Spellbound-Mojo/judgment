@@ -289,10 +289,6 @@ trait OperandVisitor:
 def visit_operand[V: OperandVisitor](operand: Operand, mut visitor: V) raises V.Err -> V.Out:
     """Dispatch a recipe operand to a typed visitor.
 
-    The arms test the forms in their declaration order, which compile-time
-    assertions fix, so the last form needs no test and no form reaches
-    another's method.
-
     Parameters:
         V: Visitor implementing `OperandVisitor`.
 
@@ -311,25 +307,25 @@ def visit_operand[V: OperandVisitor](operand: Operand, mut visitor: V) raises V.
     comptime assert L.Case[0] == RecipeStepRef and L.Case[1] == TermArg and L.Case[2] == TypeArg and L.Case[3] == DeclArg and L.Case[4] == LocalArg, "the arms follow the forms' order"
     comptime assert L.Case[5] == HypArg and L.Case[6] == ContextArg and L.Case[7] == DeclList and L.Case[8] == TermPath and L.Case[9] == TermPaths, "the arms follow the forms' order"
     ref form = operand._data
-    if form.isa[RecipeStepRef]():
+    var tag = form.tag()
+    if tag == 0:
         return visitor.step(form[RecipeStepRef])
-    if form.isa[TermArg]():
+    if tag == 1:
         return visitor.term(form[TermArg])
-    if form.isa[TypeArg]():
+    if tag == 2:
         return visitor.type_(form[TypeArg])
-    if form.isa[DeclArg]():
+    if tag == 3:
         return visitor.decl(form[DeclArg])
-    if form.isa[LocalArg]():
+    if tag == 4:
         return visitor.local(form[LocalArg])
-    if form.isa[HypArg]():
+    if tag == 5:
         return visitor.hyp(form[HypArg])
-    if form.isa[ContextArg]():
+    if tag == 6:
         return visitor.context(form[ContextArg])
-    if form.isa[DeclList]():
+    if tag == 7:
         return visitor.decls(form[DeclList])
-    if form.isa[TermPath]():
+    if tag == 8:
         return visitor.position(form[TermPath])
-    # The asserts above leave this form only.
     return visitor.positions(form[TermPaths])
 
 
@@ -372,8 +368,9 @@ struct Operand(Copyable):
         Returns:
             One of the named operand tags.
         """
-        var read = _DagOperandTag()
-        return visit_operand(self, read)
+        comptime L = Choice[RecipeOperandForm].Layer
+        comptime assert L.count == 10 and L.Case[0] == RecipeStepRef and L.Case[9] == TermPaths
+        return UInt8(self._data.tag())
 
     def form(self) -> ref[self._data] Choice[RecipeOperandForm]:
         """Borrow the operand's form, for `isa` and `[C]`.
@@ -626,46 +623,6 @@ struct Operand(Copyable):
         return _form[TermPaths](self._data, "Operand.POSITIONS").paths
 
 
-struct _DagOperandTag(OperandVisitor):
-    """An operand's tag."""
-
-    comptime Out = UInt8
-    comptime Err = Never
-
-    def __init__(out self):
-        pass
-
-    def step(mut self, form: RecipeStepRef) -> UInt8:
-        return Operand.STEP
-
-    def term(mut self, form: TermArg) -> UInt8:
-        return Operand.TERM
-
-    def type_(mut self, form: TypeArg) -> UInt8:
-        return Operand.TYPE
-
-    def decl(mut self, form: DeclArg) -> UInt8:
-        return Operand.DECL
-
-    def local(mut self, form: LocalArg) -> UInt8:
-        return Operand.LOCAL
-
-    def hyp(mut self, form: HypArg) -> UInt8:
-        return Operand.HYP
-
-    def context(mut self, form: ContextArg) -> UInt8:
-        return Operand.CONTEXT
-
-    def decls(mut self, form: DeclList) -> UInt8:
-        return Operand.DECLS
-
-    def position(mut self, form: TermPath) -> UInt8:
-        return Operand.POSITION
-
-    def positions(mut self, form: TermPaths) -> UInt8:
-        return Operand.POSITIONS
-
-
 @fieldwise_init
 struct RuleStep(Copyable):
     """A `RecipeStep` applying one checker rule, by its `RuleTag`, through the session's method for it."""
@@ -780,20 +737,9 @@ struct RecipeStep(Copyable):
         Returns:
             One of the named step tags.
         """
-        ref f = self._data
-        if f.isa[RuleStep]():
-            return Self.RULE
-        if f.isa[TheoremStep]():
-            return Self.THEOREM
-        if f.isa[CiteStep]():
-            return Self.CITE
-        if f.isa[StoredStep]():
-            return Self.STORED
-        if f.isa[DerivedStep]():
-            return Self.DERIVED
-        if f.isa[CertificateStep]():
-            return Self.CERTIFICATE
-        return Self.SEARCH
+        comptime L = Choice[RecipeStepForm].Layer
+        comptime assert L.count == 7 and L.Case[0] == RuleStep and L.Case[6] == SearchStep
+        return UInt8(self._data.tag())
 
     def form(self) -> ref[self._data] Choice[RecipeStepForm]:
         """Borrow the step's form, for `isa` and `[C]`.

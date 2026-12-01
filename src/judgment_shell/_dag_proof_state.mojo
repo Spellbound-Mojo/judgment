@@ -4,21 +4,23 @@ public face; `_dag_proof_core`, `_dag_proof_rules` and `_dag_proof_infer` hold i
 """
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import GraphFoldHandler, GraphScratch, GraphVisitor, dag_fold, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
-    NONE, ANSWER_SIGNATURE, AnswerKey, AnswerRow, CtxId, DeclId, HeadId, LocalId, NodeId, PoolId, ProofId, TheoryId,
-    DECL_DEFINITION, DECL_PROVEN, T_DECL,
+    NONE, ANSWER_SIGNATURE, AnswerKey, AnswerRow, CtxId, DagView, DeclId, HeadId, LocalId, NodeId, PoolId, ProofId,
+    TheoryId, DECL_DEFINITION, DECL_PROVEN, T_DECL,
 )
 from termbank.dag import K_LOCAL
 
 from ._authored_format import format_syntax, format_type
 from .errors import LibError, LibErrorKind, _kernel_error
 from ._ws_state import (
-    _DagState, _OP_APPLY, _OP_EQ, _OP_NOT, _begin, _fact_key, _failure, _rollback, _DagTypeSyntax, _pool_string, _mark,
-    _undone, _failed,
+    _DagState, _DagSyntax, _DagTypeArgument, _OP_APPLY, _OP_EQ, _OP_NOT, _begin, _fact_key, _failure, _rollback,
+    _DagTypeSyntax, _pool_string, _mark, _undone, _failed,
 )
 from ._ws_rows import (
-    TypeExpr, _record, _refuse_reserved, _variant_r, _payload_local, _atom_row, _node_type, _pool, _settle,
+    TypeExpr, _DagNodeWithLocalTypeGraphView, _SyntaxAllGraphView, _SyntaxGraphView, _TypeSyntaxGraphView,
+    _fmt_charge_budget, _record, _refuse_reserved, _variant_r, _payload_local, _atom_row, _node_type, _pool, _settle,
     _free_locals,
 )
 from ._ws_terms import (
@@ -33,6 +35,69 @@ from ._dag_derived import (
     _cases, _contradiction, exists_elim, exists_intro, iff_intro, iff_left, iff_right, move_to, not_intro,
     _rewrite,
 )
+
+
+struct _MissingDeclVisitor[vo: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var theory: TheoryId
+    var missing_head: UInt32
+
+    def __init__(out self, view: Pointer[DagView, Self.vo], budget: Pointer[Budget, Self.bo], theory: TheoryId):
+        self.view = view
+        self.budget = budget
+        self.theory = theory
+        self.missing_head = NONE
+
+    @always_inline
+    def visit(mut self, n: UInt32) raises LibError -> Bool:
+        if self.missing_head != NONE:
+            return False
+        _fmt_charge_budget(self.budget[], 1)
+        var node = self.view[].node(NodeId(n))
+        var d = self.view[].head(node.head).decl
+        if d != NONE and not self.view[].visible(self.theory, DeclId(d)):
+            self.missing_head = node.head.index
+            return False
+        self.budget[].charge(UInt64(node.arity) + 1)
+        return True
+
+
+struct _RigidNodesVisitor[vo: ImmOrigin, oo: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var own: Pointer[Dict[UInt32, Bool], Self.oo]
+    var budget: Pointer[Budget, Self.bo]
+    var tvar: UInt32
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        own: Pointer[Dict[UInt32, Bool], Self.oo],
+        budget: Pointer[Budget, Self.bo],
+        tvar: UInt32,
+    ):
+        self.view = view
+        self.own = own
+        self.budget = budget
+        self.tvar = tvar
+
+    def visit(mut self, n: UInt32) raises LibError -> Bool:
+        _fmt_charge_budget(self.budget[], 1)
+        var node = self.view[].node(NodeId(n))
+        if node.head.index == self.tvar:
+            if n not in self.own[]:
+                var pool = PoolId(UInt32(node.payload))
+                var bytes = self.view[].pool_length(pool)
+                _fmt_charge_budget(self.budget[], UInt64(bytes) * 4 + 1)
+                if _pool_string(self.view[], pool).startswith(_PARAM_PREFIX):
+                    raise LibError(LibErrorKind.SHAPE, "type parameter is outside its owning proof scope")
+            return False
+        self.budget[].charge(UInt64(node.arity) + 1)
+        return True
 
 
 # A goal's status.
@@ -546,36 +611,22 @@ struct _DagProofState(Movable):
             raise _kernel_error("reading the frame's theory: ", err)
         if theory.index == st.engine.theory:
             return String()
-        var missing_head = UInt32(NONE)
         var pending: List[UInt32] = [root]
         if authored >= 0:
             pending = _authored_roots(st, authored)
-        var seen = Dict[Int, Bool]()
-        while len(pending):
-            st.fmt_charge(1)
-            var n = pending.pop()
-            if Int(n) in seen:
-                continue
-            seen[Int(n)] = True
-            try:
-                var view = st.engine.w[].view()
-                var node = view.node(NodeId(n))
-                var d = view.head(node.head).decl
-                if d != NONE and not view.visible(theory, DeclId(d)):
-                    missing_head = node.head.index
-                else:
-                    # This block reads BankError-raising views; its catch below promotes budget LIMIT directly.
-                    st.budget.charge(UInt64(node.arity) + 1)
-                    for i in range(Int(node.arity)):
-                        pending.append(view.child(NodeId(n), i).index)
-                    if view.head_class(node.head) == K_LOCAL:
-                        var local = _payload_local(view, node.payload)
-                        if local:
-                            pending.append(view.local(local.value()).type.index)
-            except err:
-                raise _failed(st, err, String("reading the expression's declarations: ", err))
-            if missing_head != NONE:
-                break
+        var missing_head = UInt32(NONE)
+        try:
+            var view = st.engine.w[].view()
+            var graph = _DagNodeWithLocalTypeGraphView(Pointer(to=view))
+            var visitor = _MissingDeclVisitor(Pointer(to=view), Pointer(to=st.budget), theory)
+            var scratch = GraphScratch[UInt8]()
+            for n in pending:
+                if visitor.missing_head != NONE:
+                    break
+                dag_visit_memoized(graph, n, visitor, scratch, keep_memo=True)
+            missing_head = visitor.missing_head
+        except err:
+            raise _failed(st, err, String("reading the expression's declarations: ", err))
         if missing_head == NONE:
             return String()
         try:
@@ -665,38 +716,17 @@ struct _DagProofState(Movable):
         var own = Dict[UInt32, Bool]()
         for t in self.params:
             own[st.types[t._row].node] = True
-        var seen = Dict[UInt32, Bool]()
-        while len(pending):
-            st.fmt_charge(1)
-            var n = pending.pop()
-            if n in seen:
-                continue
-            seen[n] = True
-            var parameter = False
-            var bytes = 0
-            try:
-                var view = st.engine.w[].view()
-                var node = view.node(NodeId(n))
-                if node.head.index == view.core().tvar:
-                    parameter = n not in own
-                    if parameter:
-                        bytes = view.pool_length(PoolId(UInt32(node.payload)))
-                else:
-                    # Keep the charge in the same BankError domain as the view reads, then classify it below.
-                    st.budget.charge(UInt64(node.arity) + 1)
-                    for i in range(Int(node.arity)):
-                        pending.append(view.child(NodeId(n), i).index)
-                    if view.head_class(node.head) == K_LOCAL:
-                        var local = _payload_local(view, node.payload)
-                        if local:
-                            pending.append(view.local(local.value()).type.index)
-            except err:
-                raise _failed(st, err, String("reading the type variables: ", err))
-            if not parameter:
-                continue
-            st.fmt_charge(UInt64(bytes) * 4 + 1)
-            if _is_param(self.session, n):
-                raise LibError(LibErrorKind.SHAPE, "type parameter is outside its owning proof scope")
+        try:
+            var view = st.engine.w[].view()
+            var graph = _DagNodeWithLocalTypeGraphView(Pointer(to=view))
+            var visitor = _RigidNodesVisitor(Pointer(to=view), Pointer(to=own), Pointer(to=st.budget), view.core().tvar)
+            var scratch = GraphScratch[UInt8]()
+            for n in pending:
+                dag_visit_memoized(graph, n, visitor, scratch, keep_memo=True)
+        except err:
+            if err.kind == LibErrorKind.SHAPE:
+                raise err^
+            raise _failed(st, err, String("reading the type variables: ", err))
 
     def _proposition(self, e: Expr, frame: Frame) raises LibError:
         # An expression of this session, of this proof's type parameters, in scope at the
@@ -902,41 +932,72 @@ def _term_type(state: ArcPointer[_DagState], node: UInt32) raises LibError -> UI
     return t
 
 
+struct _AuthoredRootsVisitor[so: ImmOrigin, to: ImmOrigin, bo: MutOrigin, ro: MutOrigin, do: MutOrigin](
+    GraphVisitor, Movable
+):
+    comptime Node = Int
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var types: Pointer[List[_DagTypeSyntax], Self.to]
+    var budget: Pointer[Budget, Self.bo]
+    var roots: Pointer[List[UInt32], Self.ro]
+    var def_args: Pointer[List[_DagTypeArgument], Self.do]
+    var include_definition_args: Bool
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        types: Pointer[List[_DagTypeSyntax], Self.to],
+        budget: Pointer[Budget, Self.bo],
+        roots: Pointer[List[UInt32], Self.ro],
+        def_args: Pointer[List[_DagTypeArgument], Self.do],
+        include_definition_args: Bool,
+    ):
+        self.syntax = syntax
+        self.types = types
+        self.budget = budget
+        self.roots = roots
+        self.def_args = def_args
+        self.include_definition_args = include_definition_args
+
+    def visit(mut self, r: Int) raises LibError -> Bool:
+        if r < 0:
+            return False
+        _fmt_charge_budget(self.budget[], 1)
+        ref row = self.syntax[][r]
+        _fmt_charge_budget(self.budget[], UInt64(len(row.args)) + 4)
+        self.roots[].append(row.node)
+        if row.type_id >= 0:
+            self.roots[].append(self.types[][row.type_id].node)
+        if self.include_definition_args and row.definition_args:
+            var count = len(row.definition_args.value()[])
+            _fmt_charge_budget(self.budget[], UInt64(count))
+            for i in range(count):
+                self.def_args[].append(row.definition_args.value()[][i])
+        return True
+
+
 def _authored_roots(mut st: _DagState, row: Int, include_definition_args: Bool = False) raises LibError -> List[UInt32]:
     # All checked nodes/types retained in authored syntax, even when its root erased them. Row edges decrease;
     # memoization bounds sharing, with visits and the complete child staging charged before allocation (G2/G3).
     # Definition actuals contribute rigid ownership, but unused ones add no declaration visibility.
     st.fmt_charge(1)
-    var pending: List[Int] = [row]
-    var seen = Dict[Int, Bool]()
     var roots = List[UInt32]()
-    while len(pending):
-        st.fmt_charge(1)
-        var r = pending.pop()
-        if r in seen:
-            continue
-        seen[r] = True
-        st.fmt_charge(UInt64(len(st.syntax[r].args)) + 4)
-        roots.append(st.syntax[r].node)
-        var kind = st.syntax[r].type_id
-        if kind >= 0:
-            roots.append(st.types[kind].node)
-        if include_definition_args and st.syntax[r].definition_args:
-            var count = len(st.syntax[r].definition_args.value()[])
-            st.fmt_charge(UInt64(count))
-            for i in range(count):
-                # Detach only the small row/generation receipt before authentication mutably borrows st.
-                var actual = st.syntax[r].definition_args.value()[][i]
-                _require_definition_argument(st, actual)
-                roots.append(st.types[actual.row].node)
-        var binder = st.syntax[r].binder
-        if binder >= 0:
-            pending.append(binder)
-        var function = st.syntax[r].function
-        if function >= 0:
-            pending.append(function)
-        for child in st.syntax[r].args:
-            pending.append(child)
+    var def_args = List[_DagTypeArgument]()
+    var graph = _SyntaxAllGraphView(Pointer(to=st.syntax))
+    var visitor = _AuthoredRootsVisitor(
+        Pointer(to=st.syntax),
+        Pointer(to=st.types),
+        Pointer(to=st.budget),
+        Pointer(to=roots),
+        Pointer(to=def_args),
+        include_definition_args,
+    )
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, row, visitor, scratch)
+    for actual in def_args:
+        _require_definition_argument(st, actual)
+        roots.append(st.types[actual.row].node)
     return roots^
 
 
@@ -1277,36 +1338,40 @@ def _revision_token(identity: Int, goal: Int, revision: UInt64) -> UInt64:
     return ((UInt64(identity) & 0xFFFFFF) << 40) | ((UInt64(goal) & 0xFFFFF) << 20) | (revision & 0xFFFFF)
 
 
+struct _TypeDataFold(GraphFoldHandler, Movable):
+    comptime Node = Int
+    comptime Result = TypeData
+    comptime Error = LibError
+    var state: ArcPointer[_DagState]
+
+    def __init__(out self, state: ArcPointer[_DagState]):
+        self.state = state.copy()
+
+    def enter(mut self, node: Int, state: NoneType) raises LibError -> Optional[TypeData]:
+        self.state[].fmt_charge(1)
+        if len(self.state[].types[node].args):
+            # Described by its display text, which does not resolve (TypeData has no applied constructors).
+            return Optional(TypeData.name(format_type(self.state[], node)))
+        if self.state[].types[node].domain >= 0:
+            return None
+        if self.state[].types[node].label == "Prop":
+            return Optional(TypeData.prop())
+        var label = format_type(self.state[], node)
+        if label.byte_length() == 0:
+            raise LibError(LibErrorKind.SHAPE, "a type has no displayed name")
+        self.state[].fmt_charge(UInt64(label.byte_length()))
+        return Optional(TypeData.name(label))
+
+    def fold(mut self, node: Int, state: NoneType, children: Span[TypeData, _]) raises LibError -> TypeData:
+        self.state[].fmt_charge(1)
+        return TypeData.arrow(children[0], children[1])
+
+
 def _type_data(state: ArcPointer[_DagState], root: Int) raises LibError -> TypeData:
     # The description of an authored type with its displayed names.
-    var pending: List[Tuple[Int, Bool]] = [(root, False)]
-    var results = List[TypeData]()
-    while len(pending):
-        state[].fmt_charge(1)
-        var item = pending.pop()
-        if len(state[].types[item[0]].args):
-            # Described by its display text, which does not resolve (TypeData has no applied constructors).
-            results.append(TypeData.name(format_type(state[], item[0])))
-            continue
-        var domain = state[].types[item[0]].domain
-        if domain >= 0:
-            if not item[1]:
-                pending.append((item[0], True))
-                pending.append((state[].types[item[0]].codomain, False))
-                pending.append((domain, False))
-                continue
-            var codomain = results.pop()
-            var argument = results.pop()
-            results.append(TypeData.arrow(argument, codomain))
-        elif state[].types[item[0]].label == "Prop":
-            results.append(TypeData.prop())
-        else:
-            var label = format_type(state[], item[0])
-            if label.byte_length() == 0:
-                raise LibError(LibErrorKind.SHAPE, "a type has no displayed name")
-            state[].fmt_charge(UInt64(label.byte_length()))
-            results.append(TypeData.name(label))
-    return results.pop()
+    var graph = _TypeSyntaxGraphView(Pointer(to=state[].types))
+    var handler = _TypeDataFold(state)
+    return dag_fold(graph, root, handler)
 
 
 def _numeral_data(label: String) -> Optional[ExprData]:
@@ -1347,64 +1412,60 @@ def _numeral_data(label: String) -> Optional[ExprData]:
     return ExprData.integer(-num if negative else num)
 
 
-def _expr_data(state: ArcPointer[_DagState], root: Int) raises LibError -> ExprData:
-    # The description of authored syntax with the names, numerals, and symbols it displays.
-    var pending: List[Tuple[Int, Bool]] = [(root, False)]
-    var results = List[ExprData]()
-    while len(pending):
-        state[].fmt_charge(1)
-        var item = pending.pop()
-        var node = state[].syntax[item[0]].copy()
-        var form = node.form
-        if form == 0:
-            state[].fmt_charge(UInt64(node.label.byte_length()))
-            if node.numeric:
-                var numeral = _numeral_data(node.label)
+struct _ExprDataFold(GraphFoldHandler, Movable):
+    comptime Node = Int
+    comptime Result = ExprData
+    comptime Error = LibError
+    var state: ArcPointer[_DagState]
+
+    def __init__(out self, state: ArcPointer[_DagState]):
+        self.state = state.copy()
+
+    def enter(mut self, node: Int, state: NoneType) raises LibError -> Optional[ExprData]:
+        _fmt_charge_budget(self.state[].budget, 1)
+        ref row = self.state[].syntax[node]
+        if row.form == 0:
+            _fmt_charge_budget(self.state[].budget, UInt64(row.label.byte_length()))
+            if row.numeric:
+                var numeral = _numeral_data(row.label)
                 if numeral:
-                    results.append(numeral.value())
-                    continue
-            results.append(ExprData.name(node.label))
-            continue
-        if not item[1]:
-            pending.append((item[0], True))
-            for i in range(len(node.args) - 1, -1, -1):
-                pending.append((node.args[i], False))
-            if form == 1:
-                pending.append((node.function, False))
-            continue
+                    return Optional(numeral.value())
+            return Optional(ExprData.name(row.label))
+        return None
+
+    def fold(mut self, node: Int, state: NoneType, children: Span[ExprData, _]) raises LibError -> ExprData:
+        self.state[].fmt_charge(1)
+        var row = self.state[].syntax[node].copy()
+        var form = row.form
         if form == 1:
-            var args = List[ExprData]()
-            for i in range(len(node.args)):
-                args.append(results[len(results) - len(node.args) + i])
-            for _ in range(len(node.args)):
-                _ = results.pop()
-            var function = results.pop()
-            results.append(ExprData.app(function, args))
-        elif form == 2:
-            var right = results.pop()
-            var left = results.pop()
-            results.append(ExprData.infix(node.label, left, right))
-        elif form == 5:
-            var base = results.pop()
-            var exp_str = String(node.label[byte=2:]) if node.label.startswith("**") else node.label
+            var args = List[ExprData](capacity=len(children) - 1)
+            for i in range(1, len(children)):
+                args.append(children[i])
+            return ExprData.app(children[0], args)
+        if form == 2:
+            return ExprData.infix(row.label, children[0], children[1])
+        if form == 5:
+            var exp_str = String(row.label[byte=2:]) if row.label.startswith("**") else row.label
             var exp_data = _numeral_data(exp_str)
             if not exp_data:
                 raise LibError(LibErrorKind.SHAPE, "malformed power exponent in authored syntax")
-            results.append(ExprData.power(base, exp_data.value()._node[].number))
-        elif form == 6:
-            var operand = results.pop()
-            results.append(ExprData.prefix(node.label, operand))
-        else:
-            var body = results.pop()
-            var binder = state[].syntax[node.binder].label.copy()
-            var kind = _type_data(state, node.type_id)
-            if form == 3:
-                results.append(ExprData.forall(binder, kind, body))
-            elif form == 7:
-                results.append(ExprData.exists(binder, kind, body))
-            else:
-                results.append(ExprData.lambda_(binder, kind, body))
-    return results.pop()
+            return ExprData.power(children[0], exp_data.value()._node[].number)
+        if form == 6:
+            return ExprData.prefix(row.label, children[0])
+        var binder = self.state[].syntax[row.binder].label.copy()
+        var kind = _type_data(self.state, row.type_id)
+        if form == 3:
+            return ExprData.forall(binder, kind, children[0])
+        if form == 7:
+            return ExprData.exists(binder, kind, children[0])
+        return ExprData.lambda_(binder, kind, children[0])
+
+
+def _expr_data(state: ArcPointer[_DagState], root: Int) raises LibError -> ExprData:
+    # The description of authored syntax with the names, numerals, and symbols it displays.
+    var graph = _SyntaxGraphView(Pointer(to=state[].syntax))
+    var handler = _ExprDataFold(state)
+    return dag_fold(graph, root, handler)
 
 
 def _goal_snapshot(proof: ArcPointer[_DagProofState], id: Int, path: List[String]) raises LibError -> Goal:

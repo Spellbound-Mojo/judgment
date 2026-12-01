@@ -13,7 +13,18 @@ from ._dag_order import _sort_term_indices
 from std.collections import Dict
 from std.memory import ArcPointer
 from termbank import Budget
-from fp.adt import Cases, Choice, Data, Value
+from fp.adt import (
+    Cases,
+    Choice,
+    Data,
+    GraphFoldHandler,
+    GraphScratch,
+    GraphView,
+    GraphVisitor,
+    Value,
+    dag_fold_memoized,
+    dag_visit_memoized,
+)
 from fp.matching import `match` as _match_cases
 
 from .errors import LibError, LibErrorKind
@@ -191,12 +202,39 @@ def _branch(all_: Bool, var edges: List[Int]) -> _GuardNode:
 
 def _code(node: _GuardNode) -> UInt8:
     # The public variant tag of one node.
-    return _match_cases(node.form,
-        lambda (n: _Top) -> UInt8: Guard.TOP,
-        lambda (n: _Bottom) -> UInt8: Guard.BOTTOM,
-        lambda (n: _Atom) -> UInt8: Guard.ATOM,
-        lambda (n: _All) -> UInt8: Guard.ALL,
-        lambda (n: _Any) -> UInt8: Guard.ANY)
+    comptime L = Choice[_GuardForm].Layer
+    comptime assert L.count == 5 and L.Case[0] == _Top and L.Case[4] == _Any
+    return UInt8(node.form.tag())
+
+
+struct _GuardGraphView[o: ImmOrigin](GraphView, Movable):
+    comptime Node = Int
+    comptime Error = Never
+    var nodes: Pointer[List[_GuardNode], Self.o]
+
+    @always_inline
+    def __init__(out self, nodes: Pointer[List[_GuardNode], Self.o]):
+        self.nodes = nodes
+
+    @always_inline
+    def node_key(self, node: Int) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: Int) -> Int:
+        ref form = self.nodes[][node].form
+        if form.isa[_All]():
+            return len(form[_All].edges)
+        if form.isa[_Any]():
+            return len(form[_Any].edges)
+        return 0
+
+    @always_inline
+    def child(self, node: Int, index: Int) -> Int:
+        ref form = self.nodes[][node].form
+        if form.isa[_All]():
+            return form[_All].edges[index]
+        return form[_Any].edges[index]
 
 
 def _edges(node: _GuardNode) -> List[Int]:
@@ -407,23 +445,48 @@ def _combine(d: Session, all_: Bool, children: List[Guard], mut budget: Budget) 
     return Guard(d._state.copy(), nodes^, root)
 
 
+struct _CompactReachVisitor[no: ImmOrigin, lo: MutOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = Int
+    comptime Error = LibError
+    var nodes: Pointer[List[_GuardNode], Self.no]
+    var live: Pointer[List[Bool], Self.lo]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(
+        out self,
+        nodes: Pointer[List[_GuardNode], Self.no],
+        live: Pointer[List[Bool], Self.lo],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.nodes = nodes
+        self.live = live
+        self.budget = budget
+
+    @always_inline
+    def visit(mut self, node: Int) raises LibError -> Bool:
+        _charge(self.budget[])
+        self.live[][node] = True
+        ref form = self.nodes[][node].form
+        if form.isa[_All]():
+            _charge(self.budget[], UInt64(len(form[_All].edges)))
+            return True
+        if form.isa[_Any]():
+            _charge(self.budget[], UInt64(len(form[_Any].edges)))
+            return True
+        return False
+
+
 def _compact(g: Guard, root: Int, mut budget: Budget) raises LibError -> Guard:
-    var live = Dict[Int, Bool]()
-    var work: List[Int] = [root]
-    while len(work):
-        _charge(budget)
-        var n = work.pop()
-        if n in live:
-            continue
-        live[n] = True
-        for child in _edges(g._nodes[n]):
-            _charge(budget)
-            work.append(child)
+    var live = List[Bool](length=len(g._nodes), fill=False)
+    var graph = _GuardGraphView(Pointer(to=g._nodes))
+    var visitor = _CompactReachVisitor(Pointer(to=g._nodes), Pointer(to=live), Pointer(to=budget))
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, root, visitor, scratch)
     var nodes = List[_GuardNode]()
     var remap = Dict[Int, Int]()
     for i in range(len(g._nodes)):
         _charge(budget)
-        if i not in live:
+        if not live[i]:
             continue
         var node = _relink(g._nodes[i], budget, remap, 0, True)
         remap[i] = len(nodes)
@@ -679,95 +742,116 @@ def _inject_tree(d: Session, frame: Frame, g: Guard, root: Int, values: List[Exp
     return result
 
 
+struct _StructuralAnyFold[do: ImmOrigin, go: ImmOrigin, vo: ImmOrigin, bo: MutOrigin](GraphFoldHandler, Movable):
+    comptime Node = Int
+    comptime Result = Step
+    comptime Error = LibError
+    var d: Pointer[Session, Self.do]
+    var frame: Frame
+    var g: Pointer[Guard, Self.go]
+    var target: Int
+    var values: Pointer[List[Expr], Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+
+    def __init__(
+        out self,
+        d: Pointer[Session, Self.do],
+        frame: Frame,
+        g: Pointer[Guard, Self.go],
+        target: Int,
+        values: Pointer[List[Expr], Self.vo],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.d = d
+        self.frame = frame
+        self.g = g
+        self.target = target
+        self.values = values
+        self.budget = budget
+
+    @always_inline
+    def enter(mut self, node: Int, state: NoneType) raises LibError -> Optional[Step]:
+        _charge(self.budget[])
+        ref form = self.g[]._nodes[node].form
+        if form.isa[_Any]():
+            _charge(self.budget[], UInt64(len(form[_Any].edges)))
+            return None
+        # Top, Bottom, Atom and All are opaque disjuncts.
+        var h = self.d[].assume(self.frame, self.values[][node])
+        var premise = self.d[].hypothesis(h)
+        var result = _inject_tree(self.d[], h, self.g[], self.target, self.values[], premise, self.budget[])
+        return Optional(self.d[].imp_intro(h, result))
+
+    @always_inline
+    def fold(mut self, node: Int, state: NoneType, children: Span[Step, _]) raises LibError -> Step:
+        var terms = _child_terms(self.g[], node, self.values[], self.budget[])
+        var branches = List[Step](capacity=len(children))
+        for i in range(len(children)):
+            _charge(self.budget[])
+            branches.append(children[i])
+        return _cases(self.d[], self.frame, terms, branches, self.values[][self.target], self.budget[])
+
+
 def _structural_any(d: Session, frame: Frame, g: Guard, source: Int, target: Int, values: List[Expr],
                     mut budget: Budget) raises LibError -> Step:
-    var work: List[Tuple[Int, Bool]] = [(source, False)]
-    var proofs = Dict[Int, Step]()
-    while len(work):
-        _charge(budget)
-        var task = work.pop()
-        var node = task[0]
-        if node in proofs:
-            continue
-        ref n = g._nodes[node].form
-        if n.isa[_Any]() and not task[1]:
-            work.append((node, True))
-            for child in n[_Any].edges:
-                _charge(budget)
-                work.append((child, False))
-            continue
-        if n.isa[_Any]():
-            var terms = _child_terms(g, node, values, budget)
-            var branches = List[Step]()
-            for child in n[_Any].edges:
-                _charge(budget)
-                branches.append(proofs.get(child).value())
-            proofs[node] = _cases(d, frame, terms, branches, values[target], budget)
-        else:
-            # Top, Bottom, Atom and All are opaque disjuncts.
-            var h = d.assume(frame, values[node])
-            var premise = d.hypothesis(h)
-            var result = _inject_tree(d, h, g, target, values, premise, budget)
-            proofs[node] = d.imp_intro(h, result)
-    return proofs.get(source).value()
+    var graph = _GuardGraphView(Pointer(to=g._nodes))
+    var handler = _StructuralAnyFold(
+        Pointer(to=d), frame, Pointer(to=g), target, Pointer(to=values), Pointer(to=budget)
+    )
+    var scratch = GraphScratch[Step]()
+    return dag_fold_memoized(graph, source, handler, scratch)
 
 
-@fieldwise_init
-struct _Conjuncts[do: ImmOrigin, vo: ImmOrigin, lo: MutOrigin, oo: MutOrigin, bo: MutOrigin](ImplicitlyCopyable):
-    # The proof of target node `node` from the source's conjuncts, under the
-    # hypothesis frame `frame`, for one node's clauses.
+struct _StructuralAllFold[do: ImmOrigin, go: ImmOrigin, vo: ImmOrigin, lo: ImmOrigin, bo: MutOrigin](
+    GraphFoldHandler, Movable
+):
+    comptime Node = Int
+    comptime Result = Step
+    comptime Error = LibError
     var d: Pointer[Session, Self.do]
+    var frame: Frame
+    var g: Pointer[Guard, Self.go]
     var values: Pointer[List[Expr], Self.vo]
     var leaves: Pointer[Dict[UInt32, Step], Self.lo]
-    var outputs: Pointer[Dict[Int, Step], Self.oo]
     var budget: Pointer[Budget, Self.bo]
-    var frame: Frame
-    var node: Int
 
+    def __init__(
+        out self,
+        d: Pointer[Session, Self.do],
+        frame: Frame,
+        g: Pointer[Guard, Self.go],
+        values: Pointer[List[Expr], Self.vo],
+        leaves: Pointer[Dict[UInt32, Step], Self.lo],
+        budget: Pointer[Budget, Self.bo],
+    ):
+        self.d = d
+        self.frame = frame
+        self.g = g
+        self.values = values
+        self.leaves = leaves
+        self.budget = budget
 
-def _conjunct_all[do: ImmOrigin, vo: ImmOrigin, lo: MutOrigin, oo: MutOrigin, bo: MutOrigin](
-    edges: List[Int], x: _Conjuncts[do, vo, lo, oo, bo]
-) raises LibError -> Int:
-    var proofs = List[Step]()
-    for child in edges:
-        _charge(x.budget[])
-        proofs.append(x.outputs[].get(child).value())
-    x.outputs[][x.node] = _conjoin(x.d[], x.frame, proofs, x.budget[])
-    return 0
+    @always_inline
+    def enter(mut self, node: Int, state: NoneType) raises LibError -> Optional[Step]:
+        _charge(self.budget[])
+        ref form = self.g[]._nodes[node].form
+        if form.isa[_All]():
+            _charge(self.budget[], UInt64(len(form[_All].edges)))
+            return None
+        if form.isa[_Top]():
+            return Optional(self.d[].truth(self.frame))
+        var found = self.leaves[].get(self.values[][node].node())
+        if not found:
+            raise LibError(LibErrorKind.SHAPE, "Guard normalization lost a conjunct")
+        return Optional(found.value())
 
-
-def _conjunct_top[do: ImmOrigin, vo: ImmOrigin, lo: MutOrigin, oo: MutOrigin, bo: MutOrigin](
-    x: _Conjuncts[do, vo, lo, oo, bo]
-) raises LibError -> Int:
-    x.outputs[][x.node] = x.d[].truth(x.frame)
-    return 0
-
-
-def _conjunct_leaf[do: ImmOrigin, vo: ImmOrigin, lo: MutOrigin, oo: MutOrigin, bo: MutOrigin](
-    x: _Conjuncts[do, vo, lo, oo, bo]
-) raises LibError -> Int:
-    # An opaque conjunct: the source must have supplied a proof of its meaning.
-    var found = x.leaves[].get(x.values[][x.node].node())
-    if not found:
-        raise LibError(LibErrorKind.SHAPE, "Guard normalization lost a conjunct")
-    x.outputs[][x.node] = found.value()
-    return 0
-
-
-def _conjunct_output[do: ImmOrigin, vo: ImmOrigin, lo: MutOrigin, oo: MutOrigin, bo: MutOrigin](
-    ref[do] d: Session, frame: Frame, form: _GuardNode, node: Int, ref[vo] values: List[Expr],
-    ref[lo] leaves: Dict[UInt32, Step], ref[oo] outputs: Dict[Int, Step], ref[bo] budget: Budget,
-) raises LibError:
-    # Record the proof of one target node whose children are already proved.
-    var x = _Conjuncts[do, vo, lo, oo, bo](Pointer(to=d), Pointer(to=values), Pointer(to=leaves),
-                                          Pointer(to=outputs), Pointer(to=budget), frame, node)
-    _ = _match_cases(form.form,
-        lambda (n: _Top, x: _Conjuncts[do, vo, lo, oo, bo]) raises LibError -> Int: _conjunct_top(x),
-        lambda (n: _Bottom, x: _Conjuncts[do, vo, lo, oo, bo]) raises LibError -> Int: _conjunct_leaf(x),
-        lambda (n: _Atom, x: _Conjuncts[do, vo, lo, oo, bo]) raises LibError -> Int: _conjunct_leaf(x),
-        lambda (n: _All, x: _Conjuncts[do, vo, lo, oo, bo]) raises LibError -> Int: _conjunct_all(n.edges, x),
-        lambda (n: _Any, x: _Conjuncts[do, vo, lo, oo, bo]) raises LibError -> Int: _conjunct_leaf(x),
-        context=x)
+    @always_inline
+    def fold(mut self, node: Int, state: NoneType, children: Span[Step, _]) raises LibError -> Step:
+        var proofs = List[Step](capacity=len(children))
+        for i in range(len(children)):
+            _charge(self.budget[])
+            proofs.append(children[i])
+        return _conjoin(self.d[], self.frame, proofs, self.budget[])
 
 
 def _structural_all(d: Session, frame: Frame, g: Guard, source: Int, target: Int, values: List[Expr],
@@ -794,23 +878,12 @@ def _structural_all(d: Session, frame: Frame, g: Guard, source: Int, target: Int
                 bottom = task[1]
     if bottom:
         return d.imp_intro(h, d.false_elim(bottom.value(), values[target]))
-    var pending: List[Tuple[Int, Bool]] = [(target, False)]
-    var outputs = Dict[Int, Step]()
-    while len(pending):
-        _charge(budget)
-        var task = pending.pop()
-        var node = task[0]
-        if node in outputs:
-            continue
-        ref n = g._nodes[node].form
-        if n.isa[_All]() and not task[1]:
-            pending.append((node, True))
-            for child in n[_All].edges:
-                _charge(budget)
-                pending.append((child, False))
-            continue
-        _conjunct_output(d, h, g._nodes[node], node, values, leaves, outputs, budget)
-    return d.imp_intro(h, outputs.get(target).value())
+    var graph = _GuardGraphView(Pointer(to=g._nodes))
+    var handler = _StructuralAllFold(
+        Pointer(to=d), h, Pointer(to=g), Pointer(to=values), Pointer(to=leaves), Pointer(to=budget)
+    )
+    var scratch = GraphScratch[Step]()
+    return d.imp_intro(h, dag_fold_memoized(graph, target, handler, scratch))
 
 
 def _structural(d: Session, frame: Frame, g: Guard, source: Int, target: Int, values: List[Expr],

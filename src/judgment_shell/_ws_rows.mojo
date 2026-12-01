@@ -3,6 +3,15 @@ binding-site locals and their reserved names, and the `TypeExpr` handle.
 """
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import (
+    GraphFoldHandler,
+    GraphScratch,
+    GraphView,
+    GraphVisitor,
+    dag_fold_memoized,
+    dag_visit_memoized,
+)
+from termbank import Budget
 from termbank.dag import (
     CtxId, DagView, DECL_CONSTANT, DECL_DEFINITION, DECL_OVERLOADED_CONSTANT, DeclId, DSetId, HeadId, LocalId, NodeId,
     NONE, PoolId, ProofId, T_LOCAL, T_NODE, TheoryId,
@@ -228,24 +237,199 @@ def _declaration_header(mut st: _DagState, decl: UInt32, part: UInt32 = 0) raise
     return header.take()
 
 
+@always_inline
+def _fmt_charge_budget(mut budget: Budget, amount: UInt64) raises LibError:
+    try:
+        budget.charge(amount)
+    except e:
+        raise LibError(LibErrorKind.LIMIT, String(e))
+
+
+struct _DagNodeGraphView[o: ImmOrigin](GraphView, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.o]
+
+    @always_inline
+    def __init__(out self, view: Pointer[DagView, Self.o]):
+        self.view = view
+
+    @always_inline
+    def node_key(self, node: UInt32) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: UInt32) raises LibError -> Int:
+        return Int(self.view[].node(NodeId(node)).arity)
+
+    @always_inline
+    def child(self, node: UInt32, index: Int) raises LibError -> UInt32:
+        return self.view[].child(NodeId(node), index).index
+
+
+struct _DagNodeWithLocalTypeGraphView[o: ImmOrigin](GraphView, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.o]
+
+    @always_inline
+    def __init__(out self, view: Pointer[DagView, Self.o]):
+        self.view = view
+
+    @always_inline
+    def node_key(self, node: UInt32) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: UInt32) raises LibError -> Int:
+        var row = self.view[].node(NodeId(node))
+        var n = Int(row.arity)
+        if self.view[].head_class(row.head) == K_LOCAL and _payload_local(self.view[], row.payload):
+            n += 1
+        return n
+
+    @always_inline
+    def child(self, node: UInt32, index: Int) raises LibError -> UInt32:
+        var row = self.view[].node(NodeId(node))
+        if index < Int(row.arity):
+            return self.view[].child(NodeId(node), index).index
+        return self.view[].local(_payload_local(self.view[], row.payload).value()).type.index
+
+
+struct _SyntaxAllGraphView[o: ImmOrigin](GraphView, Movable):
+    comptime Node = Int
+    comptime Error = Never
+    var syntax: Pointer[List[_DagSyntax], Self.o]
+
+    @always_inline
+    def __init__(out self, syntax: Pointer[List[_DagSyntax], Self.o]):
+        self.syntax = syntax
+
+    @always_inline
+    def node_key(self, node: Int) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: Int) -> Int:
+        if node < 0:
+            return 0
+        ref row = self.syntax[][node]
+        return (1 if row.function >= 0 else 0) + (1 if row.binder >= 0 else 0) + len(row.args)
+
+    @always_inline
+    def child(self, node: Int, index: Int) -> Int:
+        ref row = self.syntax[][node]
+        var at = index
+        if row.function >= 0:
+            if at == 0:
+                return row.function
+            at -= 1
+        if row.binder >= 0:
+            if at == 0:
+                return row.binder
+            at -= 1
+        return row.args[at]
+
+
+struct _TypeSyntaxGraphView[o: ImmOrigin](GraphView, Movable):
+    comptime Node = Int
+    comptime Error = Never
+    var types: Pointer[List[_DagTypeSyntax], Self.o]
+
+    @always_inline
+    def __init__(out self, types: Pointer[List[_DagTypeSyntax], Self.o]):
+        self.types = types
+
+    @always_inline
+    def node_key(self, node: Int) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: Int) -> Int:
+        return 2 if self.types[][node].domain >= 0 else 0
+
+    @always_inline
+    def child(self, node: Int, index: Int) -> Int:
+        ref row = self.types[][node]
+        return row.domain if index == 0 else row.codomain
+
+
+struct _SyntaxGraphView[o: ImmOrigin, include_all_functions: Bool = False](GraphView, Movable):
+    comptime Node = Int
+    comptime Error = Never
+    var syntax: Pointer[List[_DagSyntax], Self.o]
+
+    @always_inline
+    def __init__(out self, syntax: Pointer[List[_DagSyntax], Self.o]):
+        self.syntax = syntax
+
+    @always_inline
+    def node_key(self, node: Int) -> UInt64:
+        return UInt64(node)
+
+    @always_inline
+    def child_count(self, node: Int) -> Int:
+        ref row = self.syntax[][node]
+        if row.form == 0:
+            return 0
+        comptime if Self.include_all_functions:
+            if row.form == 3 or row.form == 4 or row.form == 7:
+                return 1
+            return (1 if row.function >= 0 else 0) + len(row.args)
+        return (1 if row.form == 1 else 0) + len(row.args)
+
+    @always_inline
+    def child(self, node: Int, index: Int) -> Int:
+        ref row = self.syntax[][node]
+        comptime if Self.include_all_functions:
+            if row.form == 3 or row.form == 4 or row.form == 7:
+                return row.args[0]
+            if row.function >= 0:
+                if index == 0:
+                    return row.function
+                return row.args[index - 1]
+            return row.args[index]
+        if row.form == 1:
+            if index == 0:
+                return row.function
+            return row.args[index - 1]
+        return row.args[index]
+
+
+struct _HasLocalVisitor[vo: ImmOrigin, bo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var local: UInt32
+    var found: Bool
+
+    def __init__(out self, view: Pointer[DagView, Self.vo], budget: Pointer[Budget, Self.bo], local: UInt32):
+        self.view = view
+        self.budget = budget
+        self.local = local
+        self.found = False
+
+    @always_inline
+    def visit(mut self, node: UInt32) raises LibError -> Bool:
+        if self.found:
+            return False
+        self.budget[].charge(1)
+        var row = self.view[].node(NodeId(node))
+        if row.head.index == self.local:
+            self.found = True
+            return False
+        return True
+
+
 def _has_local(mut st: _DagState, node: UInt32) raises LibError -> Bool:
     # Whether a node mentions a local: a walk over its distinct nodes, charged one unit each.
     var view = st.engine.w[].view()
-    var local = view.core().local
-    var seen = Dict[Int, Bool]()
-    var stack: List[UInt32] = [node]
-    while len(stack):
-        var n = stack.pop()
-        if Int(n) in seen:
-            continue
-        seen[Int(n)] = True
-        st.budget.charge(1)
-        var row = view.node(NodeId(n))
-        if row.head.index == local:
-            return True
-        for i in range(Int(row.arity)):
-            stack.append(view.child(NodeId(n), i).index)
-    return False
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var visitor = _HasLocalVisitor(Pointer(to=view), Pointer(to=st.budget), view.core().local)
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, node, visitor, scratch)
+    return visitor.found
 
 
 def _authored_has_free_local(mut st: _DagState, root_row: Int) raises LibError -> Bool:
@@ -253,62 +437,68 @@ def _authored_has_free_local(mut st: _DagState, root_row: Int) raises LibError -
     return len(_free_locals(st, root_row)) > 0
 
 
-def _free_locals(mut st: _DagState, root_row: Int) raises LibError -> List[UInt32]:
-    # The free locals of an authored expression, ascending: an atom's own local or, for an opaque atom, every local
-    # of its checked term (erased operands included); a binder's body's less its variable; a compound's children's
-    # together. Each distinct row is computed once from its children's, so a row shared under many binders is not
-    # revisited per path: one unit per row and its edges, one per local merged (G3).
-    var memo = Dict[Int, List[UInt32]]()
-    var expanded = Dict[Int, Bool]()
-    var stack: List[Int] = [root_row]
-    while len(stack):
-        var row = stack[len(stack) - 1]
-        if row in memo:
-            _ = stack.pop()
-            continue
-        var form = st.syntax[row].form
-        var children = List[Int]()
-        if form == 3 or form == 4 or form == 7:
-            children.append(st.syntax[row].args[0])
-        elif form != 0:
-            if st.syntax[row].function >= 0:
-                children.append(st.syntax[row].function)
-            for child in st.syntax[row].args:
-                children.append(child)
-        if row not in expanded:
-            expanded[row] = True
-            st.fmt_charge(UInt64(len(children)) + 1)
-            for child in children:
-                if child not in memo:
-                    stack.append(child)
-            continue
-        _ = stack.pop()
+struct _FreeLocalsFold[so: ImmOrigin, vo: ImmOrigin, bo: MutOrigin](GraphFoldHandler, Movable):
+    comptime Node = Int
+    comptime Result = List[UInt32]
+    comptime Error = LibError
+    var syntax: Pointer[List[_DagSyntax], Self.so]
+    var view: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var exhausted: Bool
+
+    def __init__(
+        out self,
+        syntax: Pointer[List[_DagSyntax], Self.so],
+        view: Pointer[DagView, Self.vo],
+        budget: Pointer[Budget, Self.bo],
+        exhausted: Bool,
+    ):
+        self.syntax = syntax
+        self.view = view
+        self.budget = budget
+        self.exhausted = exhausted
+
+    @always_inline
+    def enter(mut self, node: Int, state: NoneType) raises LibError -> Optional[List[UInt32]]:
+        ref row = self.syntax[][node]
+        var arity = 0
+        if row.form == 3 or row.form == 4 or row.form == 7:
+            arity = 1
+        elif row.form != 0:
+            arity = (1 if row.function >= 0 else 0) + len(row.args)
+        _fmt_charge_budget(self.budget[], UInt64(arity) + 1)
+        return None
+
+    def fold(mut self, node: Int, state: NoneType, children: Span[List[UInt32], _]) raises LibError -> List[UInt32]:
+        ref row = self.syntax[][node]
         var free = List[UInt32]()
-        if form == 0:
-            if st.syntax[row].local != NONE:
-                free.append(st.syntax[row].local)
+        if row.form == 0:
+            if row.local != NONE:
+                free.append(row.local)
             else:
                 var found = List[UInt32]()
                 try:
-                    _node_locals(st, st.syntax[row].node, found)
+                    _node_locals_view(self.view[], self.budget[], row.node, found)
                 except err:
-                    raise _failed(st, err, String("reading the expression's variables: ", err))
-                st.fmt_charge(UInt64(len(found)))
+                    var result = err._with_message(String("reading the expression's variables: ", err))
+                    result.kind = LibErrorKind.LIMIT if self.exhausted or err._is_limit() else LibErrorKind.KERNEL
+                    raise result^
+                _fmt_charge_budget(self.budget[], UInt64(len(found)))
                 sort(found)
                 for l in found:
                     if len(free) == 0 or free[len(free) - 1] != l:
                         free.append(l)
-        elif form == 3 or form == 4 or form == 7:
-            var bound = st.syntax[st.syntax[row].binder].local
-            var body = memo.get(children[0]).value().copy()
-            st.fmt_charge(UInt64(len(body)))
+        elif row.form == 3 or row.form == 4 or row.form == 7:
+            var bound = self.syntax[][row.binder].local
+            ref body = children[0]
+            _fmt_charge_budget(self.budget[], UInt64(len(body)))
             for l in body:
                 if l != bound:
                     free.append(l)
         else:
-            for child in children:
-                var other = memo.get(child).value().copy()
-                st.fmt_charge(UInt64(len(free) + len(other)))
+            for c in range(len(children)):
+                ref other = children[c]
+                _fmt_charge_budget(self.budget[], UInt64(len(free) + len(other)))
                 var merged = List[UInt32](capacity=len(free) + len(other))
                 var a = 0
                 var b = 0
@@ -324,8 +514,19 @@ def _free_locals(mut st: _DagState, root_row: Int) raises LibError -> List[UInt3
                         a += 1
                         b += 1
                 free = merged^
-        memo[row] = free^
-    return memo.get(root_row).value().copy()
+        return free^
+
+
+def _free_locals(mut st: _DagState, root_row: Int) raises LibError -> List[UInt32]:
+    # The free locals of an authored expression, ascending: an atom's own local or, for an opaque atom, every local
+    # of its checked term (erased operands included); a binder's body's less its variable; a compound's children's
+    # together. Each distinct row is computed once from its children's, so a row shared under many binders is not
+    # revisited per path: one unit per row and its edges, one per local merged (G3).
+    var view = st.engine.w[].view()
+    var graph = _SyntaxGraphView[include_all_functions=True](Pointer(to=st.syntax))
+    var handler = _FreeLocalsFold(Pointer(to=st.syntax), Pointer(to=view), Pointer(to=st.budget), st.exhausted)
+    var scratch = GraphScratch[List[UInt32]]()
+    return dag_fold_memoized(graph, root_row, handler, scratch)
 
 
 def _decl_kind(mut st: _DagState, d: UInt32) raises LibError -> UInt8:
@@ -444,28 +645,47 @@ def _binary_syntax(mut st: _DagState, node: UInt32, signature: UInt32, head: UIn
     return len(st.syntax) - 1
 
 
+struct _NodeLocalsVisitor[vo: ImmOrigin, bo: MutOrigin, oo: MutOrigin](GraphVisitor, Movable):
+    comptime Node = UInt32
+    comptime Error = LibError
+    var view: Pointer[DagView, Self.vo]
+    var budget: Pointer[Budget, Self.bo]
+    var out: Pointer[List[UInt32], Self.oo]
+
+    def __init__(
+        out self,
+        view: Pointer[DagView, Self.vo],
+        budget: Pointer[Budget, Self.bo],
+        out_list: Pointer[List[UInt32], Self.oo],
+    ):
+        self.view = view
+        self.budget = budget
+        self.out = out_list
+
+    @always_inline
+    def visit(mut self, node: UInt32) raises LibError -> Bool:
+        _fmt_charge_budget(self.budget[], 1)
+        var row = self.view[].node(NodeId(node))
+        if self.view[].head_class(row.head) == K_LOCAL:
+            var found = _payload_local(self.view[], row.payload)
+            if found:
+                self.out[].append(found.value().index)
+            return False
+        return True
+
+
+def _node_locals_view(view: DagView, mut budget: Budget, node: UInt32, mut out: List[UInt32]) raises LibError:
+    var graph = _DagNodeGraphView(Pointer(to=view))
+    var visitor = _NodeLocalsVisitor(Pointer(to=view), Pointer(to=budget), Pointer(to=out))
+    var scratch = GraphScratch[UInt8]()
+    dag_visit_memoized(graph, node, visitor, scratch)
+
+
 def _node_locals(mut st: _DagState, node: UInt32, mut out: List[UInt32]) raises LibError:
     # The locals inside a node, for an authored atom that stands for a whole subterm (`…`, a view's child): its row
     # names no local, yet its node may hold some, which a binder or a frame chain must see. One unit per node read.
     var view = st.engine.w[].view()
-    var pending: List[UInt32] = [node]
-    var seen = Dict[Int, Bool]()
-    while len(pending) > 0:
-        var n = pending.pop()
-        if Int(n) in seen:
-            continue
-        seen[Int(n)] = True
-        st.fmt_charge(1)
-        var row = view.node(NodeId(n))
-        if view.head_class(row.head) == K_LOCAL:
-            var found = _payload_local(view, row.payload)
-            if found:
-                out.append(found.value().index)
-            continue
-        var kids = List[NodeId]()
-        view.children(NodeId(n), kids)
-        for k in kids:
-            pending.append(k.index)
+    _node_locals_view(view, st.budget, node, out)
 
 
 def _base_context(mut st: _DagState) raises LibError -> UInt32:

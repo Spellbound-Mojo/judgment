@@ -6,70 +6,140 @@ an implication; the existing application reconstruction later eliminates it with
 """
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp.adt import (
+    BorrowVisitor,
+    Cases,
+    FoldHandler,
+    Indirect,
+    InductiveUnion,
+    Value,
+    borrowed_visit,
+    bottom_up_fold_memoized_mut,
+)
 
 from .errors import LibError, LibErrorKind
 from ._ws_state import _DagState, _rollback
 from ._ws_rows import _same
 from ._ws_handles import Expr, Fact, Frame, Step, _dag_convertible
+from .ws_session import Session
 from ._dag_proof_state import (
     _BY_APPLICATION, _GOAL_SOLVED, _DagApplyStep, _DagGoalState, _DagProofState, _DagRule, _at,
 )
 
 
-comptime _RECIPE_STEP = 0
-comptime _RECIPE_FACT = 1
-comptime _RECIPE_HOLE = 2
-comptime _RECIPE_CONJOIN = 3
-comptime _RECIPE_LEFT = 4
-comptime _RECIPE_RIGHT = 5
-comptime _RECIPE_APPLY = 6
-comptime _RECIPE_SYMM = 7
-comptime _RECIPE_TRANS = 8
+@fieldwise_init
+struct _RStep(Movable):
+    var step: Step
 
 
 @fieldwise_init
-struct _DagRecipeNode(Movable):
-    # Immutable shared nodes; refinement checks each distinct node in one fixed evidence context.
-    var kind: Int
-    var step: Optional[Step]
-    var fact: Optional[Fact]
-    var proposition: Optional[Expr]
+struct _RFact(Movable):
+    var fact: Fact
+
+
+@fieldwise_init
+struct _RHole(Movable):
     var name: String
-    var children: List[ArcPointer[_DagRecipeNode]]
+    var proposition: Expr
 
 
-@always_inline
-def _recipe_identity(node: ArcPointer[_DagRecipeNode]) -> Int:
-    # Owners stay live for the traversal. Addresses supply equality only, never ordering or persistent ids.
-    return Int(Pointer(to=node[]))
+@fieldwise_init
+struct _RConjoin(Movable):
+    var left: Indirect[_DagRecipe]
+    var right: Indirect[_DagRecipe]
+
+
+@fieldwise_init
+struct _RLeft(Movable):
+    var body: Indirect[_DagRecipe]
+
+
+@fieldwise_init
+struct _RRight(Movable):
+    var body: Indirect[_DagRecipe]
+
+
+@fieldwise_init
+struct _RApply(Movable):
+    var implication: Indirect[_DagRecipe]
+    var premise: Indirect[_DagRecipe]
+
+
+@fieldwise_init
+struct _RSymm(Movable):
+    var equality: Indirect[_DagRecipe]
+
+
+@fieldwise_init
+struct _RTrans(Movable):
+    var first: Indirect[_DagRecipe]
+    var second: Indirect[_DagRecipe]
+
+
+struct _DagRecipe(InductiveUnion, Movable):
+    # Immutable shared recipe nodes with iterative teardown; refinement checks each distinct node once.
+    comptime Cases = Cases[_RStep, _RFact, _RHole, _RConjoin, _RLeft, _RRight, _RApply, _RSymm, _RTrans]
+    comptime Child = Indirect[Self]
+    var _value: Self.Cases.Subject
+
+    @always_inline
+    def __init__[C: Value](out self, var value: C):
+        self._value = Self.Cases.Subject(value^)
+
+    @always_inline
+    def tag(self) -> Int:
+        return Self.Cases.tag(self._value)
+
+    @always_inline
+    def get[o: ImmOrigin, //, i: Int](ref[o] self) -> ref[o] Self.Cases.Case[i]:
+        return Self.Cases.project[i](self)
+
+
+def _recipe_arity[C: Value]() -> UInt64:
+    comptime if C == _RConjoin or C == _RApply or C == _RTrans:
+        return 2
+    elif C == _RLeft or C == _RRight or C == _RSymm:
+        return 1
+    return 0
 
 
 def _recipe_weight(a: UInt64, b: UInt64) -> UInt64:
     return UInt64.MAX if a > UInt64.MAX - b else a + b
 
 
-def _charge_recipe(state: ArcPointer[_DagState], tree: ArcPointer[_DagRecipeNode], weight: UInt64) raises LibError:
+struct _RecipeCharger[so: ImmOrigin](BorrowVisitor, Movable):
+    comptime Error = LibError
+    var state: Pointer[ArcPointer[_DagState], Self.so]
+
+    def __init__(out self, state: Pointer[ArcPointer[_DagState], Self.so]):
+        self.state = state
+
+    @always_inline
+    def visit[C: Value](mut self, ref payload: C) raises LibError:
+        comptime if C == _RHole:
+            self.state[][].fmt_charge(UInt64(rebind[_RHole](payload).name.byte_length()) + 1)
+        else:
+            self.state[][].fmt_charge(1)
+
+
+def _charge_recipe(state: ArcPointer[_DagState], tree: Indirect[_DagRecipe], weight: UInt64) raises LibError:
     # Construction charges shared recipes as copies. The slow path pays each visit before growing its stack, so
     # even a deep unary recipe is bounded by the remaining allowance. Exhaustion follows deterministic preorder.
     if weight != UInt64.MAX and state[].budget.remaining >= weight:
         state[].fmt_charge(weight)
         return
-    var work: List[ArcPointer[_DagRecipeNode]] = [tree]
-    while len(work):
-        var node = work.pop()
-        state[].fmt_charge(UInt64(node[].name.byte_length()) + 1 if node[].kind == _RECIPE_HOLE else 1)
-        for i in range(len(node[].children) - 1, -1, -1):
-            work.append(node[].children[i])
+    var charger = _RecipeCharger(Pointer(to=state))
+    borrowed_visit(tree.deref(), charger)
 
 
 struct ProofRecipe(ImplicitlyCopyable):
     """An immutable partial derivation; only refinement checks its rules and exposes its missing proofs."""
 
     var _session: ArcPointer[_DagState]
-    var _tree: ArcPointer[_DagRecipeNode]
+    var _tree: Indirect[_DagRecipe]
     var _weight: UInt64
 
-    def __init__(out self, session: ArcPointer[_DagState], var tree: ArcPointer[_DagRecipeNode], weight: UInt64):
+    def __init__(out self, session: ArcPointer[_DagState], var tree: Indirect[_DagRecipe], weight: UInt64):
         """Internal constructor; use `recipe` or `hole`.
 
         Args:
@@ -91,9 +161,6 @@ struct ProofRecipe(ImplicitlyCopyable):
         self._session[].fmt_charge(1)
         return weight
 
-    def _combine(self, kind: Int, var children: List[ArcPointer[_DagRecipeNode]], weight: UInt64) -> Self:
-        return Self(self._session, ArcPointer(_DagRecipeNode(kind, None, None, None, String(), children^)), weight)
-
     def conjoin(self, other: Self) raises LibError -> Self:
         """Compose conjunction introduction.
 
@@ -107,7 +174,7 @@ struct ProofRecipe(ImplicitlyCopyable):
             LibError: For foreign ownership or exhausted work.
         """
         var weight = self._charged(other)
-        return self._combine(_RECIPE_CONJOIN, [self._tree, other._tree], weight)
+        return Self(self._session, Indirect(_DagRecipe(_RConjoin(self._tree, other._tree))), weight)
 
     def left(self) raises LibError -> Self:
         """Compose left conjunction projection.
@@ -118,7 +185,7 @@ struct ProofRecipe(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted work.
         """
-        return self._combine(_RECIPE_LEFT, [self._tree], self._charged())
+        return Self(self._session, Indirect(_DagRecipe(_RLeft(self._tree))), self._charged())
 
     def right(self) raises LibError -> Self:
         """Compose right conjunction projection.
@@ -129,7 +196,7 @@ struct ProofRecipe(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted work.
         """
-        return self._combine(_RECIPE_RIGHT, [self._tree], self._charged())
+        return Self(self._session, Indirect(_DagRecipe(_RRight(self._tree))), self._charged())
 
     def apply(self, premise: Self) raises LibError -> Self:
         """Compose implication elimination.
@@ -144,7 +211,7 @@ struct ProofRecipe(ImplicitlyCopyable):
             LibError: For foreign ownership or exhausted work.
         """
         var weight = self._charged(premise)
-        return self._combine(_RECIPE_APPLY, [self._tree, premise._tree], weight)
+        return Self(self._session, Indirect(_DagRecipe(_RApply(self._tree, premise._tree))), weight)
 
     def symm(self) raises LibError -> Self:
         """Compose equality symmetry.
@@ -155,7 +222,7 @@ struct ProofRecipe(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted work.
         """
-        return self._combine(_RECIPE_SYMM, [self._tree], self._charged())
+        return Self(self._session, Indirect(_DagRecipe(_RSymm(self._tree))), self._charged())
 
     def trans(self, other: Self) raises LibError -> Self:
         """Compose equality transitivity.
@@ -170,7 +237,7 @@ struct ProofRecipe(ImplicitlyCopyable):
             LibError: For foreign ownership or exhausted work.
         """
         var weight = self._charged(other)
-        return self._combine(_RECIPE_TRANS, [self._tree, other._tree], weight)
+        return Self(self._session, Indirect(_DagRecipe(_RTrans(self._tree, other._tree))), weight)
 
 
 def recipe(fact: Step) raises LibError -> ProofRecipe:
@@ -186,8 +253,7 @@ def recipe(fact: Step) raises LibError -> ProofRecipe:
         LibError: On invalid handle or exhaustion.
     """
     fact._state[].fmt_charge(1)
-    return ProofRecipe(fact._state, ArcPointer(_DagRecipeNode(_RECIPE_STEP, fact, None, None, String(),
-                                                               List[ArcPointer[_DagRecipeNode]]())), 1)
+    return ProofRecipe(fact._state, Indirect(_DagRecipe(_RStep(fact))), 1)
 
 
 def recipe(fact: Fact) raises LibError -> ProofRecipe:
@@ -203,8 +269,7 @@ def recipe(fact: Fact) raises LibError -> ProofRecipe:
         LibError: On invalid handle or exhaustion.
     """
     fact._state[].fmt_charge(1)
-    return ProofRecipe(fact._state, ArcPointer(_DagRecipeNode(_RECIPE_FACT, None, fact, None, String(),
-                                                               List[ArcPointer[_DagRecipeNode]]())), 1)
+    return ProofRecipe(fact._state, Indirect(_DagRecipe(_RFact(fact))), 1)
 
 
 def hole(name: String, proposition: Expr) raises LibError -> ProofRecipe:
@@ -222,9 +287,7 @@ def hole(name: String, proposition: Expr) raises LibError -> ProofRecipe:
     """
     var weight = UInt64(name.byte_length()) + 1
     proposition._state[].fmt_charge(weight)
-    return ProofRecipe(proposition._state, ArcPointer(_DagRecipeNode(_RECIPE_HOLE, None, None, proposition,
-                                                                       name, List[ArcPointer[_DagRecipeNode]]())),
-                          weight)
+    return ProofRecipe(proposition._state, Indirect(_DagRecipe(_RHole(name, proposition))), weight)
 
 
 struct _DagRefinement(Movable):
@@ -257,6 +320,147 @@ def _p_refine(proof: ArcPointer[_DagProofState], mut sel: Int, root: Bool,
     return _p_refine_checked(proof, sel, root, plan, False, mismatch)
 
 
+struct _RecipeHoleCollector[
+    po: ImmOrigin,
+    so: ImmOrigin,
+    do: ImmOrigin,
+    co: MutOrigin,
+    no: MutOrigin,
+    pro: MutOrigin,
+    ho: MutOrigin,
+    io: MutOrigin,
+](FoldHandler, Movable):
+    comptime Result = UInt8
+    comptime Error = LibError
+    var proof: Pointer[ArcPointer[_DagProofState], Self.po]
+    var state: Pointer[ArcPointer[_DagState], Self.so]
+    var d: Pointer[Session, Self.do]
+    var parent: Frame
+    var entry: Int
+    var context: Pointer[Frame, Self.co]
+    var names: Pointer[List[String], Self.no]
+    var propositions: Pointer[List[Expr], Self.pro]
+    var hypotheses: Pointer[List[Frame], Self.ho]
+    var indices: Pointer[Dict[String, Int], Self.io]
+
+    def __init__(
+        out self,
+        proof: Pointer[ArcPointer[_DagProofState], Self.po],
+        state: Pointer[ArcPointer[_DagState], Self.so],
+        d: Pointer[Session, Self.do],
+        parent: Frame,
+        entry: Int,
+        context: Pointer[Frame, Self.co],
+        names: Pointer[List[String], Self.no],
+        propositions: Pointer[List[Expr], Self.pro],
+        hypotheses: Pointer[List[Frame], Self.ho],
+        indices: Pointer[Dict[String, Int], Self.io],
+    ):
+        self.proof = proof
+        self.state = state
+        self.d = d
+        self.parent = parent
+        self.entry = entry
+        self.context = context
+        self.names = names
+        self.propositions = propositions
+        self.hypotheses = hypotheses
+        self.indices = indices
+
+    @always_inline
+    def enter[C: Value](mut self, ref payload: C) raises LibError -> Optional[UInt8]:
+        # Pay before descending, independently of the tree's depth.
+        self.proof[][]._charge(1 + _recipe_arity[C]())
+        return None
+
+    @always_inline
+    def fold[C: Value](mut self, ref payload: C, children: Span[UInt8, _]) raises LibError -> UInt8:
+        comptime if C == _RHole:
+            ref h = rebind[_RHole](payload)
+            self.proof[][]._proposition(h.proposition, self.parent)
+            self.proof[][]._charge(UInt64(h.name.byte_length()))
+            if h.name in self.indices[]:
+                var i = self.indices[].get(h.name).value()
+                if self.state[][].syntax[self.propositions[][i]._row].node != self.state[][].syntax[h.proposition._row].node:
+                    raise LibError(LibErrorKind.SHAPE, "recipe hole name has conflicting statements")
+            else:
+                self.proof[][]._name(h.name, context=self.entry)
+                self.context[] = self.d[].assume(self.context[], h.proposition)
+                self.hypotheses[].append(self.context[])
+                self.indices[][h.name] = len(self.names[])
+                self.names[].append(h.name.copy())
+                self.propositions[].append(h.proposition)
+        return 0
+
+
+struct _RecipeEvaluator[
+    po: ImmOrigin,
+    do: ImmOrigin,
+    ho: ImmOrigin,
+    io: ImmOrigin,
+](FoldHandler, Movable):
+    comptime Result = Step
+    comptime Error = LibError
+    var proof: Pointer[ArcPointer[_DagProofState], Self.po]
+    var d: Pointer[Session, Self.do]
+    var sel: Int
+    var parent: Frame
+    var context: Frame
+    var hypotheses: Pointer[List[Frame], Self.ho]
+    var indices: Pointer[Dict[String, Int], Self.io]
+
+    def __init__(
+        out self,
+        proof: Pointer[ArcPointer[_DagProofState], Self.po],
+        d: Pointer[Session, Self.do],
+        sel: Int,
+        parent: Frame,
+        context: Frame,
+        hypotheses: Pointer[List[Frame], Self.ho],
+        indices: Pointer[Dict[String, Int], Self.io],
+    ):
+        self.proof = proof
+        self.d = d
+        self.sel = sel
+        self.parent = parent
+        self.context = context
+        self.hypotheses = hypotheses
+        self.indices = indices
+
+    @always_inline
+    def enter[C: Value](mut self, ref payload: C) raises LibError -> Optional[Step]:
+        self.proof[][]._charge(1 + _recipe_arity[C]())
+        return None
+
+    @always_inline
+    def fold[C: Value](mut self, ref payload: C, children: Span[Step, _]) raises LibError -> Step:
+        comptime if C == _RStep:
+            var step = self.proof[][]._evidence(self.sel, rebind[_RStep](payload).step)
+            self.proof[][]._proposition(step.statement(), self.parent)
+            return _at(self.d[], step, self.context)
+        elif C == _RFact:
+            var step = self.proof[][]._evidence(self.sel, rebind[_RFact](payload).fact)
+            self.proof[][]._proposition(step.statement(), self.parent)
+            return _at(self.d[], step, self.context)
+        elif C == _RHole:
+            return self.d[].hypothesis(
+                self.hypotheses[][self.indices[].get(rebind[_RHole](payload).name).value()],
+                self.context,
+            )
+        elif C == _RConjoin:
+            return self.d[].and_intro(children[0], children[1])
+        elif C == _RLeft:
+            return self.d[].and_left(children[0])
+        elif C == _RRight:
+            return self.d[].and_right(children[0])
+        elif C == _RApply:
+            return self.d[].imp_elim(children[0], children[1])
+        elif C == _RSymm:
+            return self.d[].eq_sym(children[0])
+        else:
+            return self.d[].eq_trans(children[0], children[1])
+
+
 def _p_refine_checked(proof: ArcPointer[_DagProofState], mut sel: Int, root: Bool, plan: ProofRecipe,
                       check: Bool, mut target_mismatch: Bool) raises LibError -> _DagRefinement:
     # `check` is the tactic entry: only a well-typed recipe of another conclusion sets target_mismatch. Malformed
@@ -276,93 +480,37 @@ def _p_refine_checked(proof: ArcPointer[_DagProofState], mut sel: Int, root: Boo
     var propositions = List[Expr]()
     var hypotheses = List[Frame]()
     var indices = Dict[String, Int]()
-    var nodes = List[ArcPointer[_DagRecipeNode]]()
-    var visited = Dict[Int, Bool]()
     var children = List[_DagGoalState]()
     var rule = _DagRule(_BY_APPLICATION, List[Int]())
     var result = _DagRefinement(proof)
     var solution = Optional[Step]()
     try:
         # Left-to-right post-order determines names and goal identities; lookup order never allocates identities.
-        var work: List[Tuple[ArcPointer[_DagRecipeNode], Bool]] = [(plan._tree, False)]
-        while len(work):
-            var task = work.pop()
-            var node = task[0]
-            var identity = _recipe_identity(node)
-            if not task[1]:
-                # Pay before descending or appending pending work, independently of the tree's depth.
-                proof[]._charge()
-                if identity in visited:
-                    continue
-                visited[identity] = True
-                if len(node[].children):
-                    work.append((node, True))
-                    for i in range(len(node[].children) - 1, -1, -1):
-                        proof[]._charge()
-                        work.append((node[].children[i], False))
-                    continue
-            nodes.append(node)
-            if node[].kind != _RECIPE_HOLE:
-                continue
-            var proposition = node[].proposition.value()
-            proof[]._proposition(proposition, parent)
-            proof[]._charge(UInt64(node[].name.byte_length()))
-            if node[].name in indices:
-                var i = indices.get(node[].name).value()
-                if state[].syntax[propositions[i]._row].node != state[].syntax[proposition._row].node:
-                    raise LibError(LibErrorKind.SHAPE, "recipe hole name has conflicting statements")
-                continue
-            proof[]._name(node[].name, context=selected.entry)
-            context = d.assume(context, proposition)
-            hypotheses.append(context)
-            indices[node[].name] = len(names)
-            names.append(node[].name.copy())
-            propositions.append(proposition)
+        var collector = _RecipeHoleCollector(
+            Pointer(to=proof),
+            Pointer(to=state),
+            Pointer(to=d),
+            parent,
+            selected.entry,
+            Pointer(to=context),
+            Pointer(to=names),
+            Pointer(to=propositions),
+            Pointer(to=hypotheses),
+            Pointer(to=indices),
+        )
+        _ = bottom_up_fold_memoized_mut(plan._tree.deref(), collector)
 
         # All holes are now known. Every cached judgment belongs to this transaction and final context.
-        var checked = Dict[Int, Step]()
-        for node in nodes:
-            proof[]._charge()
-            var values = List[Step]()
-            for child in node[].children:
-                proof[]._charge()
-                values.append(checked.get(_recipe_identity(child)).value())
-            match node[].kind:
-                case == _RECIPE_STEP:
-                    var step = proof[]._evidence(sel, node[].step.value())
-                    proof[]._proposition(step.statement(), parent)
-                    values.append(_at(d, step, context))
-                case == _RECIPE_FACT:
-                    var step = proof[]._evidence(sel, node[].fact.value())
-                    proof[]._proposition(step.statement(), parent)
-                    values.append(_at(d, step, context))
-                case == _RECIPE_HOLE:
-                    values.append(d.hypothesis(hypotheses[indices.get(node[].name).value()], context))
-                case == _RECIPE_CONJOIN:
-                    var right = values.pop()
-                    var left = values.pop()
-                    values.append(d.and_intro(left, right))
-                case == _RECIPE_LEFT:
-                    var conjunction = values.pop()
-                    values.append(d.and_left(conjunction))
-                case == _RECIPE_RIGHT:
-                    var conjunction = values.pop()
-                    values.append(d.and_right(conjunction))
-                case == _RECIPE_APPLY:
-                    var premise = values.pop()
-                    var implication = values.pop()
-                    values.append(d.imp_elim(implication, premise))
-                case == _RECIPE_SYMM:
-                    var equality = values.pop()
-                    values.append(d.eq_sym(equality))
-                case == _RECIPE_TRANS:
-                    var second = values.pop()
-                    var first = values.pop()
-                    values.append(d.eq_trans(first, second))
-                case _:
-                    raise LibError(LibErrorKind.SHAPE, "unknown partial recipe rule")
-            checked[_recipe_identity(node)] = values.pop()
-        var judgment = checked.get(_recipe_identity(plan._tree)).value()
+        var evaluator = _RecipeEvaluator(
+            Pointer(to=proof),
+            Pointer(to=d),
+            sel,
+            parent,
+            context,
+            Pointer(to=hypotheses),
+            Pointer(to=indices),
+        )
+        var judgment = bottom_up_fold_memoized_mut(plan._tree.deref(), evaluator)
         proof[]._charge(UInt64(len(hypotheses)))
         if check and not _dag_convertible(d, judgment.statement(), selected.current.value()):
             _rollback(state[], marks)

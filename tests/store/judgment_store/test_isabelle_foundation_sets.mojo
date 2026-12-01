@@ -23,7 +23,7 @@ from judgment_store._isabelle_foundation_build import PROFILE_ISABELLE, _foundat
 from judgment_store._st9_decls import _CoreHeads, _DeclIds, _dag_declaration_bytes, _key_scratch, _rebuild_declaration
 from judgment_store._isabelle_foundation_dag import _Terms
 from judgment_store._construction_dag import _DagConstruction
-from judgment_core import Derivations
+from judgment_store._construction_types import Derivations
 from store.support.st9_bank import Core
 from test_isabelle_foundation_dag import collect_identities
 from test_st9_load import after as theory_after

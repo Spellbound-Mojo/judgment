@@ -280,6 +280,7 @@ struct _InternFold[
     io: ImmOrigin,
     mo: MutOrigin,
     fo: MutOrigin,
+    ido: MutOrigin,
     wo: ImmOrigin,
     bgo: MutOrigin,
 ](GraphFoldHandler):
@@ -293,6 +294,7 @@ struct _InternFold[
     var infos: Pointer[List[Info], Self.io]
     var memo: Pointer[MemoTable, Self.mo]
     var facts: Pointer[List[Fact], Self.fo]
+    var ids: Pointer[List[NodeId], Self.ido]
     var w: Pointer[WriterSource, Self.wo]
     var budget: Pointer[Budget, Self.bgo]
     var sig: UInt32
@@ -306,6 +308,7 @@ struct _InternFold[
         ref [Self.io] infos: List[Info],
         ref [Self.mo] memo: MemoTable,
         ref [Self.fo] facts: List[Fact],
+        ref [Self.ido] ids: List[NodeId],
         ref [Self.wo] w: WriterSource,
         ref [Self.bgo] budget: Budget,
         sig: UInt32,
@@ -317,6 +320,7 @@ struct _InternFold[
         self.infos = Pointer(to=infos)
         self.memo = Pointer(to=memo)
         self.facts = Pointer(to=facts)
+        self.ids = Pointer(to=ids)
         self.w = Pointer(to=w)
         self.budget = Pointer(to=budget)
         self.sig = sig
@@ -341,7 +345,12 @@ struct _InternFold[
             payload = UInt64(
                 self.w[][].intern_bytes(Span(self.bytes[])[start : start + length], self.budget[]).index
             )
-        var id = self.w[][].intern_node(HeadId(n.head), payload, children, self.budget[])
+        # `_ScratchRefGraphView[reverse=True]` visits children right-to-left to preserve
+        # exact bank commit sequence order (ST9 SG6); restore child order for `intern_node`.
+        self.ids[].clear()
+        for i in range(len(children) - 1, -1, -1):
+            self.ids[].append(children[i])
+        var id = self.w[][].intern_node(HeadId(n.head), payload, Span(self.ids[]), self.budget[])
         self.memo[].put(TAG_INTERNED, node, UInt64(id.index))
         # Carry any fact derived for this scratch node onto its newly interned row.
         var known = self.memo[].get(TAG_INFO | UInt64(self.sig), node)
@@ -883,7 +892,7 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
         var done = self.s.memo.get(TAG_INTERNED, r)
         if done != UInt64.MAX:
             return NodeId(UInt32(done))
-        var graph = _ScratchRefGraphView(self.s.nodes, self.s.ops)
+        var graph = _ScratchRefGraphView[reverse=True](self.s.nodes, self.s.ops)
         var handler = _InternFold(
             self.s.nodes,
             self.s.spans,
@@ -891,6 +900,7 @@ struct ConstructorWithError[Failure: ConstructionFailure = _ErasedConstructionEr
             self.s.infos,
             self.s.memo,
             self.s.facts,
+            self.ids,
             self.w,
             budget,
             self.sig,

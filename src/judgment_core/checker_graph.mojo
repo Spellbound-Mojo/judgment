@@ -115,7 +115,7 @@ struct _BankRefGraphView[V: CheckView, vo: ImmOrigin](GraphView):
         return Ref(self.v[].node_child(UInt32(node), UInt32(index)))
 
 
-struct _ScratchRefGraphView[no: ImmOrigin, oo: ImmOrigin](GraphView):
+struct _ScratchRefGraphView[no: ImmOrigin, oo: ImmOrigin, reverse: Bool = False](GraphView):
     """Read-only `GraphView` descending only through `Scratch` nodes (`is_scratch`)."""
 
     comptime Node = Ref
@@ -141,4 +141,7 @@ struct _ScratchRefGraphView[no: ImmOrigin, oo: ImmOrigin](GraphView):
 
     @always_inline
     def child(self, node: Ref, index: Int) -> Ref:
-        return self.ops[][Int(self.nodes[][scratch_index(node)].start) + index]
+        var n = self.nodes[][scratch_index(node)]
+        comptime if Self.reverse:
+            return self.ops[][Int(n.start) + Int(n.arity) - 1 - index]
+        return self.ops[][Int(n.start) + index]

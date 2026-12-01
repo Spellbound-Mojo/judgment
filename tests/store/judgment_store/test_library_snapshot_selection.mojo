@@ -5,7 +5,7 @@ from std.testing import assert_equal, assert_true
 from judgment_store import StoreErrorKind
 from judgment_store._library_dir import _open_snapshot, _publish
 from judgment_store._load_selection import LibrarySelection
-from store.support.library_fs import bytes_of, hash_of, manifest_of, names_in, remove_tree, write_file
+from store.support.library_fs import bytes_of, hash_of, manifest_of, open_fd_count, remove_tree, write_file
 from store.support.container import assert_bytes
 from termbank import Budget
 
@@ -41,14 +41,14 @@ def ordered_and_legacy() raises:
     selected.close()
     # C fails only after A has opened; all descriptors must be closed.
     write_file(String(path, "/parts"), String(hash_of(c), ".jlp"), bytes_of("bad"))
-    var descriptors = len(names_in("/proc/self/fd"))
+    var descriptors = open_fd_count()
     var failed = False
     try:
         _ = _open_snapshot(path, budget, selection=LibrarySelection(partitions=["C", "A"]))
     except error:
         failed = error.kind == StoreErrorKind.DIGEST
     assert_true(failed)
-    assert_equal(len(names_in("/proc/self/fd")), descriptors)
+    assert_equal(open_fd_count(), descriptors)
     # Every explicit index is validated before any bad part is opened.
     for invalid in [-1, 3]:
         failed = False
@@ -58,7 +58,7 @@ def ordered_and_legacy() raises:
         except error:
             failed = error.kind == StoreErrorKind.FORMAT
         assert_true(failed)
-        assert_equal(len(names_in("/proc/self/fd")), descriptors)
+        assert_equal(open_fd_count(), descriptors)
     remove_tree(String(path, "/parts"))
     var empty_positions = List[Int]()
     var empty = _open_snapshot(path, budget, positions=empty_positions^)

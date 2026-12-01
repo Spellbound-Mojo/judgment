@@ -8,7 +8,7 @@ from judgment_store import StoreError, StoreErrorKind
 from judgment_store._library_dir import _open_selected_snapshot, _publish
 from judgment_store._library_files import _open_root, _rename_at
 from judgment_store._manifest import _Manifest, _decode_manifest, _encode_manifest
-from store.support.library_fs import bytes_of, hash_of, manifest_of, names_in, remove_tree, write_file
+from store.support.library_fs import bytes_of, hash_of, manifest_of, open_fd_count, remove_tree, write_file
 from store.support.container import assert_bytes
 
 
@@ -56,14 +56,14 @@ def main() raises:
     pinned.close()
     def all_parts(m: _Manifest, mut budget: Budget) raises StoreError -> Optional[List[Int]]:
         return None
-    var before = len(names_in("/proc/self/fd"))
+    var before = open_fd_count()
     failed = False
     try:
         _ = _open_selected_snapshot(dir + "/original", setup, all_parts, v1)
     except error:
         failed = error.kind == StoreErrorKind.MISSING_DEPENDENCY
     assert_true(failed, "a missing later selected file refuses opening")
-    assert_equal(len(names_in("/proc/self/fd")), before, "all prior descriptors are closed")
+    assert_equal(open_fd_count(), before, "all prior descriptors are closed")
     # A matching sparse file length must be refused before allocating its bytes.
     var oversized = _decode_manifest(first, setup)
     oversized.partitions[0].length = 1 << 32
@@ -80,5 +80,5 @@ def main() raises:
     except error:
         failed = error.kind == StoreErrorKind.LIMIT
     assert_true(failed, "oversized selected partitions are refused before reading")
-    assert_equal(len(names_in("/proc/self/fd")), before)
+    assert_equal(open_fd_count(), before)
     remove_tree(dir)

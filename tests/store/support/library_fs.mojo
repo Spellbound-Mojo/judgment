@@ -1,5 +1,6 @@
 """Filesystem and manifest helpers shared by proof-DAG library tests."""
 from std.ffi import c_int, external_call
+from std.sys.info import CompilationTarget
 from std.testing import assert_equal
 from judgment_store import Identity, StoreError, sha256
 from judgment_store._library_files import _Staged, _list_directory, _open_root, _rename_at, _write_temporary
@@ -52,6 +53,13 @@ def names_in(directory: String) raises -> List[String]:
     for e in entries:
         result.append(e.name)
     return result^
+
+
+def open_fd_count() raises -> Int:
+    """Number of currently open file descriptors in this process (Linux `/proc/self/fd`, macOS `/dev/fd`)."""
+    comptime if CompilationTarget.is_macos():
+        return len(names_in("/dev/fd"))
+    return len(names_in("/proc/self/fd"))
 
 
 def manifest_of(names: List[String], parts: List[List[UInt8]], parent: Optional[Identity]) raises StoreError -> List[UInt8]:

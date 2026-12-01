@@ -34,7 +34,8 @@ from std.testing import assert_equal, assert_false, assert_true
 
 from termbank import Budget
 from termbank.dag import CtxId, DagBank, NONE, DagView, DagWriter, DeclId, DSetId, HSetId, NodeId, ProofId, T_DECL, TheoryId
-from judgment_core import Derivations, Scratch, ScratchLimits
+from judgment_core import DerivationsWithError, Scratch, ScratchLimits
+from judgment_shell import LibError
 from judgment_core.checker import DagCheckView, check_dag_chunk
 from judgment_core.checker_base import Chunk, RefusalKind
 from judgment_core.checker import core_prefix
@@ -245,7 +246,7 @@ def run() raises:
     var pp_pool = st.engine.w[].intern_bytes(String("pp").as_bytes(), b)
     var pp = st.engine.variable(UInt64(pp_pool.index), UInt64(core.prop), b)
     var identity = st.engine.abstraction(pp, st.engine.variable_term(pp, b), b)
-    var derivations = Derivations()
+    var derivations = DerivationsWithError[LibError]()
     var wit_proof = derivations.eq_subst(st.engine, identity, c_sym, c_truth, b)
     var wit_name = st.engine.w[].intern_bytes(String("ref.wt_c").as_bytes(), b)
     var wit = st.engine.named_witness(UInt64(wit_proof), b, name=UInt64(wit_name.index))

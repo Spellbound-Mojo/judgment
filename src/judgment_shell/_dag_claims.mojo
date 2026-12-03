@@ -212,9 +212,11 @@ struct ClaimTable(Movable):
         for i in range(len(snapshot.context)):
             _same(self._state, snapshot.context[i].proposition._state)
             snapshot.context[i]._check()
+            _charge(budget)
         for i in range(len(snapshot.guards)):
             _same(self._state, snapshot.guards[i].proposition._state)
             snapshot.guards[i]._check()
+            _charge(budget)
         var open = step._claims(budget)
         if len(open) != len(snapshot.context):
             raise LibError(LibErrorKind.SHAPE, "the snapshot's open claims differ from the step's")

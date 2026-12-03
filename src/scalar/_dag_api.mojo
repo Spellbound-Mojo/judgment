@@ -385,15 +385,28 @@ def _reopen_template(d: DagSession, template: List[_RoleEntry]) raises LibError 
 
 
 def _snapshot_catalog(d: DagSession) raises LibError -> List[DagDeclInfo]:
-    var cost = d.work_remaining()
-    var query = Budget(cost)
+    var before = d.work_remaining()
+    var query = Budget(before)
     var result: List[DagDeclInfo]
     try:
         result = dag_declarations(d, query)
     except e:
-        d.spend(cost - query.remaining)
+        var query_spent = before - query.remaining
+        var d_spent = before - d.work_remaining()
+        var extra = query_spent - d_spent if query_spent > d_spent else UInt64(0)
+        var rem = d.work_remaining()
+        var bill = extra if extra < rem else rem
+        if bill > 0:
+            try:
+                d.spend(bill)
+            except:
+                pass
         raise e^
-    d.spend(cost - query.remaining)
+    var query_spent = before - query.remaining
+    var d_spent = before - d.work_remaining()
+    var extra = query_spent - d_spent if query_spent > d_spent else UInt64(0)
+    if extra > 0:
+        d.spend(extra)
     return result^
 
 
@@ -517,12 +530,15 @@ struct ScalarProfile(Movable):
 def _dag_build_x4_into(d: DagSession, mut profile: _DagProfile) raises LibError:
     var since = len(profile.entries)
     var tx = d.transaction()
+    var sub_start = UInt64(0)
+    var sub = Budget(0)
     try:
         var p_def = _DagProofs(d, profile, "scalar.x4.defs")
         _elementary_definitions_into(d, p_def, profile)
         var x4_names = _x4_names()
         var p_x4 = _DagProofs(d, profile, "scalar.x4.ident")
-        var sub = Budget(d.work_remaining())
+        sub_start = d.work_remaining()
+        sub = Budget(sub_start)
         for i in range(len(x4_names)):
             var name = String("scalar.", x4_names[i])
             var step = _dag_x4_proof(d, p_x4, i, sub)
@@ -539,8 +555,20 @@ def _dag_build_x4_into(d: DagSession, mut profile: _DagProfile) raises LibError:
             var name = String("scalar.", all_axes[i])
             var step = _dag_axes_proof(d, p_axes, i, sub)
             profile.record(all_axes[i], name, d.prove_step(name, step))
+        var sub_spent = sub_start - sub.remaining
+        if sub_spent > 0:
+            d.spend(sub_spent)
+            sub_start = sub.remaining
         profile.commit(tx, since)
     except e:
+        var unbilled = sub_start - sub.remaining
+        var rem = d.work_remaining()
+        var bill = unbilled if unbilled < rem else rem
+        if bill > 0:
+            try:
+                d.spend(bill)
+            except:
+                pass
         raise _abandon(tx, e^)
 
 

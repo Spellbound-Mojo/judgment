@@ -209,6 +209,7 @@ class Arg:
         self.scoped = False
         self.marshal = ''
         self.obj_claim = False   # an object argument the call claims
+        self.obj_shared = False  # whether an immutable object argument uses a shared read claim
         self.pre = []            # core statements before the `try` (declarations the `after` statements use)
         self.after = []          # core statements after the `try`, whatever the call's outcome
         self.build()
@@ -394,6 +395,7 @@ class Arg:
                 self.use = f'{v}^'
             else:
                 self.obj_claim = True
+                self.obj_shared = bool(T.info[t].get('shared')) and self.conv != 'mut'
                 self.use = f'o_{n}[]'
                 self.marshal = f'object:{t}'
             return
@@ -551,7 +553,7 @@ class Result:
             self.c = [(f'{o}_p', 'Int'), (f'{o}_n', 'Int')]
             self.core = [f'var w{i} = Writer()', f'enc_{mangle(t)}(w{i}, {{v}}, pa)', f'w{i}.give({o}_p, {o}_n)']
             self.handles = T.values.handles(t)
-            self.reserve = [(h, 'LIST_RESERVE') for h in self.handles]
+            self.reserve = [(h, 'LIST_RESERVE') for h in self.handles + T.values.data_handles(t)]
             self.cdecl = [f'var {r}_p = 0', f'var {r}_n = 0']
             self.couts = [f'Int(Pointer(to={r}_p))', f'Int(Pointer(to={r}_n))']
             self.cvalue = f'_take_{mangle(t)}({r}_p, {r}_n, {{optsession}})'
@@ -748,15 +750,19 @@ class Binding:
         body = []
         for a in self.args:
             body += a.core
+        recv_shared = (self.recv_own == 'object' and bool(T.info[self.owner].get('shared'))
+                       and self.recv.get('convention') != 'mut')
         if self.recv and self.recv_own in ('copyable', 'movable'):
             body.append(f'var recv = p[].{T.table(self.owner)}.ptr(self_h)')
         elif self.recv and self.recv_own == 'data':
             body.append(f'var recv = arena_get_{snake(self.owner)}(self_h)')
         elif self.recv and self.recv_own == 'object':
-            body = [f'var recv = obj_claim_{snake(self.owner)}(self_h)', 'c_self = True'] + body
+            claim_fn = f'obj_claim_shared_{snake(self.owner)}' if recv_shared else f'obj_claim_{snake(self.owner)}'
+            body = [f'var recv = {claim_fn}(self_h)', 'c_self = True'] + body
         for a in self.args:
             if a.obj_claim:
-                body = [f'var o_{a.name} = obj_claim_{snake(a.t)}(a_{a.name})', f'c_{a.name} = True'] + body
+                claim_fn = f'obj_claim_shared_{snake(a.t)}' if a.obj_shared else f'obj_claim_{snake(a.t)}'
+                body = [f'var o_{a.name} = {claim_fn}(a_{a.name})', f'c_{a.name} = True'] + body
         for x, y in self.object_pairs:
             hx = 'self_h' if x == 'self' else f'a_{x.name}'
             body = [f'if {hx} != 0 and {hx} == a_{y.name}:',
@@ -885,9 +891,11 @@ class Binding:
         for a in self.args:
             out += ['    ' + x for x in a.after]
             if a.obj_claim:
-                out += [f'    if c_{a.name}:', f'        obj_release_{snake(a.t)}(a_{a.name})']
+                rel_fn = f'obj_release_shared_{snake(a.t)}' if a.obj_shared else f'obj_release_{snake(a.t)}'
+                out += [f'    if c_{a.name}:', f'        {rel_fn}(a_{a.name})']
         if self.recv_own == 'object':
-            out += ['    if c_self:', f'        obj_release_{snake(self.owner)}(self_h)']
+            rel_fn = f'obj_release_shared_{snake(self.owner)}' if recv_shared else f'obj_release_{snake(self.owner)}'
+            out += ['    if c_self:', f'        {rel_fn}(self_h)']
         for t in obj_res:
             out.append(f'    obj_unreserve_{snake(t)}(o_res_{snake(t)})')
         for t in tables:
@@ -1328,7 +1336,10 @@ def object_table(T, n):
             f'    return Pointer[Objects[{n}], MutAnyOrigin](unsafe_from_address=0)', '', '',
             f'def obj_put_{s}(var v: {n}, reserved: Bool = False) raises Fail -> UInt64:', f'    return obj_{s}()[].put(v^, reserved)', '', '',
             f'def obj_claim_{s}(h: UInt64) raises Fail -> Pointer[{n}, MutAnyOrigin]:', f'    return obj_{s}()[].claim(h)',
-            '', '', f'def obj_release_{s}(h: UInt64):', f'    obj_{s}()[].release(h)', '', '',
+            '', '', f'def obj_claim_shared_{s}(h: UInt64) raises Fail -> Pointer[{n}, MutAnyOrigin]:',
+            f'    return obj_{s}()[].claim_shared(h)',
+            '', '', f'def obj_release_{s}(h: UInt64):', f'    obj_{s}()[].release(h)',
+            '', '', f'def obj_release_shared_{s}(h: UInt64):', f'    obj_{s}()[].release_shared(h)', '', '',
             f'def obj_take_{s}(h: UInt64) raises Fail -> {n}:', f'    return obj_{s}()[].take(h)', '', '',
             f'def obj_reserve_{s}(n: Int) raises Fail:', f'    obj_{s}()[].reserve(n)', '', '',
             f'def obj_unreserve_{s}(n: Int):', f'    obj_{s}()[].unreserve(n)']

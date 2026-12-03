@@ -19,7 +19,7 @@ from ._core import (
 )
 
 ABI_VERSION = 6
-GENERATOR_HASH = '74c21735e272d035'
+GENERATOR_HASH = '63b43b1fb0982d82'
 
 _verify_core(ABI_VERSION, GENERATOR_HASH)
 _set_kernel_kinds({'ILL_TYPED': 1, 'NOT_A_PROP': 2, 'BAD_HANDLE': 3, 'WRONG_KERNEL': 4, 'SCOPE': 5, 'SIDE_CONDITION': 6, 'MISMATCH': 7, 'DECLARATION': 8, 'NAME_CLASH': 9, 'ENCODING': 10, 'LIMIT': 11, 'CAPACITY': 12, 'UNSUPPORTED': 13, 'INTERNAL': 14, 'STORAGE': 15})
@@ -1692,6 +1692,15 @@ def _Step_proof_impl(self):
     s_ = self._s
     r0 = c_uint32(0)
     st = _F_jd_step_proof(s_._id, self._h, byref(r0), byref(err))
+    _check(st, err)
+    return r0.value
+_F_jd_step_context = _fn('jd_step_context', [c_uint64, c_uint64, c_void_p, c_void_p])
+
+def _Step_context_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0 = c_uint32(0)
+    st = _F_jd_step_context(s_._id, self._h, byref(r0), byref(err))
     _check(st, err)
     return r0.value
 _F_jd_step_hypotheses = _fn('jd_step_hypotheses', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
@@ -5038,6 +5047,153 @@ def _Snapshot_profile_impl(self):
         st = _F_jd_snapshot_profile(self._h, byref(r0), byref(err))
     _check(st, err)
     return r0.value
+_F_jd_declaration_same_as = _fn('jd_declaration_same_as', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p])
+
+def _Declaration_same_as_impl(self, other):
+    err = c_int64(0)
+    s_ = self._s
+    r0 = c_uint8(0)
+    st = _F_jd_declaration_same_as(s_._id, self._h, _h(other, Declaration), byref(r0), byref(err))
+    _check(st, err)
+    return r0.value != 0
+_F_jd_declaration_declaration = _fn('jd_declaration_declaration', [c_uint64, c_uint64, c_void_p, c_void_p])
+
+def _Declaration_declaration_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0 = c_uint32(0)
+    st = _F_jd_declaration_declaration(s_._id, self._h, byref(r0), byref(err))
+    _check(st, err)
+    return r0.value
+_F_jd_declaration_name = _fn('jd_declaration_name', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _Declaration_name_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_declaration_name(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_text(r0_p.value, r0_n.value)
+_F_jd_claim_attachment_frame_context = _fn('jd_claim_attachment_frame_context', [c_uint64, c_uint64, c_void_p, c_void_p])
+
+def _ClaimAttachment_frame_context_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0 = c_uint32(0)
+    st = _F_jd_claim_attachment_frame_context(s_._id, self._h, byref(r0), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_claim_attachment_frame_context(s_._id, self._h, byref(r0), byref(err))
+    _check(st, err)
+    return r0.value
+_F_jd_claim_attachment_hypothesis_position = _fn('jd_claim_attachment_hypothesis_position', [c_uint64, c_uint64, c_void_p, c_void_p])
+
+def _ClaimAttachment_hypothesis_position_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0 = c_int64(0)
+    st = _F_jd_claim_attachment_hypothesis_position(s_._id, self._h, byref(r0), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_claim_attachment_hypothesis_position(s_._id, self._h, byref(r0), byref(err))
+    _check(st, err)
+    return r0.value
+_F_jd_claim_attachment_claimed_proposition = _fn('jd_claim_attachment_claimed_proposition', [c_uint64, c_uint64, c_void_p, c_void_p])
+
+def _ClaimAttachment_claimed_proposition_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0 = c_uint64(0)
+    st = _F_jd_claim_attachment_claimed_proposition(s_._id, self._h, byref(r0), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_claim_attachment_claimed_proposition(s_._id, self._h, byref(r0), byref(err))
+    _check(st, err)
+    return _wrap(Expr, s_, r0.value)
+_F_jd_claim_attachment_query_text = _fn('jd_claim_attachment_query_text', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _ClaimAttachment_query_text_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_claim_attachment_query_text(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_claim_attachment_query_text(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_text(r0_p.value, r0_n.value)
+_F_jd_claim_attachment_decider_name = _fn('jd_claim_attachment_decider_name', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _ClaimAttachment_decider_name_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_claim_attachment_decider_name(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_claim_attachment_decider_name(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_text(r0_p.value, r0_n.value)
+_F_jd_claim_attachment_decider_version = _fn('jd_claim_attachment_decider_version', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _ClaimAttachment_decider_version_impl(self):
+    err = c_int64(0)
+    s_ = self._s
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_claim_attachment_decider_version(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_claim_attachment_decider_version(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_text(r0_p.value, r0_n.value)
+_F_jd_dependency_declaration_id = _fn('jd_dependency_declaration_id', [c_uint64, c_void_p, c_void_p])
+
+def _Dependency_declaration_id_impl(self):
+    err = c_int64(0)
+    r0 = c_uint32(0)
+    st = _F_jd_dependency_declaration_id(self._h, byref(r0), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_dependency_declaration_id(self._h, byref(r0), byref(err))
+    _check(st, err)
+    return r0.value
+_F_jd_dependency_dependency_class = _fn('jd_dependency_dependency_class', [c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _Dependency_dependency_class_impl(self):
+    err = c_int64(0)
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_dependency_dependency_class(self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_dependency_dependency_class(self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_value(r0_p.value, r0_n.value, None, _dec_DependencyClass)
+_F_jd_dependency_source_text = _fn('jd_dependency_source_text', [c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _Dependency_source_text_impl(self):
+    err = c_int64(0)
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_dependency_source_text(self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_dependency_source_text(self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_text(r0_p.value, r0_n.value)
 _F_jd_stop_signal_new = _fn('jd_stop_signal_new', [c_void_p, c_void_p])
 
 def _StopSignal_init_impl(self):
@@ -5200,6 +5356,29 @@ def _PolyTheory_sealed_snapshot_impl(self):
         st = _F_jd_poly_theory_sealed_snapshot(self._h, byref(r0), byref(err))
     _check(st, err)
     return _wrap_data(Snapshot, r0.value)
+_F_jd_poly_theory_literal_kind = _fn('jd_poly_theory_literal_kind', [c_uint64, c_uint64, c_void_p, c_void_p])
+
+def _PolyTheory_literal_kind_impl(self, session):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    r0 = c_uint64(0)
+    st = _F_jd_poly_theory_literal_kind(s_._id, self._h, byref(r0), byref(err))
+    _check(st, err)
+    return _wrap(Declaration, s_, r0.value)
+_F_jd_poly_theory_theorems = _fn('jd_poly_theory_theorems', [c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _PolyTheory_theorems_impl(self):
+    err = c_int64(0)
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_poly_theory_theorems(self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_poly_theory_theorems(self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_strings(r0_p.value, r0_n.value)
 _FREE_ScalarLibrary = _fn('jd_scalar_library_free', [c_uint64])
 _F_jd_scalar_library_constant = _fn('jd_scalar_library_constant', [c_uint64, c_uint64, c_char_p, c_int64, c_void_p, c_void_p])
 
@@ -5235,6 +5414,54 @@ def _ScalarLibrary_sealed_snapshot_impl(self):
         st = _F_jd_scalar_library_sealed_snapshot(self._h, byref(r0), byref(err))
     _check(st, err)
     return _wrap_data(Snapshot, r0.value)
+_F_jd_scalar_library_has_polynomials = _fn('jd_scalar_library_has_polynomials', [c_uint64, c_void_p, c_void_p])
+
+def _ScalarLibrary_has_polynomials_impl(self):
+    err = c_int64(0)
+    r0 = c_uint8(0)
+    st = _F_jd_scalar_library_has_polynomials(self._h, byref(r0), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_scalar_library_has_polynomials(self._h, byref(r0), byref(err))
+    _check(st, err)
+    return r0.value != 0
+_F_jd_scalar_library_theorems = _fn('jd_scalar_library_theorems', [c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _ScalarLibrary_theorems_impl(self):
+    err = c_int64(0)
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_scalar_library_theorems(self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_scalar_library_theorems(self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_strings(r0_p.value, r0_n.value)
+_F_jd_scalar_library_groups = _fn('jd_scalar_library_groups', [c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _ScalarLibrary_groups_impl(self):
+    err = c_int64(0)
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_scalar_library_groups(self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_scalar_library_groups(self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_strings(r0_p.value, r0_n.value)
+_F_jd_scalar_library_group_theorems = _fn('jd_scalar_library_group_theorems', [c_uint64, c_char_p, c_int64, c_void_p, c_void_p, c_void_p])
+
+def _ScalarLibrary_group_theorems_impl(self, group):
+    err = c_int64(0)
+    a_group = _text(group)
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_scalar_library_group_theorems(self._h, a_group, len(a_group), byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_strings(r0_p.value, r0_n.value)
 _FREE_ModelTheory = _fn('jd_model_theory_free', [c_uint64])
 _F_jd_model_theory_constant = _fn('jd_model_theory_constant', [c_uint64, c_uint64, c_char_p, c_int64, c_void_p, c_void_p])
 
@@ -5733,6 +5960,84 @@ def _PreparedInterpretation_bind_literal_impl(self, source, target, base, source
     finally:
         _budget_give(budget, a_budget)
     _check(st, err)
+_F_jd_claim_table_new = _fn('jd_claim_table_new', [c_uint64, c_void_p, c_void_p])
+
+def _ClaimTable_init_impl(self, session):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    r0 = c_uint64(0)
+    st = _F_jd_claim_table_new(s_._id, byref(r0), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_claim_table_new(s_._id, byref(r0), byref(err))
+    _check(st, err)
+    _init_handle(self, s_, r0.value)
+_F_jd_claim_table_register = _fn('jd_claim_table_register', [c_uint64, c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_char_p, c_int64, c_char_p, c_int64, c_void_p, c_void_p])
+
+def _ClaimTable_register_impl(self, session, frame, proposition, query, decider, version, budget):
+    err = c_int64(0)
+    s_ = self._s
+    _session_id(session)
+    a_query = _text(query)
+    a_decider = _text(decider)
+    a_version = _text(version)
+    _need_budget(budget, 'budget')
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_claim_table_register(s_._id, self._h, _h(frame, Frame), _h(proposition, Expr), a_query, len(a_query), a_decider, len(a_decider), a_version, len(a_version), byref(a_budget), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+_F_jd_claim_table_inspect = _fn('jd_claim_table_inspect', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
+
+def _ClaimTable_inspect_impl(self, session, step, budget):
+    err = c_int64(0)
+    s_ = self._s
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_claim_table_inspect(s_._id, self._h, _h(step, Step), byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _take_value(r0_p.value, r0_n.value, s_, _dec_ClaimSnapshot)
+_F_jd_claim_table_restore = _fn('jd_claim_table_restore', [c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_void_p, c_void_p])
+
+def _ClaimTable_restore_impl(self, session, step, snapshot, budget):
+    err = c_int64(0)
+    s_ = self._s
+    _session_id(session)
+    a_snapshot = _encode(_enc_ClaimSnapshot, snapshot, 'snapshot')
+    _need_budget(budget, 'budget')
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_claim_table_restore(s_._id, self._h, _h(step, Step), a_snapshot, len(a_snapshot), byref(a_budget), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+_W_DependencyClass = _fn('jd_dependency_class_write', [c_char_p, c_int64, c_void_p, c_void_p, c_void_p])
+_W_EvidenceLevel = _fn('jd_evidence_level_write', [c_char_p, c_int64, c_void_p, c_void_p, c_void_p])
+_F_jd_acu_operators = _fn('jd_acu_operators', [c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
+
+def _fn_acu_operators_impl(session, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_acu_operators(s_._id, byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _take_words(r0_p.value, r0_n.value)
 _F_jd_arrow = _fn('jd_arrow', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p])
 
 def _fn_arrow_impl(domain, codomain):
@@ -5742,6 +6047,49 @@ def _fn_arrow_impl(domain, codomain):
     st = _F_jd_arrow(s_._id, _h(domain, TypeExpr), _h(codomain, TypeExpr), byref(r0), byref(err))
     _check(st, err)
     return _wrap(TypeExpr, s_, r0.value)
+_F_jd_assume_claim = _fn('jd_assume_claim', [c_uint64, c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_char_p, c_int64, c_char_p, c_int64, c_void_p, c_void_p, c_void_p])
+
+def _fn_assume_claim_impl(session, table, parent, proposition, query, decider, version, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    a_query = _text(query)
+    a_decider = _text(decider)
+    a_version = _text(version)
+    _need_budget(budget, 'budget')
+    r0 = c_uint64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_assume_claim(s_._id, _h(table, ClaimTable), _h(parent, Frame), _h(proposition, Expr), a_query, len(a_query), a_decider, len(a_decider), a_version, len(a_version), byref(a_budget), byref(r0), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _wrap(Frame, s_, r0.value)
+_F_jd_compare = _fn('jd_compare', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p])
+
+def _fn_compare_impl(session, a, b):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    r0 = c_int64(0)
+    st = _F_jd_compare(s_._id, _h(a, Expr), _h(b, Expr), byref(r0), byref(err))
+    _check(st, err)
+    return r0.value
+_F_jd_discharge = _fn('jd_discharge', [c_uint64, c_uint64, c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _fn_discharge_impl(session, table, guarded, proof, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0 = c_uint64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_discharge(s_._id, _h(table, ClaimTable), _h(guarded, Step), _h(proof, Step), byref(a_budget), byref(r0), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _wrap(Step, s_, r0.value)
 _F_jd_eq = _fn('jd_eq', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p])
 
 def _fn_eq_impl(left, right):
@@ -5760,6 +6108,37 @@ def _fn_exists_impl(variable, body):
     st = _F_jd_exists(s_._id, _h(variable, Expr), _h(body, Expr), byref(r0), byref(err))
     _check(st, err)
     return _wrap(Expr, s_, r0.value)
+_F_jd_export_claims = _fn('jd_export_claims', [c_uint64, c_uint64, c_uint64, c_void_p, c_int64, c_void_p, c_void_p, c_void_p])
+
+def _fn_export_claims_impl(session, table, step, frames, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    a_frames = _words([_h(x, Frame) for x in _list(frames, 'frames')])
+    _need_budget(budget, 'budget')
+    r0 = c_uint64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_export_claims(s_._id, _h(table, ClaimTable), _h(step, Step), a_frames, len(a_frames), byref(a_budget), byref(r0), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _wrap(Step, s_, r0.value)
+_F_jd_expr_type = _fn('jd_expr_type', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _fn_expr_type_impl(session, expression, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0 = c_uint64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_expr_type(s_._id, _h(expression, Expr), byref(a_budget), byref(r0), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _wrap(TypeExpr, s_, r0.value)
 _F_jd_forall = _fn('jd_forall', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p])
 
 def _fn_forall_impl(variable, body):
@@ -5797,6 +6176,70 @@ def _fn_implies_impl(left, right):
     st = _F_jd_implies(s_._id, _h(left, Expr), _h(right, Expr), byref(r0), byref(err))
     _check(st, err)
     return _wrap(Expr, s_, r0.value)
+_F_jd_inspect_dag = _fn('jd_inspect_dag', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
+
+def _fn_inspect_dag_impl(session, e, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_inspect_dag(s_._id, _h(e, Expr), byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _take_value(r0_p.value, r0_n.value, s_, _dec_List_DagNode)
+_F_jd_inspect_expr = _fn('jd_inspect_expr', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
+
+def _fn_inspect_expr_impl(session, e, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_inspect_expr(s_._id, _h(e, Expr), byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _take_value(r0_p.value, r0_n.value, s_, _dec_ExprView)
+_F_jd_inspect_type = _fn('jd_inspect_type', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
+
+def _fn_inspect_type_impl(session, t, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_inspect_type(s_._id, _h(t, TypeExpr), byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _take_value(r0_p.value, r0_n.value, s_, _dec_TypeExprView)
+_F_jd_label = _fn('jd_label', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
+
+def _fn_label_impl(session, claims, step, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_label(s_._id, _h(claims, ClaimTable), _h(step, Step), byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return _take_value(r0_p.value, r0_n.value, s_, _dec_EvidenceLabel)
 _F_jd_lambda = _fn('jd_lambda', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p])
 
 def _fn_lambda_impl(variable, body):
@@ -5804,6 +6247,21 @@ def _fn_lambda_impl(variable, body):
     s_ = _scope(variable)
     r0 = c_uint64(0)
     st = _F_jd_lambda(s_._id, _h(variable, Expr), _h(body, Expr), byref(r0), byref(err))
+    _check(st, err)
+    return _wrap(Expr, s_, r0.value)
+_F_jd_let_value = _fn('jd_let_value', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _fn_let_value_impl(session, e, budget):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    _need_budget(budget, 'budget')
+    r0 = c_uint64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_let_value(s_._id, _h(e, Expr), byref(a_budget), byref(r0), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
     _check(st, err)
     return _wrap(Expr, s_, r0.value)
 _F_jd_not = _fn('jd_not', [c_uint64, c_uint64, c_void_p, c_void_p])
@@ -5815,6 +6273,44 @@ def _fn_not_impl(proposition):
     st = _F_jd_not(s_._id, _h(proposition, Expr), byref(r0), byref(err))
     _check(st, err)
     return _wrap(Expr, s_, r0.value)
+_F_jd_open_binder = _fn('jd_open_binder', [c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_void_p, c_uint8, c_void_p, c_void_p, c_void_p, c_void_p])
+
+def _fn_open_binder_impl(session, frame, e, name, budget, internal):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    a_name = _text(name)
+    _need_budget(budget, 'budget')
+    _need_bool(internal, 'internal')
+    r0 = c_uint64(0)
+    r1 = c_uint64(0)
+    r2 = c_uint64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_open_binder(s_._id, _h(frame, Frame), _h(e, Expr), a_name, len(a_name), byref(a_budget), 1 if internal else 0, byref(r0), byref(r1), byref(r2), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return (_wrap(Frame, s_, r0.value), _wrap(Expr, s_, r1.value), _wrap(Expr, s_, r2.value))
+_F_jd_open_binder_at = _fn('jd_open_binder_at', [c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_void_p, c_uint8, c_void_p, c_void_p, c_void_p, c_void_p])
+
+def _fn_open_binder_at_impl(session, frame, e, name, budget, internal):
+    err = c_int64(0)
+    s_ = _scope(session)
+    _session_id(session)
+    a_name = _text(name)
+    _need_budget(budget, 'budget')
+    _need_bool(internal, 'internal')
+    r0 = c_uint64(0)
+    r1 = c_uint64(0)
+    r2 = c_uint64(0)
+    a_budget = _budget_take(budget, 'budget')
+    try:
+        st = _F_jd_open_binder_at(s_._id, _h(frame, Frame), _h(e, Expr), a_name, len(a_name), byref(a_budget), 1 if internal else 0, byref(r0), byref(r1), byref(r2), byref(err))
+    finally:
+        _budget_give(budget, a_budget)
+    _check(st, err)
+    return (_wrap(Frame, s_, r0.value), _wrap(Expr, s_, r1.value), _wrap(Expr, s_, r2.value))
 _F_jd_recipe_step = _fn('jd_recipe_step', [c_uint64, c_uint64, c_void_p, c_void_p])
 
 def _fn_recipe_0(fact):
@@ -6869,6 +7365,10 @@ class Step(_Handle):
     def proof(self):
         """Mirrors `def proof(self) -> UInt32`; one call of `jd_step_proof`."""
         return _Step_proof_impl(self)
+
+    def context(self):
+        """Mirrors `def context(self) -> UInt32`; one call of `jd_step_context`."""
+        return _Step_context_impl(self)
 
     def hypotheses(self):
         """Mirrors `def hypotheses(self) -> List[Expr]`; one call of `jd_step_hypotheses`."""
@@ -8307,24 +8807,72 @@ class Snapshot(_Handle):
 
 
 class Declaration(_Handle):
-    """`Declaration`: an opaque handle (copyable)."""
+    """`Declaration`: the facade type (copyable)."""
 
     _OWNERSHIP = 'copyable'
     __slots__ = ()
+
+    def same_as(self, other):
+        """Mirrors `def same_as(self, other: Self) -> Bool`; one call of `jd_declaration_same_as`."""
+        return _Declaration_same_as_impl(self, other)
+
+    def declaration(self):
+        """Mirrors `def declaration(self) -> UInt32`; one call of `jd_declaration_declaration`."""
+        return _Declaration_declaration_impl(self)
+
+    def name(self):
+        """Mirrors `def name(self) -> String`; one call of `jd_declaration_name`."""
+        return _Declaration_name_impl(self)
 
 
 class ClaimAttachment(_Handle):
-    """`ClaimAttachment`: an opaque handle (copyable)."""
+    """`ClaimAttachment`: the facade type (copyable)."""
 
     _OWNERSHIP = 'copyable'
     __slots__ = ()
 
+    def frame_context(self):
+        """Mirrors `def frame_context(self) -> UInt32`; one call of `jd_claim_attachment_frame_context`."""
+        return _ClaimAttachment_frame_context_impl(self)
+
+    def hypothesis_position(self):
+        """Mirrors `def hypothesis_position(self) -> Int`; one call of `jd_claim_attachment_hypothesis_position`."""
+        return _ClaimAttachment_hypothesis_position_impl(self)
+
+    def claimed_proposition(self):
+        """Mirrors `def claimed_proposition(self) -> Expr`; one call of `jd_claim_attachment_claimed_proposition`."""
+        return _ClaimAttachment_claimed_proposition_impl(self)
+
+    def query_text(self):
+        """Mirrors `def query_text(self) -> String`; one call of `jd_claim_attachment_query_text`."""
+        return _ClaimAttachment_query_text_impl(self)
+
+    def decider_name(self):
+        """Mirrors `def decider_name(self) -> String`; one call of `jd_claim_attachment_decider_name`."""
+        return _ClaimAttachment_decider_name_impl(self)
+
+    def decider_version(self):
+        """Mirrors `def decider_version(self) -> String`; one call of `jd_claim_attachment_decider_version`."""
+        return _ClaimAttachment_decider_version_impl(self)
+
 
 class Dependency(_Handle):
-    """`Dependency`: an opaque handle (data)."""
+    """`Dependency`: the facade type (data)."""
 
     _OWNERSHIP = 'data'
     __slots__ = ()
+
+    def declaration_id(self):
+        """Mirrors `def declaration_id(self) -> UInt32`; one call of `jd_dependency_declaration_id`."""
+        return _Dependency_declaration_id_impl(self)
+
+    def dependency_class(self):
+        """Mirrors `def dependency_class(self) -> DependencyClass`; one call of `jd_dependency_dependency_class`."""
+        return _Dependency_dependency_class_impl(self)
+
+    def source_text(self):
+        """Mirrors `def source_text(self) -> String`; one call of `jd_dependency_source_text`."""
+        return _Dependency_source_text_impl(self)
 
 
 class TheoremExport(_Handle):
@@ -8426,6 +8974,14 @@ class PolyTheory(_Object):
         """Mirrors `def sealed_snapshot(self) -> Snapshot`; one call of `jd_poly_theory_sealed_snapshot`."""
         return _PolyTheory_sealed_snapshot_impl(self)
 
+    def literal_kind(self, session):
+        """Mirrors `def literal_kind(self, session: Session) -> Declaration`; one call of `jd_poly_theory_literal_kind`."""
+        return _PolyTheory_literal_kind_impl(self, session)
+
+    def theorems(self):
+        """Mirrors `def theorems(self) -> List[String]`; one call of `jd_poly_theory_theorems`."""
+        return _PolyTheory_theorems_impl(self)
+
 
 class ScalarLibrary(_Object):
     """`ScalarLibrary`: the facade type (object)."""
@@ -8445,6 +9001,22 @@ class ScalarLibrary(_Object):
     def sealed_snapshot(self):
         """Mirrors `def sealed_snapshot(self) -> Snapshot`; one call of `jd_scalar_library_sealed_snapshot`."""
         return _ScalarLibrary_sealed_snapshot_impl(self)
+
+    def has_polynomials(self):
+        """Mirrors `def has_polynomials(self) -> Bool`; one call of `jd_scalar_library_has_polynomials`."""
+        return _ScalarLibrary_has_polynomials_impl(self)
+
+    def theorems(self):
+        """Mirrors `def theorems(self) -> List[String]`; one call of `jd_scalar_library_theorems`."""
+        return _ScalarLibrary_theorems_impl(self)
+
+    def groups(self):
+        """Mirrors `def groups(self) -> List[String]`; one call of `jd_scalar_library_groups`."""
+        return _ScalarLibrary_groups_impl(self)
+
+    def group_theorems(self, group):
+        """Mirrors `def group_theorems(self, group: String) -> List[String]`; one call of `jd_scalar_library_group_theorems`."""
+        return _ScalarLibrary_group_theorems_impl(self, group)
 
 
 class ModelTheory(_Object):
@@ -9032,10 +9604,174 @@ class PreparedInterpretation(_Object):
         return _PreparedInterpretation_bind_literal_impl(self, source, target, base, source_kind, target_kind, budget)
 
 
+class ClaimTable(_Handle):
+    """`ClaimTable`: the facade type (movable)."""
+
+    _OWNERSHIP = 'movable'
+    __slots__ = ()
+
+    def __init__(self, session):
+        """Mirrors `def __init__(out self, session: Session)`; one call of `jd_claim_table_new`."""
+        _ClaimTable_init_impl(self, session)
+
+    def register(self, session, frame, proposition, query, decider, version, budget):
+        """Mirrors `def register(self, session: Session, frame: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget)`; one call of `jd_claim_table_register`."""
+        return _ClaimTable_register_impl(self, session, frame, proposition, query, decider, version, budget)
+
+    def inspect(self, session, step, budget):
+        """Mirrors `def inspect(self, session: Session, step: Step, mut budget: Budget) -> ClaimSnapshot`; one call of `jd_claim_table_inspect`."""
+        return _ClaimTable_inspect_impl(self, session, step, budget)
+
+    def restore(self, session, step, snapshot, budget):
+        """Mirrors `def restore(mut self, session: Session, step: Step, snapshot: ClaimSnapshot, mut budget: Budget)`; one call of `jd_claim_table_restore`."""
+        return _ClaimTable_restore_impl(self, session, step, snapshot, budget)
+
+
+class DependencyClass(_Record):
+    """`DependencyClass`: the facade's record, as a Python value."""
+
+    __slots__ = ('code',)
+    _FIELDS = ('code',)
+
+    def __init__(self, code):
+        """The fieldwise constructor, as the facade's."""
+        self.code = code
+
+    def __eq__(self, other):
+        if type(other) is not type(self):
+            return NotImplemented
+        return all(getattr(self, n) == getattr(other, n) for n in self._FIELDS)
+
+    __hash__ = None
+
+    def __str__(self):
+        return _record_text(_W_DependencyClass, _enc_DependencyClass, self)
+
+
+class EvidenceLevel(_Record):
+    """`EvidenceLevel`: the facade's record, as a Python value."""
+
+    __slots__ = ('code',)
+    _FIELDS = ('code',)
+
+    def __init__(self, code):
+        """The fieldwise constructor, as the facade's."""
+        self.code = code
+
+    def __eq__(self, other):
+        if type(other) is not type(self):
+            return NotImplemented
+        return all(getattr(self, n) == getattr(other, n) for n in self._FIELDS)
+
+    __hash__ = None
+
+    def __str__(self):
+        return _record_text(_W_EvidenceLevel, _enc_EvidenceLevel, self)
+
+
+class ClaimSnapshot(_Record):
+    """`ClaimSnapshot`: the facade's record, as a Python value."""
+
+    __slots__ = ('statement', 'context', 'guards')
+    _FIELDS = ('statement', 'context', 'guards')
+
+    def __init__(self, statement, context, guards):
+        """As the facade's constructor."""
+        self.statement = statement
+        self.context = context
+        self.guards = guards
+
+
+class EvidenceLabel(_Record):
+    """`EvidenceLabel`: the facade's record, as a Python value."""
+
+    __slots__ = ('level', 'classes', 'declarations', 'claims')
+    _FIELDS = ('level', 'classes', 'declarations', 'claims')
+
+    def __init__(self, level, classes, declarations, claims):
+        """As the facade's constructor."""
+        self.level = level
+        self.classes = classes
+        self.declarations = declarations
+        self.claims = claims
+
+
+class ExprView(_Record):
+    """`ExprView`: the facade's record, as a Python value."""
+
+    __slots__ = ('kind', 'name', 'declaration', 'head', 'function', 'args', 'type_args', 'type_', 'literal')
+    _FIELDS = ('kind', 'name', 'declaration', 'head', 'function', 'args', 'type_args', 'type_', 'literal')
+
+    def __init__(self, kind, name, declaration, head, function, args, type_args, type_, literal):
+        """The fieldwise constructor, as the facade's."""
+        self.kind = kind
+        self.name = name
+        self.declaration = declaration
+        self.head = head
+        self.function = function
+        self.args = args
+        self.type_args = type_args
+        self.type_ = type_
+        self.literal = literal
+
+
+class TypeExprView(_Record):
+    """`TypeExprView`: the facade's record, as a Python value."""
+
+    __slots__ = ('kind', 'name', 'declaration', 'head', 'classes', 'args')
+    _FIELDS = ('kind', 'name', 'declaration', 'head', 'classes', 'args')
+
+    def __init__(self, kind, name, declaration, head, classes, args):
+        """The fieldwise constructor, as the facade's."""
+        self.kind = kind
+        self.name = name
+        self.declaration = declaration
+        self.head = head
+        self.classes = classes
+        self.args = args
+
+
+class DagNode(_Record):
+    """`DagNode`: the facade's record, as a Python value."""
+
+    __slots__ = ('term', 'view', 'children')
+    _FIELDS = ('term', 'view', 'children')
+
+    def __init__(self, term, view, children):
+        """The fieldwise constructor, as the facade's."""
+        self.term = term
+        self.view = view
+        self.children = children
+
+
+
+def acu_operators(session, budget):
+    """Mirrors `def acu_operators(session: Session, mut budget: Budget) -> List[UInt32]`; one call of `jd_acu_operators`."""
+    return _fn_acu_operators_impl(session, budget)
+
+
 
 def arrow(domain, codomain):
     """Mirrors `def arrow(domain: TypeExpr, codomain: TypeExpr) -> TypeExpr`; one call of `jd_arrow`."""
     return _fn_arrow_impl(domain, codomain)
+
+
+
+def assume_claim(session, table, parent, proposition, query, decider, version, budget):
+    """Mirrors `def assume_claim(session: Session, table: ClaimTable, parent: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget) -> Frame`; one call of `jd_assume_claim`."""
+    return _fn_assume_claim_impl(session, table, parent, proposition, query, decider, version, budget)
+
+
+
+def compare(session, a, b):
+    """Mirrors `def compare(session: Session, a: Expr, b: Expr) -> Int`; one call of `jd_compare`."""
+    return _fn_compare_impl(session, a, b)
+
+
+
+def discharge(session, table, guarded, proof, budget):
+    """Mirrors `def discharge(session: Session, mut table: ClaimTable, guarded: Step, proof: Step, mut budget: Budget) -> Step`; one call of `jd_discharge`."""
+    return _fn_discharge_impl(session, table, guarded, proof, budget)
 
 
 
@@ -9048,6 +9784,18 @@ def eq(left, right):
 def exists(variable, body):
     """Mirrors `def exists(variable: Expr, body: Expr) -> Expr`; one call of `jd_exists`."""
     return _fn_exists_impl(variable, body)
+
+
+
+def export_claims(session, table, step, frames, budget):
+    """Mirrors `def export_claims(session: Session, mut table: ClaimTable, step: Step, frames: List[Frame], mut budget: Budget) -> Step`; one call of `jd_export_claims`."""
+    return _fn_export_claims_impl(session, table, step, frames, budget)
+
+
+
+def expr_type(session, expression, budget):
+    """Mirrors `def expr_type(session: Session, expression: Expr, mut budget: Budget) -> TypeExpr`; one call of `jd_expr_type`."""
+    return _fn_expr_type_impl(session, expression, budget)
 
 
 
@@ -9075,15 +9823,57 @@ def implies(left, right):
 
 
 
+def inspect_dag(session, e, budget):
+    """Mirrors `def inspect_dag(session: Session, e: Expr, mut budget: Budget) -> List[DagNode]`; one call of `jd_inspect_dag`."""
+    return _fn_inspect_dag_impl(session, e, budget)
+
+
+
+def inspect_expr(session, e, budget):
+    """Mirrors `def inspect_expr(session: Session, e: Expr, mut budget: Budget) -> ExprView`; one call of `jd_inspect_expr`."""
+    return _fn_inspect_expr_impl(session, e, budget)
+
+
+
+def inspect_type(session, t, budget):
+    """Mirrors `def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) -> TypeExprView`; one call of `jd_inspect_type`."""
+    return _fn_inspect_type_impl(session, t, budget)
+
+
+
+def label(session, claims, step, budget):
+    """Mirrors `def label(session: Session, claims: ClaimTable, step: Step, mut budget: Budget) -> EvidenceLabel`; one call of `jd_label`."""
+    return _fn_label_impl(session, claims, step, budget)
+
+
+
 def lambda_(variable, body):
     """Mirrors `def lambda_(variable: Expr, body: Expr) -> Expr`; one call of `jd_lambda`."""
     return _fn_lambda_impl(variable, body)
 
 
 
+def let_value(session, e, budget):
+    """Mirrors `def let_value(session: Session, e: Expr, mut budget: Budget) -> Expr`; one call of `jd_let_value`."""
+    return _fn_let_value_impl(session, e, budget)
+
+
+
 def not_(proposition):
     """Mirrors `def not_(proposition: Expr) -> Expr`; one call of `jd_not`."""
     return _fn_not_impl(proposition)
+
+
+
+def open_binder(session, frame, e, name, budget, internal=False):
+    """Mirrors `def open_binder(session: Session, frame: Frame, e: Expr, name: String, mut budget: Budget, internal: Bool = False) -> Tuple[Frame, Expr, Expr]`; one call of `jd_open_binder`."""
+    return _fn_open_binder_impl(session, frame, e, name, budget, internal)
+
+
+
+def open_binder_at(session, frame, e, name, budget, internal=False):
+    """Mirrors `def open_binder_at(session: Session, frame: Frame, e: Expr, name: String, mut budget: Budget, internal: Bool = False) -> Tuple[Frame, Expr, Expr]`; one call of `jd_open_binder_at`."""
+    return _fn_open_binder_at_impl(session, frame, e, name, budget, internal)
 
 
 
@@ -9300,9 +10090,31 @@ LiteralOp.COEFF = LiteralOp(11)
 TransferResult.PROVED = 0
 TransferResult.NOT_EQUAL = 1
 TransferResult.UNSUPPORTED = 2
+DependencyClass.CORE = DependencyClass(0)
+DependencyClass.PROFILE_AXIOM = DependencyClass(1)
+DependencyClass.LITERAL_KIND = DependencyClass(2)
+DependencyClass.ACU = DependencyClass(3)
+DependencyClass.DEFINITION = DependencyClass(4)
+DependencyClass.THEOREM = DependencyClass(5)
+DependencyClass.INSTANCE = DependencyClass(6)
+DependencyClass.IMPORTED_STATEMENT = DependencyClass(7)
+DependencyClass.EXTERNAL = DependencyClass(8)
+DependencyClass.CHECKER = DependencyClass(9)
+DependencyClass.UNCLASSIFIED = DependencyClass(10)
+EvidenceLevel.CHECKED = EvidenceLevel(0)
+EvidenceLevel.UNCHECKED = EvidenceLevel(1)
+ExprView.CONSTANT = 0
+ExprView.APPLY = 1
+ExprView.LAMBDA = 2
+ExprView.LET = 3
+ExprView.LOCAL = 4
+ExprView.LITERAL = 5
+TypeExprView.VARIABLE = 0
+TypeExprView.ARROW = 1
+TypeExprView.CONSTRUCTOR = 2
 
 
-_register(Session, Expr, TypeExpr, Fact, Step, Frame, Goal, Focus, BinderFocus, Transformation, Suggestion, Tactic, Tactics, Checkpoint, Class, Constant, Definition, Specification, Subset, TypeConstructor, Arithmetic, ArithmeticLaws, ProofRecipe, TheorySnapshot, Transaction, Proof, Calculation, Refinement, Retained, AxiomBuilder, DefinitionBuilder, ClassBuilder, ConstantBuilder, SubsetBuilder, InstanceDefinitionBuilder, ExprData, TypeData, TacticData, GoalData, Candidate, TacticReport, Snapshot, Declaration, ClaimAttachment, Dependency, TheoremExport, ProfileMarker, TheoremIdentity, StopSignal, ScalarProfile, PolyTheory, ScalarLibrary, ModelTheory, NativeNames, Library, ProfileLevel, GuardDecision, ScalarRelation, ScalarAtom, ExactValue, ExactPoint, FilterConfig, FilterVerdict, NumericValue, InfiniteClass, LiteralImpl, LiteralOp, LiteralLaw, Identity, Reference, TheoremInfo, LibraryRecheck, LibraryChange, Article, TransferResult, Reified, ClassCase, TypeImage, PreparedInterpretation)
+_register(Session, Expr, TypeExpr, Fact, Step, Frame, Goal, Focus, BinderFocus, Transformation, Suggestion, Tactic, Tactics, Checkpoint, Class, Constant, Definition, Specification, Subset, TypeConstructor, Arithmetic, ArithmeticLaws, ProofRecipe, TheorySnapshot, Transaction, Proof, Calculation, Refinement, Retained, AxiomBuilder, DefinitionBuilder, ClassBuilder, ConstantBuilder, SubsetBuilder, InstanceDefinitionBuilder, ExprData, TypeData, TacticData, GoalData, Candidate, TacticReport, Snapshot, Declaration, ClaimAttachment, Dependency, TheoremExport, ProfileMarker, TheoremIdentity, StopSignal, ScalarProfile, PolyTheory, ScalarLibrary, ModelTheory, NativeNames, Library, ProfileLevel, GuardDecision, ScalarRelation, ScalarAtom, ExactValue, ExactPoint, FilterConfig, FilterVerdict, NumericValue, InfiniteClass, LiteralImpl, LiteralOp, LiteralLaw, Identity, Reference, TheoremInfo, LibraryRecheck, LibraryChange, Article, TransferResult, Reified, ClassCase, TypeImage, PreparedInterpretation, ClaimTable, DependencyClass, EvidenceLevel, ClaimSnapshot, EvidenceLabel, ExprView, TypeExprView, DagNode)
 _register_api(globals())
 
 
@@ -9324,6 +10136,56 @@ def _enc_Integer(w, v, name):
     _enc_integer(w, v, name)
 
 
+def _dec_Expr(r, s):
+    return _wrap(Expr, s, r.u64())
+
+
+def _dec_ClaimAttachment(r, s):
+    return _wrap(ClaimAttachment, s, r.u64())
+
+
+def _dec_List_ClaimAttachment(r, s):
+    return [_dec_ClaimAttachment(r, s) for _ in range(r.count())]
+
+
+def _dec_ClaimSnapshot(r, s):
+    f_statement = _dec_Expr(r, s)
+    f_context = _dec_List_ClaimAttachment(r, s)
+    f_guards = _dec_List_ClaimAttachment(r, s)
+    return _make(ClaimSnapshot, (f_statement, f_context, f_guards, ))
+
+
+def _enc_Expr(w, v, name):
+    w.handle(v, Expr, name)
+
+
+def _enc_ClaimAttachment(w, v, name):
+    w.handle(v, ClaimAttachment, name)
+
+
+def _enc_List_ClaimAttachment(w, v, name):
+    v = _list(v, name)
+    w.count(len(v))
+    for x in v:
+        _enc_ClaimAttachment(w, x, name)
+
+
+def _enc_ClaimSnapshot(w, v, name):
+    v = _need_record(v, ClaimSnapshot, name)
+    _enc_Expr(w, v.statement, name + ".statement")
+    _enc_List_ClaimAttachment(w, v.context, name + ".context")
+    _enc_List_ClaimAttachment(w, v.guards, name + ".guards")
+
+
+def _dec_UInt8(r, s):
+    return r.u8()
+
+
+def _dec_DependencyClass(r, s):
+    f_code = _dec_UInt8(r, s)
+    return _make(DependencyClass, (f_code, ))
+
+
 def _enc_UInt8(w, v, name):
     w.u8(v, name)
 
@@ -9336,10 +10198,6 @@ def _enc_LiteralImpl(w, v, name):
 def _enc_LiteralOp(w, v, name):
     v = _need_record(v, LiteralOp, name)
     _enc_UInt8(w, v.code, name + ".code")
-
-
-def _enc_Expr(w, v, name):
-    w.handle(v, Expr, name)
 
 
 def _enc_Tuple_LiteralOp_Expr(w, v, name):
@@ -9382,8 +10240,119 @@ def _enc_LiteralValue(w, v, name):
     _enc_literal_value(w, v, name)
 
 
-def _dec_UInt8(r, s):
-    return r.u8()
+def _dec_String(r, s):
+    return r.string()
+
+
+def _dec_Declaration(r, s):
+    return _wrap(Declaration, s, r.u64())
+
+
+def _dec_Optional_Declaration(r, s):
+    return _dec_Declaration(r, s) if r.bool() else None
+
+
+def _dec_UInt32(r, s):
+    return r.u32()
+
+
+def _dec_Optional_Expr(r, s):
+    return _dec_Expr(r, s) if r.bool() else None
+
+
+def _dec_List_Expr(r, s):
+    return [_dec_Expr(r, s) for _ in range(r.count())]
+
+
+def _dec_TypeExpr(r, s):
+    return _wrap(TypeExpr, s, r.u64())
+
+
+def _dec_List_TypeExpr(r, s):
+    return [_dec_TypeExpr(r, s) for _ in range(r.count())]
+
+
+def _dec_Optional_TypeExpr(r, s):
+    return _dec_TypeExpr(r, s) if r.bool() else None
+
+
+def _dec_LiteralValue(r, s):
+    return _dec_literal_value(r)
+
+
+def _dec_Optional_LiteralValue(r, s):
+    return _dec_LiteralValue(r, s) if r.bool() else None
+
+
+def _dec_ExprView(r, s):
+    f_kind = _dec_UInt8(r, s)
+    f_name = _dec_String(r, s)
+    f_declaration = _dec_Optional_Declaration(r, s)
+    f_head = _dec_UInt32(r, s)
+    f_function = _dec_Optional_Expr(r, s)
+    f_args = _dec_List_Expr(r, s)
+    f_type_args = _dec_List_TypeExpr(r, s)
+    f_type_ = _dec_Optional_TypeExpr(r, s)
+    f_literal = _dec_Optional_LiteralValue(r, s)
+    return _make(ExprView, (f_kind, f_name, f_declaration, f_head, f_function, f_args, f_type_args, f_type_, f_literal, ))
+
+
+def _dec_Int(r, s):
+    return r.int()
+
+
+def _dec_List_Int(r, s):
+    return [_dec_Int(r, s) for _ in range(r.count())]
+
+
+def _dec_DagNode(r, s):
+    f_term = _dec_Expr(r, s)
+    f_view = _dec_ExprView(r, s)
+    f_children = _dec_List_Int(r, s)
+    return _make(DagNode, (f_term, f_view, f_children, ))
+
+
+def _dec_List_DagNode(r, s):
+    return [_dec_DagNode(r, s) for _ in range(r.count())]
+
+
+def _dec_List_Declaration(r, s):
+    return [_dec_Declaration(r, s) for _ in range(r.count())]
+
+
+def _dec_TypeExprView(r, s):
+    f_kind = _dec_UInt8(r, s)
+    f_name = _dec_String(r, s)
+    f_declaration = _dec_Optional_Declaration(r, s)
+    f_head = _dec_UInt32(r, s)
+    f_classes = _dec_List_Declaration(r, s)
+    f_args = _dec_List_TypeExpr(r, s)
+    return _make(TypeExprView, (f_kind, f_name, f_declaration, f_head, f_classes, f_args, ))
+
+
+def _dec_EvidenceLevel(r, s):
+    f_code = _dec_UInt8(r, s)
+    return _make(EvidenceLevel, (f_code, ))
+
+
+def _dec_List_DependencyClass(r, s):
+    return [_dec_DependencyClass(r, s) for _ in range(r.count())]
+
+
+def _dec_Dependency(r, s):
+    return _wrap(Dependency, None, r.u64())
+
+
+def _dec_List_Dependency(r, s):
+    return [_dec_Dependency(r, s) for _ in range(r.count())]
+
+
+def _dec_EvidenceLabel(r, s):
+    f_level = _dec_EvidenceLevel(r, s)
+    f_classes = _dec_List_DependencyClass(r, s)
+    f_declarations = _dec_List_Dependency(r, s)
+    f_claims = _dec_List_ClaimAttachment(r, s)
+    return _make(EvidenceLabel, (f_level, f_classes, f_declarations, f_claims, ))
 
 
 def _enc_String(w, v, name):
@@ -9405,14 +10374,6 @@ def _enc_ProfileLevel(w, v, name):
 
 def _dec_Frame(r, s):
     return _wrap(Frame, s, r.u64())
-
-
-def _dec_Expr(r, s):
-    return _wrap(Expr, s, r.u64())
-
-
-def _dec_Optional_Expr(r, s):
-    return _dec_Expr(r, s) if r.bool() else None
 
 
 def _dec_ClassCase(r, s):
@@ -9517,10 +10478,6 @@ def _dec_Optional_InfiniteClass(r, s):
     return _dec_InfiniteClass(r, s) if r.bool() else None
 
 
-def _dec_String(r, s):
-    return r.string()
-
-
 def _dec_NumericValue(r, s):
     f_kind = _dec_UInt8(r, s)
     f_ball = _dec_Optional_ComplexBall(r, s)
@@ -9550,10 +10507,6 @@ def _enc_FilterConfig(w, v, name):
     _enc_Int(w, v.max_precision, name + ".max_precision")
     _enc_Float64(w, v.max_undecided_fraction, name + ".max_undecided_fraction")
     _enc_Int(w, v.workers, name + ".workers")
-
-
-def _dec_Int(r, s):
-    return r.int()
 
 
 def _dec_Rational(r, s):
@@ -9609,10 +10562,6 @@ def _dec_FilterVerdict(r, s):
     return _make(FilterVerdict, (f_kind, f_points, f_witness, f_lhs, f_rhs, f_undecided, f_total, ))
 
 
-def _dec_List_Expr(r, s):
-    return [_dec_Expr(r, s) for _ in range(r.count())]
-
-
 def _dec_Step(r, s):
     return _wrap(Step, s, r.u64())
 
@@ -9649,10 +10598,6 @@ def _dec_Array_UInt8_32(r, s):
 def _dec_Identity(r, s):
     f_bytes = _dec_Array_UInt8_32(r, s)
     return _make(Identity, (f_bytes, ))
-
-
-def _dec_UInt32(r, s):
-    return r.u32()
 
 
 def _dec_Reference(r, s):
@@ -9767,3 +10712,13 @@ def _enc_LibraryRecheck(w, v, name):
     _enc_List_Identity(w, v.declarations, name + ".declarations")
     _enc_Int(w, v.providers, name + ".providers")
     _enc_Int(w, v.exports, name + ".exports")
+
+
+def _enc_DependencyClass(w, v, name):
+    v = _need_record(v, DependencyClass, name)
+    _enc_UInt8(w, v.code, name + ".code")
+
+
+def _enc_EvidenceLevel(w, v, name):
+    v = _need_record(v, EvidenceLevel, name)
+    _enc_UInt8(w, v.code, name + ".code")

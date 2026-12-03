@@ -1,4 +1,4 @@
-"""Generated shims from `native_names` on; part 18 of 23 of the default variant; see `libjudgment.mojo`. Do not edit."""
+"""Generated shims from `native_names` on; part 20 of 25 of the default variant; see `libjudgment.mojo`. Do not edit."""
 
 from std.atomic import Atomic
 from std.ffi import _Global
@@ -7,8 +7,8 @@ from std.os import abort
 from std.sys import get_defined_string
 
 from apn_mojo import Integer, Rational
-from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, Definition, DefinitionBuilder, ExactPoint, ExactValue, Expr, ExprData, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, arrow, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, decide, default_context, eq, evaluate, exists, forall, hole, identity, iff, implies, is_generic, lambda_, literal_facts, not_, recipe, refute, reify, session, to_guard, transfer
-from judgment_shell import ClaimAttachment, Declaration, Dependency, ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
+from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, ClaimAttachment, ClaimSnapshot, ClaimTable, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, DagNode, Declaration, Definition, DefinitionBuilder, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExactPoint, ExactValue, Expr, ExprData, ExprView, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, TypeExprView, acu_operators, arrow, assume_claim, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, compare, decide, default_context, discharge, eq, evaluate, exists, export_claims, expr_type, forall, hole, identity, iff, implies, inspect_dag, inspect_expr, inspect_type, is_generic, label, lambda_, let_value, literal_facts, not_, open_binder, open_binder_at, recipe, refute, reify, session, to_guard, transfer
+from judgment_shell import ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
 from apn_mojo.complex_ball import ComplexBall
 from judgment_core import LiteralImpl, LiteralLaw, LiteralOp, LiteralValue, PolyTerm, PolyValue
 from termbank import Budget
@@ -197,7 +197,7 @@ def jd_poly_theory_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: 
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_poly_theory(self_h)
+        var recv = obj_claim_shared_poly_theory(self_h)
         c_self = True
         var v_name = text(a_name_p, a_name_n)
         p[].t_expr.reserve(1)
@@ -206,7 +206,7 @@ def jd_poly_theory_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: 
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_poly_theory(self_h)
+        obj_release_shared_poly_theory(self_h)
     p[].t_expr.reserved = res_expr
     leave(s)
     return status
@@ -224,7 +224,7 @@ def jd_poly_theory_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int,
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_poly_theory(self_h)
+        var recv = obj_claim_shared_poly_theory(self_h)
         c_self = True
         var v_name = text(a_name_p, a_name_n)
         p[].t_fact.reserve(1)
@@ -233,7 +233,7 @@ def jd_poly_theory_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int,
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_poly_theory(self_h)
+        obj_release_shared_poly_theory(self_h)
     p[].t_fact.reserved = res_fact
     leave(s)
     return status
@@ -247,7 +247,7 @@ def jd_poly_theory_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi("C
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_poly_theory(self_h)
+        var recv = obj_claim_shared_poly_theory(self_h)
         c_self = True
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
@@ -256,8 +256,52 @@ def jd_poly_theory_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi("C
     except f:
         status = report(f, err)
     if c_self:
-        obj_release_poly_theory(self_h)
+        obj_release_shared_poly_theory(self_h)
     arena_unreserve_snapshot(a_res_snapshot)
+    return status
+
+
+@export
+def jd_poly_theory_literal_kind(s: UInt64, self_h: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def literal_kind(self, session: Session) -> Declaration`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var c_self = False
+    var res_declaration = p[].t_declaration.reserved
+    var status = OK
+    try:
+        fail_context()
+        var recv = obj_claim_shared_poly_theory(self_h)
+        c_self = True
+        p[].t_declaration.reserve(1)
+        var r = recv[].literal_kind(p[].session)
+        store(out_r0, p[].put_declaration(r^))
+    except f:
+        status = report(f, err, s)
+    if c_self:
+        obj_release_shared_poly_theory(self_h)
+    p[].t_declaration.reserved = res_declaration
+    leave(s)
+    return status
+
+
+@export
+def jd_poly_theory_theorems(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+    """`def theorems(self) -> List[String]`."""
+    var c_self = False
+    var status = OK
+    try:
+        fail_context()
+        var recv = obj_claim_shared_poly_theory(self_h)
+        c_self = True
+        var r = recv[].theorems()
+        give_strings(r, out_r0_p, out_r0_n)
+    except f:
+        status = report(f, err)
+    if c_self:
+        obj_release_shared_poly_theory(self_h)
     return status
 
 
@@ -273,7 +317,7 @@ def jd_scalar_library_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_library(self_h)
+        var recv = obj_claim_shared_scalar_library(self_h)
         c_self = True
         var v_name = text(a_name_p, a_name_n)
         p[].t_expr.reserve(1)
@@ -282,7 +326,7 @@ def jd_scalar_library_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_scalar_library(self_h)
+        obj_release_shared_scalar_library(self_h)
     p[].t_expr.reserved = res_expr
     leave(s)
     return status
@@ -300,7 +344,7 @@ def jd_scalar_library_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: I
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_library(self_h)
+        var recv = obj_claim_shared_scalar_library(self_h)
         c_self = True
         var v_name = text(a_name_p, a_name_n)
         p[].t_fact.reserve(1)
@@ -309,7 +353,7 @@ def jd_scalar_library_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: I
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_scalar_library(self_h)
+        obj_release_shared_scalar_library(self_h)
     p[].t_fact.reserved = res_fact
     leave(s)
     return status
@@ -323,7 +367,7 @@ def jd_scalar_library_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_library(self_h)
+        var recv = obj_claim_shared_scalar_library(self_h)
         c_self = True
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
@@ -332,8 +376,81 @@ def jd_scalar_library_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi
     except f:
         status = report(f, err)
     if c_self:
-        obj_release_scalar_library(self_h)
+        obj_release_shared_scalar_library(self_h)
     arena_unreserve_snapshot(a_res_snapshot)
+    return status
+
+
+@export
+def jd_scalar_library_has_polynomials(self_h: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def has_polynomials(self) -> Bool`."""
+    var c_self = False
+    var status = OK
+    try:
+        fail_context()
+        var recv = obj_claim_shared_scalar_library(self_h)
+        c_self = True
+        var r = recv[].has_polynomials()
+        store(out_r0, UInt8(1) if r else UInt8(0))
+    except f:
+        status = report(f, err)
+    if c_self:
+        obj_release_shared_scalar_library(self_h)
+    return status
+
+
+@export
+def jd_scalar_library_theorems(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+    """`def theorems(self) -> List[String]`."""
+    var c_self = False
+    var status = OK
+    try:
+        fail_context()
+        var recv = obj_claim_shared_scalar_library(self_h)
+        c_self = True
+        var r = recv[].theorems()
+        give_strings(r, out_r0_p, out_r0_n)
+    except f:
+        status = report(f, err)
+    if c_self:
+        obj_release_shared_scalar_library(self_h)
+    return status
+
+
+@export
+def jd_scalar_library_groups(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+    """`def groups(self) -> List[String]`."""
+    var c_self = False
+    var status = OK
+    try:
+        fail_context()
+        var recv = obj_claim_shared_scalar_library(self_h)
+        c_self = True
+        var r = recv[].groups()
+        give_strings(r, out_r0_p, out_r0_n)
+    except f:
+        status = report(f, err)
+    if c_self:
+        obj_release_shared_scalar_library(self_h)
+    return status
+
+
+@export
+def jd_scalar_library_group_theorems(self_h: UInt64, a_group_p: Int, a_group_n: Int, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+    """`def group_theorems(self, group: String) -> List[String]`."""
+    var c_self = False
+    var status = OK
+    try:
+        fail_context()
+        var recv = obj_claim_shared_scalar_library(self_h)
+        c_self = True
+        var v_group = text(a_group_p, a_group_n)
+        var r = recv[].group_theorems(v_group)
+        give_strings(r, out_r0_p, out_r0_n)
+    except f:
+        status = report(f, err)
+    if c_self:
+        obj_release_shared_scalar_library(self_h)
     return status
 
 
@@ -349,7 +466,7 @@ def jd_scalar_profile_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_profile(self_h)
+        var recv = obj_claim_shared_scalar_profile(self_h)
         c_self = True
         var v_name = text(a_name_p, a_name_n)
         p[].t_expr.reserve(1)
@@ -358,7 +475,7 @@ def jd_scalar_profile_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_scalar_profile(self_h)
+        obj_release_shared_scalar_profile(self_h)
     p[].t_expr.reserved = res_expr
     leave(s)
     return status
@@ -376,7 +493,7 @@ def jd_scalar_profile_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: I
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_profile(self_h)
+        var recv = obj_claim_shared_scalar_profile(self_h)
         c_self = True
         var v_name = text(a_name_p, a_name_n)
         p[].t_fact.reserve(1)
@@ -385,7 +502,7 @@ def jd_scalar_profile_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: I
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_scalar_profile(self_h)
+        obj_release_shared_scalar_profile(self_h)
     p[].t_fact.reserved = res_fact
     leave(s)
     return status
@@ -403,7 +520,7 @@ def jd_scalar_profile_scalar_type(s: UInt64, self_h: UInt64, out_r0: Int, err: I
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_profile(self_h)
+        var recv = obj_claim_shared_scalar_profile(self_h)
         c_self = True
         p[].t_type_expr.reserve(1)
         var r = recv[].scalar_type(p[].session)
@@ -411,7 +528,7 @@ def jd_scalar_profile_scalar_type(s: UInt64, self_h: UInt64, out_r0: Int, err: I
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_scalar_profile(self_h)
+        obj_release_shared_scalar_profile(self_h)
     p[].t_type_expr.reserved = res_type_expr
     leave(s)
     return status
@@ -429,7 +546,7 @@ def jd_scalar_profile_literal_kind(s: UInt64, self_h: UInt64, out_r0: Int, err: 
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_profile(self_h)
+        var recv = obj_claim_shared_scalar_profile(self_h)
         c_self = True
         p[].t_declaration.reserve(1)
         var r = recv[].literal_kind(p[].session)
@@ -437,7 +554,7 @@ def jd_scalar_profile_literal_kind(s: UInt64, self_h: UInt64, out_r0: Int, err: 
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_scalar_profile(self_h)
+        obj_release_shared_scalar_profile(self_h)
     p[].t_declaration.reserved = res_declaration
     leave(s)
     return status
@@ -450,14 +567,14 @@ def jd_scalar_profile_definitions(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, 
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_profile(self_h)
+        var recv = obj_claim_shared_scalar_profile(self_h)
         c_self = True
         var r = recv[].definitions()
         give_strings(r, out_r0_p, out_r0_n)
     except f:
         status = report(f, err)
     if c_self:
-        obj_release_scalar_profile(self_h)
+        obj_release_shared_scalar_profile(self_h)
     return status
 
 
@@ -468,14 +585,14 @@ def jd_scalar_profile_theorems(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_profile(self_h)
+        var recv = obj_claim_shared_scalar_profile(self_h)
         c_self = True
         var r = recv[].theorems()
         give_strings(r, out_r0_p, out_r0_n)
     except f:
         status = report(f, err)
     if c_self:
-        obj_release_scalar_profile(self_h)
+        obj_release_shared_scalar_profile(self_h)
     return status
 
 
@@ -486,14 +603,14 @@ def jd_scalar_profile_has_literal_kind(self_h: UInt64, out_r0: Int, err: Int) ab
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_profile(self_h)
+        var recv = obj_claim_shared_scalar_profile(self_h)
         c_self = True
         var r = recv[].has_literal_kind()
         store(out_r0, UInt8(1) if r else UInt8(0))
     except f:
         status = report(f, err)
     if c_self:
-        obj_release_scalar_profile(self_h)
+        obj_release_shared_scalar_profile(self_h)
     return status
 
 
@@ -505,7 +622,7 @@ def jd_scalar_profile_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_scalar_profile(self_h)
+        var recv = obj_claim_shared_scalar_profile(self_h)
         c_self = True
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
@@ -514,7 +631,7 @@ def jd_scalar_profile_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi
     except f:
         status = report(f, err)
     if c_self:
-        obj_release_scalar_profile(self_h)
+        obj_release_shared_scalar_profile(self_h)
     arena_unreserve_snapshot(a_res_snapshot)
     return status
 

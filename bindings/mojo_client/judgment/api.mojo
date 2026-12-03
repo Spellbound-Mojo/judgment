@@ -2113,6 +2113,17 @@ struct Step(ImplicitlyCopyable, Writable, _FromHandle):
         _check(status, err)
         return r0
 
+    def context(self) raises LibError -> UInt32:
+        """The step's context row (`CONTEXT`), matching `Frame.context`.
+
+        Mirrors `def context(self) -> UInt32`; one call of `jd_step_context`.
+        """
+        var err = 0
+        var r0: UInt32 = 0
+        var status = _sym["jd_step_context", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check(status, err)
+        return r0
+
     def hypotheses(self) raises LibError -> List[Expr]:
         """The step's hypotheses as authored, as `Proof`'s premises: a sequent step's, or the assumptions of the assume frames a natural-deduction step rests on (tag-4 items of its D-set), in frame order.
 
@@ -6738,7 +6749,7 @@ struct Snapshot(ImplicitlyCopyable, _FromDataHandle):
         return r0
 
 struct Declaration(ImplicitlyCopyable, _FromHandle):
-    """An opaque `Declaration` handle; its methods are not bound in version 1."""
+    """A checked declaration identity returned by session operations, including class parameters, ACU operators and literal kinds; valid while its row and owning scope are (G6)."""
 
     var _h: ArcPointer[_Handle]
 
@@ -6750,9 +6761,43 @@ struct Declaration(ImplicitlyCopyable, _FromHandle):
             _handle: The core handle.
         """
         self._h = ArcPointer(_Handle(_session, _handle))
+
+    def same_as(self, other: Declaration) raises LibError -> Bool:
+        """Compare live declaration identities within one owner.
+
+        Mirrors `def same_as(self, other: Self) -> Bool`; one call of `jd_declaration_same_as`.
+        """
+        var err = 0
+        var r0: UInt8 = 0
+        var status = _sym["jd_declaration_same_as", Int32]()(self._h[].session[].id, self._h[].h, other._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check(status, err)
+        return r0 != 0
+
+    def declaration(self) raises LibError -> UInt32:
+        """The `DECL` row, for immediate use.
+
+        Mirrors `def declaration(self) -> UInt32`; one call of `jd_declaration_declaration`.
+        """
+        var err = 0
+        var r0: UInt32 = 0
+        var status = _sym["jd_declaration_declaration", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check(status, err)
+        return r0
+
+    def name(self) raises LibError -> String:
+        """The declaration's name, as its `DECL` row names it; empty for an unnamed declaration.
+
+        Mirrors `def name(self) -> String`; one call of `jd_declaration_name`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym["jd_declaration_name", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check(status, err)
+        return _take_string(r0_p, r0_n)
 
 struct ClaimAttachment(ImplicitlyCopyable, _FromHandle):
-    """An opaque `ClaimAttachment` handle; its methods are not bound in version 1."""
+    """An external claim a step rests on: the assume frame whose hypothesis carries it (`CONTEXT`), its position among the step's hypotheses, its proposition and the untrusted external metadata."""
 
     var _h: ArcPointer[_Handle]
 
@@ -6765,8 +6810,95 @@ struct ClaimAttachment(ImplicitlyCopyable, _FromHandle):
         """
         self._h = ArcPointer(_Handle(_session, _handle))
 
+    def frame_context(self) -> UInt32:
+        """The assume frame's context row (`CONTEXT`).
+
+        Mirrors `def frame_context(self) -> UInt32`; one call of `jd_claim_attachment_frame_context`.
+        """
+        var err = 0
+        var r0: UInt32 = 0
+        var status = _sym_or_abort["jd_claim_attachment_frame_context", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_claim_attachment_frame_context", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return r0
+
+    def hypothesis_position(self) -> Int:
+        """This claim's index among the step's hypotheses or exported guard prefix.
+
+        Mirrors `def hypothesis_position(self) -> Int`; one call of `jd_claim_attachment_hypothesis_position`.
+        """
+        var err = 0
+        var r0: Int = 0
+        var status = _sym_or_abort["jd_claim_attachment_hypothesis_position", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_claim_attachment_hypothesis_position", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return r0
+
+    def claimed_proposition(self) -> Expr:
+        """The claimed assumption as authored.
+
+        Mirrors `def claimed_proposition(self) -> Expr`; one call of `jd_claim_attachment_claimed_proposition`.
+        """
+        var err = 0
+        var r0: UInt64 = 0
+        var status = _sym_or_abort["jd_claim_attachment_claimed_proposition", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_claim_attachment_claimed_proposition", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return Expr(_session=self._h[].session, _handle=r0)
+
+    def query_text(self) -> String:
+        """The query text sent to the external procedure.
+
+        Mirrors `def query_text(self) -> String`; one call of `jd_claim_attachment_query_text`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_claim_attachment_query_text", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_claim_attachment_query_text", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _take_string(r0_p, r0_n)
+
+    def decider_name(self) -> String:
+        """The external decider's identifier.
+
+        Mirrors `def decider_name(self) -> String`; one call of `jd_claim_attachment_decider_name`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_claim_attachment_decider_name", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_claim_attachment_decider_name", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _take_string(r0_p, r0_n)
+
+    def decider_version(self) -> String:
+        """The external decider's version string.
+
+        Mirrors `def decider_version(self) -> String`; one call of `jd_claim_attachment_decider_version`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_claim_attachment_decider_version", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_claim_attachment_decider_version", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _take_string(r0_p, r0_n)
+
 struct Dependency(ImplicitlyCopyable, _FromDataHandle):
-    """An opaque `Dependency` handle; its methods are not bound in version 1."""
+    """A declaration evidence rests on: its id, class and registered source."""
 
     var _h: ArcPointer[_DataHandle]
 
@@ -6777,6 +6909,50 @@ struct Dependency(ImplicitlyCopyable, _FromDataHandle):
             _handle: The core handle.
         """
         self._h = ArcPointer(_DataHandle(_handle))
+
+    def declaration_id(self) -> UInt32:
+        """The dependency's declaration row in the session's workspace.
+
+        Mirrors `def declaration_id(self) -> UInt32`; one call of `jd_dependency_declaration_id`.
+        """
+        var err = 0
+        var r0: UInt32 = 0
+        var status = _sym_or_abort["jd_dependency_declaration_id", Int32]()(self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_dependency_declaration_id", Int32]()(self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return r0
+
+    def dependency_class(self) -> DependencyClass:
+        """The dependency's category (`DependencyClass`).
+
+        Mirrors `def dependency_class(self) -> DependencyClass`; one call of `jd_dependency_dependency_class`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_dependency_dependency_class", Int32]()(self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_dependency_dependency_class", Int32]()(self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _take_DependencyClass(r0_p, r0_n, Optional[ArcPointer[_SessionRef]](None))
+
+    def source_text(self) -> String:
+        """The dependency's registered source (`library|version|identity`); empty for none.
+
+        Mirrors `def source_text(self) -> String`; one call of `jd_dependency_source_text`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_dependency_source_text", Int32]()(self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_dependency_source_text", Int32]()(self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _take_string(r0_p, r0_n)
 
 struct TheoremExport(ImplicitlyCopyable, _FromDataHandle):
     """An opaque `TheoremExport` handle; its methods are not bound in version 1."""
@@ -7048,6 +7224,32 @@ struct PolyTheory(Movable):
         _check_or_abort(status, err)
         return Snapshot(_handle=r0)
 
+    def literal_kind(self, session: Session) raises LibError -> Declaration:
+        """Read the formal polynomial literal kind in a live session descended from this theory.
+
+        Mirrors `def literal_kind(self, session: Session) -> Declaration`; one call of `jd_poly_theory_literal_kind`.
+        """
+        var err = 0
+        var r0: UInt64 = 0
+        var status = _sym["jd_poly_theory_literal_kind", Int32]()(session._s[].id, self._h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check(status, err)
+        return Declaration(_session=session._s, _handle=r0)
+
+    def theorems(self) -> List[String]:
+        """Proven polynomial and profile theorem names in declaration order.
+
+        Mirrors `def theorems(self) -> List[String]`; one call of `jd_poly_theory_theorems`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_poly_theory_theorems", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_poly_theory_theorems", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _decode_strings(r0_p, r0_n)
+
 struct ScalarLibrary(Movable):
     """Owning Scalar theorem library holding a sealed `Snapshot` and inert catalog."""
 
@@ -7101,6 +7303,62 @@ struct ScalarLibrary(Movable):
             status = _sym_or_abort["jd_scalar_library_sealed_snapshot", Int32]()(self._h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
         _check_or_abort(status, err)
         return Snapshot(_handle=r0)
+
+    def has_polynomials(self) -> Bool:
+        """Report whether this library includes the formal polynomial extension.
+
+        Mirrors `def has_polynomials(self) -> Bool`; one call of `jd_scalar_library_has_polynomials`.
+        """
+        var err = 0
+        var r0: UInt8 = 0
+        var status = _sym_or_abort["jd_scalar_library_has_polynomials", Int32]()(self._h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_scalar_library_has_polynomials", Int32]()(self._h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return r0 != 0
+
+    def theorems(self) -> List[String]:
+        """Proven Scalar library and profile theorem names in declaration order.
+
+        Mirrors `def theorems(self) -> List[String]`; one call of `jd_scalar_library_theorems`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_scalar_library_theorems", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_scalar_library_theorems", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _decode_strings(r0_p, r0_n)
+
+    def groups(self) -> List[String]:
+        """Return the canonical Scalar library theorem group names.
+
+        Mirrors `def groups(self) -> List[String]`; one call of `jd_scalar_library_groups`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_scalar_library_groups", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_scalar_library_groups", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _decode_strings(r0_p, r0_n)
+
+    def group_theorems(self, group: String) raises LibError -> List[String]:
+        """Return the proven theorem names belonging to `group`, in declaration order.
+
+        Mirrors `def group_theorems(self, group: String) -> List[String]`; one call of `jd_scalar_library_group_theorems`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym["jd_scalar_library_group_theorems", Int32]()(self._h, Int(group.unsafe_ptr()), group.byte_length(), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check(status, err)
+        return _decode_strings(r0_p, r0_n)
 
 struct ModelTheory(Movable):
     """Owning conservative HOL model holding a sealed `Snapshot` and inert catalog."""
@@ -8273,6 +8531,245 @@ struct PreparedInterpretation(Movable):
         var status = _sym["jd_prepared_interpretation_bind_literal", Int32]()(self._h, source._s[].id, target._s[].id, base._h[].h, source_kind._h[].h, target_kind._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=err)))
         _check(status, err)
 
+struct ClaimTable(Movable, _FromHandle):
+    """Track external decider claims on a `Session`."""
+
+    var _h: _Handle
+
+    def __init__(out self, *, _session: ArcPointer[_SessionRef], _handle: UInt64):
+        """Internal; wraps a core handle.
+
+        Args:
+            _session: The owning session.
+            _handle: The core handle.
+        """
+        self._h = _Handle(_session, _handle)
+
+    def __init__(out self, session: Session):
+        """Create an empty claim table for `session`.
+
+        Mirrors `def __init__(out self, session: Session)`; one call of `jd_claim_table_new`.
+        """
+        var err = 0
+        var r0: UInt64 = 0
+        var status = _sym_or_abort["jd_claim_table_new", Int32]()(session._s[].id, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_claim_table_new", Int32]()(session._s[].id, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        self._h = _Handle(session._s, r0)
+
+    def register(self, session: Session, frame: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget) raises LibError:
+        """Register an external decider claim at `frame`.
+
+        Mirrors `def register(self, session: Session, frame: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget)`; one call of `jd_claim_table_register`.
+        """
+        var err = 0
+        var status = _sym["jd_claim_table_register", Int32]()(self._h.session[].id, self._h.h, frame._h[].h, proposition._h[].h, Int(query.unsafe_ptr()), query.byte_length(), Int(decider.unsafe_ptr()), decider.byte_length(), Int(version.unsafe_ptr()), version.byte_length(), Int(Pointer(to=budget.remaining)), Int(Pointer(to=err)))
+        _check(status, err)
+
+    def inspect(self, session: Session, step: Step, mut budget: Budget) raises LibError -> ClaimSnapshot:
+        """Inspect claims attached to `step`.
+
+        Mirrors `def inspect(self, session: Session, step: Step, mut budget: Budget) -> ClaimSnapshot`; one call of `jd_claim_table_inspect`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym["jd_claim_table_inspect", Int32]()(self._h.session[].id, self._h.h, step._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check(status, err)
+        return _take_ClaimSnapshot(r0_p, r0_n, Optional[ArcPointer[_SessionRef]](self._h.session))
+
+    def restore(mut self, session: Session, step: Step, snapshot: ClaimSnapshot, mut budget: Budget) raises LibError:
+        """Restore claim metadata from `snapshot` onto `step`.
+
+        Mirrors `def restore(mut self, session: Session, step: Step, snapshot: ClaimSnapshot, mut budget: Budget)`; one call of `jd_claim_table_restore`.
+        """
+        var err = 0
+        var w_snapshot = _Writer()
+        _enc_ClaimSnapshot(w_snapshot, snapshot)
+        var status = _sym["jd_claim_table_restore", Int32]()(self._h.session[].id, self._h.h, step._h[].h, w_snapshot.address(), len(w_snapshot.buf), Int(Pointer(to=budget.remaining)), Int(Pointer(to=err)))
+        _ = w_snapshot^
+        _check(status, err)
+
+struct DependencyClass(ImplicitlyCopyable, Equatable, Writable):
+    """Name a dependency category in stable label display order."""
+
+    var code: UInt8
+    comptime CORE = DependencyClass(UInt8(0))
+    comptime PROFILE_AXIOM = DependencyClass(UInt8(1))
+    comptime LITERAL_KIND = DependencyClass(UInt8(2))
+    comptime ACU = DependencyClass(UInt8(3))
+    comptime DEFINITION = DependencyClass(UInt8(4))
+    comptime THEOREM = DependencyClass(UInt8(5))
+    comptime INSTANCE = DependencyClass(UInt8(6))
+    comptime IMPORTED_STATEMENT = DependencyClass(UInt8(7))
+    comptime EXTERNAL = DependencyClass(UInt8(8))
+    comptime CHECKER = DependencyClass(UInt8(9))
+    comptime UNCLASSIFIED = DependencyClass(UInt8(10))
+
+    def __init__(out self, code: UInt8):
+        """The fieldwise constructor, as the facade's."""
+        self.code = code
+
+    def __init__(out self, *, _fields: Bool, var code: UInt8):
+        """Internal: the decoder's constructor."""
+        self.code = code
+
+    def __eq__(self, other: Self) -> Bool:
+        """Equal field by field (their encodings are equal)."""
+        var a = _Writer()
+        _enc_DependencyClass(a, self)
+        var b = _Writer()
+        _enc_DependencyClass(b, other)
+        return a.buf == b.buf
+
+    def __ne__(self, other: Self) -> Bool:
+        """Not `==`."""
+        return not self == other
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Write the value as the facade does (the core writes it).
+
+        Args:
+            writer: The destination.
+        """
+        var w = _Writer()
+        _enc_DependencyClass(w, self)
+        var err = 0
+        var p = 0
+        var n = 0
+        var status = _sym_or_abort["jd_dependency_class_write", Int32]()(w.address(), len(w.buf), Int(Pointer(to=p)), Int(Pointer(to=n)), Int(Pointer(to=err)))
+        _ = w^
+        _write_status(writer, status, err, p, n)
+
+struct EvidenceLevel(ImplicitlyCopyable, Equatable, Writable):
+    """Distinguish a checked judgment from an unexecuted recipe."""
+
+    var code: UInt8
+    comptime CHECKED = EvidenceLevel(UInt8(0))
+    comptime UNCHECKED = EvidenceLevel(UInt8(1))
+
+    def __init__(out self, code: UInt8):
+        """The fieldwise constructor, as the facade's."""
+        self.code = code
+
+    def __init__(out self, *, _fields: Bool, var code: UInt8):
+        """Internal: the decoder's constructor."""
+        self.code = code
+
+    def __eq__(self, other: Self) -> Bool:
+        """Equal field by field (their encodings are equal)."""
+        var a = _Writer()
+        _enc_EvidenceLevel(a, self)
+        var b = _Writer()
+        _enc_EvidenceLevel(b, other)
+        return a.buf == b.buf
+
+    def __ne__(self, other: Self) -> Bool:
+        """Not `==`."""
+        return not self == other
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Write the value as the facade does (the core writes it).
+
+        Args:
+            writer: The destination.
+        """
+        var w = _Writer()
+        _enc_EvidenceLevel(w, self)
+        var err = 0
+        var p = 0
+        var n = 0
+        var status = _sym_or_abort["jd_evidence_level_write", Int32]()(w.address(), len(w.buf), Int(Pointer(to=p)), Int(Pointer(to=n)), Int(Pointer(to=err)))
+        _ = w^
+        _write_status(writer, status, err, p, n)
+
+struct ClaimSnapshot(Copyable):
+    """A step's claim occurrences, as `ClaimSnapshot`: untrusted metadata, not a proof."""
+
+    var statement: Expr
+    var context: List[ClaimAttachment]
+    var guards: List[ClaimAttachment]
+
+    def __init__(out self, statement: Expr, var context: List[ClaimAttachment], var guards: List[ClaimAttachment]):
+        """As the facade's constructor."""
+        self.statement = statement.copy()
+        self.context = context^
+        self.guards = guards^
+
+    def __init__(out self, *, _fields: Bool, var statement: Expr, var context: List[ClaimAttachment], var guards: List[ClaimAttachment]):
+        """Internal: the decoder's constructor."""
+        self.statement = statement^
+        self.context = context^
+        self.guards = guards^
+
+struct EvidenceLabel(Copyable):
+    """A description of evidence, never a replacement for it, as `EvidenceLabel`. For an `UNCHECKED` label the empty lists mean unknown."""
+
+    var level: EvidenceLevel
+    var classes: List[DependencyClass]
+    var declarations: List[Dependency]
+    var claims: List[ClaimAttachment]
+
+    def __init__(out self, level: EvidenceLevel, var classes: List[DependencyClass], var declarations: List[Dependency], var claims: List[ClaimAttachment]):
+        """As the facade's constructor."""
+        self.level = level.copy()
+        self.classes = classes^
+        self.declarations = declarations^
+        self.claims = claims^
+
+    def __init__(out self, *, _fields: Bool, var level: EvidenceLevel, var classes: List[DependencyClass], var declarations: List[Dependency], var claims: List[ClaimAttachment]):
+        """Internal: the decoder's constructor."""
+        self.level = level^
+        self.classes = classes^
+        self.declarations = declarations^
+        self.claims = claims^
+
+struct TypeExprView(Copyable):
+    """A single-layer read-only structural view of a checked `TypeExpr`, suitable for value transfer."""
+
+    var kind: UInt8
+    var name: String
+    var declaration: Optional[Declaration]
+    var head: UInt32
+    var classes: List[Declaration]
+    var args: List[TypeExpr]
+    comptime VARIABLE = UInt8(0)
+    comptime ARROW = UInt8(1)
+    comptime CONSTRUCTOR = UInt8(2)
+
+    def __init__(out self, kind: UInt8, name: String, declaration: Optional[Declaration], head: UInt32, classes: List[Declaration], args: List[TypeExpr]):
+        """The fieldwise constructor, as the facade's."""
+        self.kind = kind
+        self.name = name.copy()
+        self.declaration = declaration.copy()
+        self.head = head
+        self.classes = classes.copy()
+        self.args = args.copy()
+
+    def __init__(out self, *, _fields: Bool, var kind: UInt8, var name: String, var declaration: Optional[Declaration], var head: UInt32, var classes: List[Declaration], var args: List[TypeExpr]):
+        """Internal: the decoder's constructor."""
+        self.kind = kind
+        self.name = name^
+        self.declaration = declaration^
+        self.head = head
+        self.classes = classes^
+        self.args = args^
+
+
+def acu_operators(session: Session, mut budget: Budget) raises LibError -> List[UInt32]:
+    """Return the sorted list of registered ACU operator declaration ids visible in `session`.
+
+    Mirrors `def acu_operators(session: Session, mut budget: Budget) -> List[UInt32]`; one call of `jd_acu_operators`.
+    """
+    var err = 0
+    var r0_p = 0
+    var r0_n = 0
+    var status = _sym["jd_acu_operators", Int32]()(session._s[].id, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+    _check(status, err)
+    return _decode_words_uint32(r0_p, r0_n)
+
 
 def arrow(domain: TypeExpr, codomain: TypeExpr) raises LibError -> TypeExpr:
     """Build the function type `domain → codomain`.
@@ -8284,6 +8781,42 @@ def arrow(domain: TypeExpr, codomain: TypeExpr) raises LibError -> TypeExpr:
     var status = _sym["jd_arrow", Int32]()(domain._h[].session[].id, domain._h[].h, codomain._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
     _check(status, err)
     return TypeExpr(_session=domain._h[].session, _handle=r0)
+
+
+def assume_claim(session: Session, table: ClaimTable, parent: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget) raises LibError -> Frame:
+    """Assume a proposition and record its external decider claim in `table`.
+
+    Mirrors `def assume_claim(session: Session, table: ClaimTable, parent: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget) -> Frame`; one call of `jd_assume_claim`.
+    """
+    var err = 0
+    var r0: UInt64 = 0
+    var status = _sym["jd_assume_claim", Int32]()(session._s[].id, table._h.h, parent._h[].h, proposition._h[].h, Int(query.unsafe_ptr()), query.byte_length(), Int(decider.unsafe_ptr()), decider.byte_length(), Int(version.unsafe_ptr()), version.byte_length(), Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0)), Int(Pointer(to=err)))
+    _check(status, err)
+    return Frame(_session=session._s, _handle=r0)
+
+
+def compare(session: Session, a: Expr, b: Expr) raises LibError -> Int:
+    """Compare two expressions by alpha-invariant structural order.
+
+    Mirrors `def compare(session: Session, a: Expr, b: Expr) -> Int`; one call of `jd_compare`.
+    """
+    var err = 0
+    var r0: Int = 0
+    var status = _sym["jd_compare", Int32]()(session._s[].id, a._h[].h, b._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+    _check(status, err)
+    return r0
+
+
+def discharge(session: Session, mut table: ClaimTable, guarded: Step, proof: Step, mut budget: Budget) raises LibError -> Step:
+    """Discharge a claimed premise of `guarded` with `proof`.
+
+    Mirrors `def discharge(session: Session, mut table: ClaimTable, guarded: Step, proof: Step, mut budget: Budget) -> Step`; one call of `jd_discharge`.
+    """
+    var err = 0
+    var r0: UInt64 = 0
+    var status = _sym["jd_discharge", Int32]()(session._s[].id, table._h.h, guarded._h[].h, proof._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0)), Int(Pointer(to=err)))
+    _check(status, err)
+    return Step(_session=session._s, _handle=r0)
 
 
 def eq(left: Expr, right: Expr) raises LibError -> Expr:
@@ -8308,6 +8841,34 @@ def exists(variable: Expr, body: Expr) raises LibError -> Expr:
     var status = _sym["jd_exists", Int32]()(variable._h[].session[].id, variable._h[].h, body._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
     _check(status, err)
     return Expr(_session=variable._h[].session, _handle=r0)
+
+
+def export_claims(session: Session, mut table: ClaimTable, step: Step, frames: List[Frame], mut budget: Budget) raises LibError -> Step:
+    """Export `step` across claimed assumption `frames`.
+
+    Mirrors `def export_claims(session: Session, mut table: ClaimTable, step: Step, frames: List[Frame], mut budget: Budget) -> Step`; one call of `jd_export_claims`.
+    """
+    var err = 0
+    var w_frames = List[UInt64](capacity=len(frames))
+    for x in frames:
+        w_frames.append(x._h[].h)
+    var r0: UInt64 = 0
+    var status = _sym["jd_export_claims", Int32]()(session._s[].id, table._h.h, step._h[].h, Int(w_frames.unsafe_ptr()), len(w_frames), Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0)), Int(Pointer(to=err)))
+    _ = w_frames^
+    _check(status, err)
+    return Step(_session=session._s, _handle=r0)
+
+
+def expr_type(session: Session, expression: Expr, mut budget: Budget) raises LibError -> TypeExpr:
+    """Read the checked type of `expression` in `session`.
+
+    Mirrors `def expr_type(session: Session, expression: Expr, mut budget: Budget) -> TypeExpr`; one call of `jd_expr_type`.
+    """
+    var err = 0
+    var r0: UInt64 = 0
+    var status = _sym["jd_expr_type", Int32]()(session._s[].id, expression._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0)), Int(Pointer(to=err)))
+    _check(status, err)
+    return TypeExpr(_session=session._s, _handle=r0)
 
 
 def forall(variable: Expr, body: Expr) raises LibError -> Expr:
@@ -8358,6 +8919,32 @@ def implies(left: Expr, right: Expr) raises LibError -> Expr:
     return Expr(_session=left._h[].session, _handle=r0)
 
 
+def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) raises LibError -> TypeExprView:
+    """Inspect one structural layer of `t` as a value record (`TypeExprView`).
+
+    Mirrors `def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) -> TypeExprView`; one call of `jd_inspect_type`.
+    """
+    var err = 0
+    var r0_p = 0
+    var r0_n = 0
+    var status = _sym["jd_inspect_type", Int32]()(session._s[].id, t._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+    _check(status, err)
+    return _take_TypeExprView(r0_p, r0_n, Optional[ArcPointer[_SessionRef]](session._s))
+
+
+def label(session: Session, claims: ClaimTable, step: Step, mut budget: Budget) raises LibError -> EvidenceLabel:
+    """Compute the evidence label of `step` with respect to `claims`.
+
+    Mirrors `def label(session: Session, claims: ClaimTable, step: Step, mut budget: Budget) -> EvidenceLabel`; one call of `jd_label`.
+    """
+    var err = 0
+    var r0_p = 0
+    var r0_n = 0
+    var status = _sym["jd_label", Int32]()(session._s[].id, claims._h.h, step._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+    _check(status, err)
+    return _take_EvidenceLabel(r0_p, r0_n, Optional[ArcPointer[_SessionRef]](session._s))
+
+
 def lambda_(variable: Expr, body: Expr) raises LibError -> Expr:
     """Build the lambda abstraction `λvariable. body`.
 
@@ -8370,6 +8957,18 @@ def lambda_(variable: Expr, body: Expr) raises LibError -> Expr:
     return Expr(_session=variable._h[].session, _handle=r0)
 
 
+def let_value(session: Session, e: Expr, mut budget: Budget) raises LibError -> Expr:
+    """Read the bound value of a let-expression `e`.
+
+    Mirrors `def let_value(session: Session, e: Expr, mut budget: Budget) -> Expr`; one call of `jd_let_value`.
+    """
+    var err = 0
+    var r0: UInt64 = 0
+    var status = _sym["jd_let_value", Int32]()(session._s[].id, e._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0)), Int(Pointer(to=err)))
+    _check(status, err)
+    return Expr(_session=session._s, _handle=r0)
+
+
 def not_(proposition: Expr) raises LibError -> Expr:
     """Build the negation `¬proposition`.
 
@@ -8380,6 +8979,34 @@ def not_(proposition: Expr) raises LibError -> Expr:
     var status = _sym["jd_not", Int32]()(proposition._h[].session[].id, proposition._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
     _check(status, err)
     return Expr(_session=proposition._h[].session, _handle=r0)
+
+
+def open_binder(session: Session, frame: Frame, e: Expr, name: String, mut budget: Budget, internal: Bool = False) raises LibError -> Tuple[Frame, Expr, Expr]:
+    """Open a lambda binder `e` into a fresh fix frame under `frame`.
+
+    Mirrors `def open_binder(session: Session, frame: Frame, e: Expr, name: String, mut budget: Budget, internal: Bool = False) -> Tuple[Frame, Expr, Expr]`; one call of `jd_open_binder`.
+    """
+    var err = 0
+    var r0: UInt64 = 0
+    var r1: UInt64 = 0
+    var r2: UInt64 = 0
+    var status = _sym["jd_open_binder", Int32]()(session._s[].id, frame._h[].h, e._h[].h, Int(name.unsafe_ptr()), name.byte_length(), Int(Pointer(to=budget.remaining)), UInt8(1) if internal else UInt8(0), Int(Pointer(to=r0)), Int(Pointer(to=r1)), Int(Pointer(to=r2)), Int(Pointer(to=err)))
+    _check(status, err)
+    return (Frame(_session=session._s, _handle=r0), Expr(_session=session._s, _handle=r1), Expr(_session=session._s, _handle=r2))
+
+
+def open_binder_at(session: Session, frame: Frame, e: Expr, name: String, mut budget: Budget, internal: Bool = False) raises LibError -> Tuple[Frame, Expr, Expr]:
+    """Open a lambda binder `e` at `frame`'s canonical signature.
+
+    Mirrors `def open_binder_at(session: Session, frame: Frame, e: Expr, name: String, mut budget: Budget, internal: Bool = False) -> Tuple[Frame, Expr, Expr]`; one call of `jd_open_binder_at`.
+    """
+    var err = 0
+    var r0: UInt64 = 0
+    var r1: UInt64 = 0
+    var r2: UInt64 = 0
+    var status = _sym["jd_open_binder_at", Int32]()(session._s[].id, frame._h[].h, e._h[].h, Int(name.unsafe_ptr()), name.byte_length(), Int(Pointer(to=budget.remaining)), UInt8(1) if internal else UInt8(0), Int(Pointer(to=r0)), Int(Pointer(to=r1)), Int(Pointer(to=r2)), Int(Pointer(to=err)))
+    _check(status, err)
+    return (Frame(_session=session._s, _handle=r0), Expr(_session=session._s, _handle=r1), Expr(_session=session._s, _handle=r2))
 
 
 def recipe(fact: Step) raises LibError -> ProofRecipe:
@@ -8795,8 +9422,90 @@ def reuse(source: Session, target: Session, base: Snapshot, theorem: Fact, name:
 # Value codecs (bindings/generator/values.py)
 
 
+def _enc_Expr(mut w: _Writer, v: Expr):
+    w.u64(v._h[].h)
+
+
+def _enc_ClaimAttachment(mut w: _Writer, v: ClaimAttachment):
+    w.u64(v._h[].h)
+
+
+def _enc_List_ClaimAttachment(mut w: _Writer, v: List[ClaimAttachment]):
+    w.count(len(v))
+    for x in v:
+        _enc_ClaimAttachment(w, x)
+
+
+def _enc_ClaimSnapshot(mut w: _Writer, v: ClaimSnapshot):
+    _enc_Expr(w, v.statement)
+    _enc_List_ClaimAttachment(w, v.context)
+    _enc_List_ClaimAttachment(w, v.guards)
+
+
+def _dec_Expr(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Expr:
+    return Expr(_session=s.value(), _handle=r.u64())
+
+
+def _dec_ClaimAttachment(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> ClaimAttachment:
+    return ClaimAttachment(_session=s.value(), _handle=r.u64())
+
+
+def _dec_List_ClaimAttachment(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> List[ClaimAttachment]:
+    var out = List[ClaimAttachment]()
+    for _ in range(r.count()):
+        out.append(_dec_ClaimAttachment(r, s))
+    return out^
+
+
+def _dec_ClaimSnapshot(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> ClaimSnapshot:
+    var f_statement = _dec_Expr(r, s)
+    var f_context = _dec_List_ClaimAttachment(r, s)
+    var f_guards = _dec_List_ClaimAttachment(r, s)
+    return ClaimSnapshot(_fields=True, statement=f_statement^, context=f_context^, guards=f_guards^)
+
+
+def _dec_UInt8(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> UInt8:
+    return r.u8()
+
+
+def _dec_DependencyClass(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> DependencyClass:
+    var f_code = _dec_UInt8(r, s)
+    return DependencyClass(_fields=True, code=f_code)
+
+
 def _enc_UInt8(mut w: _Writer, v: UInt8):
     w.u8(v)
+
+
+def _enc_DependencyClass(mut w: _Writer, v: DependencyClass):
+    _enc_UInt8(w, v.code)
+
+
+def _enc_EvidenceLevel(mut w: _Writer, v: EvidenceLevel):
+    _enc_UInt8(w, v.code)
+
+
+def _enc_List_DependencyClass(mut w: _Writer, v: List[DependencyClass]):
+    w.count(len(v))
+    for x in v:
+        _enc_DependencyClass(w, x)
+
+
+def _enc_Dependency(mut w: _Writer, v: Dependency):
+    w.u64(v._h[].h)
+
+
+def _enc_List_Dependency(mut w: _Writer, v: List[Dependency]):
+    w.count(len(v))
+    for x in v:
+        _enc_Dependency(w, x)
+
+
+def _enc_EvidenceLabel(mut w: _Writer, v: EvidenceLabel):
+    _enc_EvidenceLevel(w, v.level)
+    _enc_List_DependencyClass(w, v.classes)
+    _enc_List_Dependency(w, v.declarations)
+    _enc_List_ClaimAttachment(w, v.claims)
 
 
 def _enc_LiteralImpl(mut w: _Writer, v: LiteralImpl):
@@ -8805,10 +9514,6 @@ def _enc_LiteralImpl(mut w: _Writer, v: LiteralImpl):
 
 def _enc_LiteralOp(mut w: _Writer, v: LiteralOp):
     _enc_UInt8(w, v.code)
-
-
-def _enc_Expr(mut w: _Writer, v: Expr):
-    w.u64(v._h[].h)
 
 
 def _enc_Tuple_LiteralOp_Expr(mut w: _Writer, v: Tuple[LiteralOp, Expr]):
@@ -8840,6 +9545,83 @@ def _enc_List_Tuple_LiteralLaw_Fact(mut w: _Writer, v: List[Tuple[LiteralLaw, Fa
     w.count(len(v))
     for x in v:
         _enc_Tuple_LiteralLaw_Fact(w, x)
+
+
+def _dec_String(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> String:
+    return r.string()
+
+
+def _dec_Declaration(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Declaration:
+    return Declaration(_session=s.value(), _handle=r.u64())
+
+
+def _dec_Optional_Declaration(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Optional[Declaration]:
+    if r.bool():
+        return Optional[Declaration](_dec_Declaration(r, s))
+    return Optional[Declaration](None)
+
+
+def _dec_UInt32(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> UInt32:
+    return r.u32()
+
+
+def _dec_List_Declaration(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> List[Declaration]:
+    var out = List[Declaration]()
+    for _ in range(r.count()):
+        out.append(_dec_Declaration(r, s))
+    return out^
+
+
+def _dec_TypeExpr(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> TypeExpr:
+    return TypeExpr(_session=s.value(), _handle=r.u64())
+
+
+def _dec_List_TypeExpr(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> List[TypeExpr]:
+    var out = List[TypeExpr]()
+    for _ in range(r.count()):
+        out.append(_dec_TypeExpr(r, s))
+    return out^
+
+
+def _dec_TypeExprView(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> TypeExprView:
+    var f_kind = _dec_UInt8(r, s)
+    var f_name = _dec_String(r, s)
+    var f_declaration = _dec_Optional_Declaration(r, s)
+    var f_head = _dec_UInt32(r, s)
+    var f_classes = _dec_List_Declaration(r, s)
+    var f_args = _dec_List_TypeExpr(r, s)
+    return TypeExprView(_fields=True, kind=f_kind, name=f_name^, declaration=f_declaration^, head=f_head, classes=f_classes^, args=f_args^)
+
+
+def _dec_EvidenceLevel(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> EvidenceLevel:
+    var f_code = _dec_UInt8(r, s)
+    return EvidenceLevel(_fields=True, code=f_code)
+
+
+def _dec_List_DependencyClass(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> List[DependencyClass]:
+    var out = List[DependencyClass]()
+    for _ in range(r.count()):
+        out.append(_dec_DependencyClass(r, s))
+    return out^
+
+
+def _dec_Dependency(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Dependency:
+    return Dependency(_handle=r.u64())
+
+
+def _dec_List_Dependency(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> List[Dependency]:
+    var out = List[Dependency]()
+    for _ in range(r.count()):
+        out.append(_dec_Dependency(r, s))
+    return out^
+
+
+def _dec_EvidenceLabel(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> EvidenceLabel:
+    var f_level = _dec_EvidenceLevel(r, s)
+    var f_classes = _dec_List_DependencyClass(r, s)
+    var f_declarations = _dec_List_Dependency(r, s)
+    var f_claims = _dec_List_ClaimAttachment(r, s)
+    return EvidenceLabel(_fields=True, level=f_level^, classes=f_classes^, declarations=f_declarations^, claims=f_claims^)
 
 
 def _enc_GuardDecision(mut w: _Writer, v: GuardDecision):
@@ -8879,10 +9661,6 @@ def _enc_ScalarAtom(mut w: _Writer, v: ScalarAtom):
     _enc_Optional_String(w, v.function)
 
 
-def _dec_UInt8(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> UInt8:
-    return r.u8()
-
-
 def _enc_Dict_String_String(mut w: _Writer, v: Dict[String, String]):
     w.count(len(v))
     for e in v.items():
@@ -8892,10 +9670,6 @@ def _enc_Dict_String_String(mut w: _Writer, v: Dict[String, String]):
 
 def _dec_Frame(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Frame:
     return Frame(_session=s.value(), _handle=r.u64())
-
-
-def _dec_Expr(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Expr:
-    return Expr(_session=s.value(), _handle=r.u64())
 
 
 def _dec_Optional_Expr(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Optional[Expr]:
@@ -8966,16 +9740,8 @@ def _dec_Identity(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises L
     return Identity(_fields=True, bytes=f_bytes^)
 
 
-def _dec_String(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> String:
-    return r.string()
-
-
 def _dec_Int(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Int:
     return r.int()
-
-
-def _dec_UInt32(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> UInt32:
-    return r.u32()
 
 
 def _dec_Reference(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Reference:
@@ -9093,6 +9859,19 @@ def _enc_LibraryRecheck(mut w: _Writer, v: LibraryRecheck):
     _enc_Int(w, v.exports)
 
 
+def _dec_Optional_TypeExpr(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Optional[TypeExpr]:
+    if r.bool():
+        return Optional[TypeExpr](_dec_TypeExpr(r, s))
+    return Optional[TypeExpr](None)
+
+
+def _dec_List_Int(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> List[Int]:
+    var out = List[Int]()
+    for _ in range(r.count()):
+        out.append(_dec_Int(r, s))
+    return out^
+
+
 def _enc_Float64(mut w: _Writer, v: Float64):
     w.f64(v)
 
@@ -9100,6 +9879,39 @@ def _enc_Float64(mut w: _Writer, v: Float64):
 def _dec_GuardDecision(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> GuardDecision:
     var f_code = _dec_UInt8(r, s)
     return GuardDecision(_fields=True, code=f_code)
+
+
+def _take_ClaimSnapshot(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> ClaimSnapshot:
+    """Decode and release a value the core returned (the core wrote it: a failure is a core defect)."""
+    try:
+        var r = _Reader(p, n)
+        var v = _dec_ClaimSnapshot(r, s)
+        r.finish()
+        return v^
+    except e:
+        abort(String("libjudgment returned a malformed value: ", e))
+
+
+def _take_DependencyClass(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> DependencyClass:
+    """Decode and release a value the core returned (the core wrote it: a failure is a core defect)."""
+    try:
+        var r = _Reader(p, n)
+        var v = _dec_DependencyClass(r, s)
+        r.finish()
+        return v^
+    except e:
+        abort(String("libjudgment returned a malformed value: ", e))
+
+
+def _take_EvidenceLabel(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> EvidenceLabel:
+    """Decode and release a value the core returned (the core wrote it: a failure is a core defect)."""
+    try:
+        var r = _Reader(p, n)
+        var v = _dec_EvidenceLabel(r, s)
+        r.finish()
+        return v^
+    except e:
+        abort(String("libjudgment returned a malformed value: ", e))
 
 
 def _take_Identity(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> Identity:
@@ -9162,6 +9974,17 @@ def _take_Reified(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> Reifi
     try:
         var r = _Reader(p, n)
         var v = _dec_Reified(r, s)
+        r.finish()
+        return v^
+    except e:
+        abort(String("libjudgment returned a malformed value: ", e))
+
+
+def _take_TypeExprView(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> TypeExprView:
+    """Decode and release a value the core returned (the core wrote it: a failure is a core defect)."""
+    try:
+        var r = _Reader(p, n)
+        var v = _dec_TypeExprView(r, s)
         r.finish()
         return v^
     except e:

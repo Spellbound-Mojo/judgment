@@ -12,7 +12,7 @@ from termbank import Budget
 from apn_mojo import Integer, Rational
 from termbank.dag import (
     CtxId, DECL_ACU_OPERATOR, DECL_DEFINITION, DECL_TYPE_CONSTRUCTOR, DECL_TYPE_DEFINITION, DagView, DeclId, HeadId,
-    NodeId, NONE, ProofId, T_CONTEXT, T_DECL, T_HEAD, T_PROOF, T_THEORY, TABLES, TheoryId,
+    NodeId, NONE, PoolId, ProofId, T_CONTEXT, T_DECL, T_HEAD, T_PROOF, T_THEORY, TABLES, TheoryId,
 )
 from termbank.dag import DEP_HYP, DEP_LOCAL
 from judgment_core import compare_refs, LiteralValue, PolyValue, Scratch, ScratchLimits, UNKNOWN
@@ -24,7 +24,7 @@ from ._ws_state import (
     _operation, _operation_after,
     _alive, _begin, _claim_size, _DagArithmeticData, _DagState, _DagSyntax, _DagTypeArgument, _DagTypeSyntax,
     _fact_key, _failed, _mark, _OP_AND, _OP_APPLY, _OP_EQ, _OP_EXISTS, _OP_FORALL, _OP_IFF, _OP_IMP, _OP_LAMBDA,
-    _OP_NOT, _OP_OR, _registered, _rollback, _start, _undone,
+    _OP_NOT, _OP_OR, _pool_string, _registered, _rollback, _start, _undone,
 )
 from ._ws_rows import (
     _published_type, _DagNodeGraphView, _SyntaxGraphView, _fmt_charge_budget,
@@ -432,6 +432,34 @@ struct Declaration(ImplicitlyCopyable):
         """
         self._check()
         return self._decl
+
+    def name(self) raises LibError -> String:
+        """The declaration's name, as its `DECL` row names it; empty for an unnamed declaration.
+
+        Returns:
+            The declaration name.
+
+        Raises:
+            LibError: `KERNEL` for a stale handle or when the bank cannot be read; `LIMIT` on exhaustion.
+        """
+        self._check()
+        ref st = self._state[]
+        var pid: PoolId
+        var length: Int
+        try:
+            var view = st.ws[][].verified_view()
+            pid = view.decl(DeclId(self._decl)).name
+            length = Int(view.pool_length(pid)) if pid.index != NONE else 0
+        except e:
+            raise _kernel_error("reading the declaration's name: ", e)
+        if pid.index == NONE:
+            st.fmt_charge(1)
+            return String()
+        st.fmt_charge(UInt64(length) + 1)
+        try:
+            return _pool_string(st.ws[][].verified_view(), pid)
+        except e:
+            raise _kernel_error("reading the declaration's name: ", e)
 
 
 def _definition_type(state: ArcPointer[_DagState], argument: _DagTypeArgument) raises LibError -> TypeExpr:
@@ -1216,6 +1244,35 @@ def acu_constants(session: Session, mut budget: Budget) raises LibError -> Dict[
     except e:
         raise _kernel_error("reading the declarations: ", e)
     return result^
+
+
+def acu_operators(session: Session, mut budget: Budget) raises LibError -> List[UInt32]:
+    """Return the sorted list of registered ACU operator declaration ids visible in `session`.
+
+    Each returned id matches `Declaration.declaration()` (and `ExprView.declaration.value().declaration()`).
+
+    Args:
+        session: Owning session.
+        budget: Work allowance.
+
+    Returns:
+        Distinct ACU operator declaration ids in ascending order.
+
+    Raises:
+        LibError: `KERNEL` when the bank cannot be read; `LIMIT` on exhaustion.
+    """
+    var found = acu_constants(session, budget)
+    var out = List[UInt32](capacity=len(found))
+    for entry in found.items():
+        out.append(entry.key)
+    for i in range(1, len(out)):
+        var key = out[i]
+        var j = i - 1
+        while j >= 0 and out[j] > key:
+            out[j + 1] = out[j]
+            j -= 1
+        out[j + 1] = key
+    return out^
 
 
 def compare(session: Session, a: Expr, b: Expr) raises LibError -> Int:
@@ -2590,6 +2647,54 @@ struct ClaimAttachment(Copyable, Movable):
     var version: String
     """The procedure's version."""
 
+    def frame_context(self) -> UInt32:
+        """The assume frame's context row (`CONTEXT`).
+
+        Returns:
+            The assume frame context id.
+        """
+        return self.frame
+
+    def hypothesis_position(self) -> Int:
+        """This claim's index among the step's hypotheses or exported guard prefix.
+
+        Returns:
+            Zero-based position.
+        """
+        return self.position
+
+    def claimed_proposition(self) -> Expr:
+        """The claimed assumption as authored.
+
+        Returns:
+            The proposition expression.
+        """
+        return self.proposition
+
+    def query_text(self) -> String:
+        """The query text sent to the external procedure.
+
+        Returns:
+            The query string.
+        """
+        return self.query.copy()
+
+    def decider_name(self) -> String:
+        """The external decider's identifier.
+
+        Returns:
+            The decider name.
+        """
+        return self.decider.copy()
+
+    def decider_version(self) -> String:
+        """The external decider's version string.
+
+        Returns:
+            The decider version.
+        """
+        return self.version.copy()
+
 
 struct SubsetBuilder(Movable):
     """A generic subset type being defined in a session: its type parameters, then `finish` with the predicate and the
@@ -2828,6 +2933,22 @@ struct Step(ImplicitlyCopyable, Writable):
         """
         self._check()
         return self._proof
+
+    def context(self) raises LibError -> UInt32:
+        """The step's context row (`CONTEXT`), matching `Frame.context`.
+
+        Returns:
+            The context row.
+
+        Raises:
+            LibError: `KERNEL` for a stale handle or when the bank cannot be read.
+        """
+        self._check()
+        ref st = self._state[]
+        try:
+            return st.ws[][].verified_view().proof_context(ProofId(self._proof)).index
+        except e:
+            raise _kernel_error("reading the step's context: ", e)
 
     def hypotheses(self) raises LibError -> List[Expr]:
         """The step's hypotheses as authored, as `Proof`'s premises: a sequent step's, or the assumptions of the

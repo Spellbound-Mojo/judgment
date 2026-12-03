@@ -31,6 +31,30 @@ struct Dependency(Copyable, Movable):
     var source: String
     """Its registered source (`library|version|identity` for an imported statement); empty for none."""
 
+    def declaration_id(self) -> UInt32:
+        """The dependency's declaration row in the session's workspace.
+
+        Returns:
+            The declaration row id.
+        """
+        return self.declaration
+
+    def dependency_class(self) -> DependencyClass:
+        """The dependency's category (`DependencyClass`).
+
+        Returns:
+            The dependency category.
+        """
+        return self.cls
+
+    def source_text(self) -> String:
+        """The dependency's registered source (`library|version|identity`); empty for none.
+
+        Returns:
+            The source string.
+        """
+        return self.source.copy()
+
 
 def _labels(mut st: _DagState, roots: List[UInt32], own: UInt32, signature: UInt32 = NONE) raises LibError -> Tuple[String, String]:
     # The labels for evidence citing `roots`: the axioms it assumes, through the session's theorems'

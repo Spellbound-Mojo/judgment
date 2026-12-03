@@ -16,6 +16,7 @@ package = "judgment_shell"
 facade = "src/judgment/__init__.mojo"
 modules = [
     "tactic_data", "ws_session", "_ws_snapshots", "_ws_rows", "_ws_details", "_ws_transactions", "_ws_handles",
+    "dependency_class", "_dag_views", "_dag_claims", "_dag_labels", "_dag_interpret_port",
     "_dag_proof", "_dag_proof_rules", "_dag_proof_state",
     "_dag_proof_tactics", "_dag_refinement", "_dag_arithmetic", "_dag_authoring_builders", "_dag_constants",
     "_dag_public", "stop",
@@ -97,17 +98,17 @@ GoalData = { ownership = "data" }
 Candidate = { ownership = "data" }
 TacticReport = { ownership = "data" }
 Snapshot = { ownership = "data" }
-Declaration = { ownership = "copyable", opaque = true }
-ClaimAttachment = { ownership = "copyable", opaque = true }
-Dependency = { ownership = "data", opaque = true }
+Declaration = { ownership = "copyable" }
+ClaimAttachment = { ownership = "copyable" }
+Dependency = { ownership = "data" }
 TheoremExport = { ownership = "data", opaque = true }
 ProfileMarker = { ownership = "data", opaque = true }
 TheoremIdentity = { ownership = "data", opaque = true }
 StopSignal = { ownership = "data", opaque = true }
-ScalarProfile = { ownership = "object", package = "scalar" }
-PolyTheory = { ownership = "object", package = "scalar" }
-ScalarLibrary = { ownership = "object", package = "scalar" }
-ModelTheory = { ownership = "object", package = "scalar" }
+ScalarProfile = { ownership = "object", package = "scalar", shared = true }
+PolyTheory = { ownership = "object", package = "scalar", shared = true }
+ScalarLibrary = { ownership = "object", package = "scalar", shared = true }
+ModelTheory = { ownership = "object", package = "scalar", shared = true }
 NativeNames = { ownership = "object", package = "scalar", copy = true }
 Library = { ownership = "object", package = "judgment_store", variant = "store" }
 ProfileLevel = { ownership = "record", package = "scalar" }
@@ -138,6 +139,14 @@ Reified = { ownership = "record", package = "scalar" }
 ClassCase = { ownership = "record", package = "scalar" }
 TypeImage = { ownership = "record", package = "judgment_store", variant = "store", field_sessions = { constructor = "source", parameters = "target", body = "target" } }
 PreparedInterpretation = { ownership = "object", package = "judgment_store", variant = "store" }
+ClaimTable = { ownership = "movable" }
+DependencyClass = { ownership = "record" }
+EvidenceLevel = { ownership = "record" }
+ClaimSnapshot = { ownership = "record" }
+EvidenceLabel = { ownership = "record" }
+ExprView = { ownership = "record" }
+TypeExprView = { ownership = "record" }
+DagNode = { ownership = "record" }
 
 # Methods bound on a type outside the facade's names (its other methods wait for a later slice).
 [methods]
@@ -153,6 +162,15 @@ Identity = ["from_hex"]
 # Parts: shims that compile into their own object, by facade function or `Type.method` name (the heavy Scalar
 # entry points pull most of Scalar into their object; apart, the light shims' objects stay cached).
 [parts]
+inspect = ["inspect_expr", "inspect_type", "inspect_dag", "expr_type", "compare", "acu_operators",
+           "open_binder", "open_binder_at", "let_value", "Declaration.same_as", "Declaration.declaration",
+           "Declaration.name"]
+claims = ["ClaimTable.__init__", "ClaimTable.register", "ClaimTable.inspect", "ClaimTable.restore",
+          "assume_claim", "export_claims", "discharge", "label",
+          "ClaimAttachment.frame_context", "ClaimAttachment.hypothesis_position",
+          "ClaimAttachment.claimed_proposition", "ClaimAttachment.query_text",
+          "ClaimAttachment.decider_name", "ClaimAttachment.decider_version",
+          "Dependency.declaration_id", "Dependency.dependency_class", "Dependency.source_text"]
 scalar_build = ["build_scalar", "build_scalar_poly", "build_library", "session"]
 scalar_model = ["build_classical", "build_model", "build_bridges", "build_classes", "build_analysis"]
 scalar_numeric = ["evaluate", "decide", "refute"]

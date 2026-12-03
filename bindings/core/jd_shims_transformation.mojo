@@ -1,4 +1,4 @@
-"""Generated shims from `transformation` on; part 17 of 23 of the default variant; see `libjudgment.mojo`. Do not edit."""
+"""Generated shims from `transformation` on; part 19 of 25 of the default variant; see `libjudgment.mojo`. Do not edit."""
 
 from std.atomic import Atomic
 from std.ffi import _Global
@@ -7,8 +7,8 @@ from std.os import abort
 from std.sys import get_defined_string
 
 from apn_mojo import Integer, Rational
-from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, Definition, DefinitionBuilder, ExactPoint, ExactValue, Expr, ExprData, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, arrow, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, decide, default_context, eq, evaluate, exists, forall, hole, identity, iff, implies, is_generic, lambda_, literal_facts, not_, recipe, refute, reify, session, to_guard, transfer
-from judgment_shell import ClaimAttachment, Declaration, Dependency, ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
+from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, ClaimAttachment, ClaimSnapshot, ClaimTable, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, DagNode, Declaration, Definition, DefinitionBuilder, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExactPoint, ExactValue, Expr, ExprData, ExprView, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, TypeExprView, acu_operators, arrow, assume_claim, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, compare, decide, default_context, discharge, eq, evaluate, exists, export_claims, expr_type, forall, hole, identity, iff, implies, inspect_dag, inspect_expr, inspect_type, is_generic, label, lambda_, let_value, literal_facts, not_, open_binder, open_binder_at, recipe, refute, reify, session, to_guard, transfer
+from judgment_shell import ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
 from apn_mojo.complex_ball import ComplexBall
 from judgment_core import LiteralImpl, LiteralLaw, LiteralOp, LiteralValue, PolyTerm, PolyValue
 from termbank import Budget
@@ -801,7 +801,7 @@ def jd_model_theory_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n:
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_model_theory(self_h)
+        var recv = obj_claim_shared_model_theory(self_h)
         c_self = True
         var v_name = text(a_name_p, a_name_n)
         p[].t_expr.reserve(1)
@@ -810,7 +810,7 @@ def jd_model_theory_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n:
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_model_theory(self_h)
+        obj_release_shared_model_theory(self_h)
     p[].t_expr.reserved = res_expr
     leave(s)
     return status
@@ -828,7 +828,7 @@ def jd_model_theory_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_model_theory(self_h)
+        var recv = obj_claim_shared_model_theory(self_h)
         c_self = True
         var v_name = text(a_name_p, a_name_n)
         p[].t_fact.reserve(1)
@@ -837,7 +837,7 @@ def jd_model_theory_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int
     except f:
         status = report(f, err, s)
     if c_self:
-        obj_release_model_theory(self_h)
+        obj_release_shared_model_theory(self_h)
     p[].t_fact.reserved = res_fact
     leave(s)
     return status
@@ -850,14 +850,14 @@ def jd_model_theory_operations(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_model_theory(self_h)
+        var recv = obj_claim_shared_model_theory(self_h)
         c_self = True
         var r = recv[].operations()
         give_strings(r, out_r0_p, out_r0_n)
     except f:
         status = report(f, err)
     if c_self:
-        obj_release_model_theory(self_h)
+        obj_release_shared_model_theory(self_h)
     return status
 
 
@@ -869,7 +869,7 @@ def jd_model_theory_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi("
     var status = OK
     try:
         fail_context()
-        var recv = obj_claim_model_theory(self_h)
+        var recv = obj_claim_shared_model_theory(self_h)
         c_self = True
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
@@ -878,6 +878,6 @@ def jd_model_theory_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi("
     except f:
         status = report(f, err)
     if c_self:
-        obj_release_model_theory(self_h)
+        obj_release_shared_model_theory(self_h)
     arena_unreserve_snapshot(a_res_snapshot)
     return status

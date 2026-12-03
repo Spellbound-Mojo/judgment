@@ -707,7 +707,8 @@ struct Objects[T: Movable & Deinitable](Movable):
     var serials: SerialSource
     var addrs: List[Int]
     var slot_serials: List[UInt64]
-    var busy: List[Bool]
+    var claims: List[Int32]
+    """0 = idle, -1 = exclusive claim, > 0 = shared read claim count."""
     var doomed: List[Bool]
     var free: List[Int]
     var reserved: Int
@@ -718,7 +719,7 @@ struct Objects[T: Movable & Deinitable](Movable):
         self.serials = SerialSource()
         self.addrs = List[Int]()
         self.slot_serials = List[UInt64]()
-        self.busy = List[Bool]()
+        self.claims = List[Int32]()
         self.doomed = List[Bool]()
         self.free = List[Int]()
         self.reserved = 0
@@ -777,28 +778,43 @@ struct Objects[T: Movable & Deinitable](Movable):
             i = self.free.pop()
             self.addrs[i] = Int(box)
             self.slot_serials[i] = serial
-            self.busy[i] = False
+            self.claims[i] = 0
             self.doomed[i] = False
         else:
             i = len(self.addrs)
             self.addrs.append(Int(box))
             self.slot_serials.append(serial)
-            self.busy.append(False)
+            self.claims.append(0)
             self.doomed.append(False)
         self._unlock()
         return (self.kind << KIND_SHIFT) | (UInt64(i) << SLOT_SHIFT) | serial
 
     def claim(mut self, h: UInt64) raises Fail -> Pointer[Self.T, MutAnyOrigin]:
-        """Claim the object for one call: `BAD_HANDLE` for a freed or foreign handle, `BUSY` while claimed."""
+        """Claim the object exclusively for one call: `BAD_HANDLE` for freed/foreign, `BUSY` while claimed."""
         self._lock()
         var i = self._slot(h)
         if i < 0:
             self._unlock()
             raise Fail(BAD_HANDLE, "a freed, stale or foreign object handle")
-        if self.busy[i]:
+        if self.claims[i] != 0:
             self._unlock()
             raise Fail(BUSY, "the object is busy with another call")
-        self.busy[i] = True
+        self.claims[i] = -1
+        var a = self.addrs[i]
+        self._unlock()
+        return Pointer[Self.T, MutAnyOrigin](unsafe_from_address=a)
+
+    def claim_shared(mut self, h: UInt64) raises Fail -> Pointer[Self.T, MutAnyOrigin]:
+        """Claim an immutable object for concurrent read-only use: `BAD_HANDLE` for freed/foreign, `BUSY` while exclusively held."""
+        self._lock()
+        var i = self._slot(h)
+        if i < 0 or self.doomed[i]:
+            self._unlock()
+            raise Fail(BAD_HANDLE, "a freed, stale or foreign object handle")
+        if self.claims[i] < 0:
+            self._unlock()
+            raise Fail(BUSY, "the object is busy with another call")
+        self.claims[i] += 1
         var a = self.addrs[i]
         self._unlock()
         return Pointer[Self.T, MutAnyOrigin](unsafe_from_address=a)
@@ -808,7 +824,7 @@ struct Objects[T: Movable & Deinitable](Movable):
         var a = self.addrs[i]
         self.addrs[i] = 0
         self.slot_serials[i] = 0
-        self.busy[i] = False
+        self.claims[i] = 0
         self.doomed[i] = False
         self.free.append(i)
         return a
@@ -820,13 +836,26 @@ struct Objects[T: Movable & Deinitable](Movable):
         p.free()
 
     def release(mut self, h: UInt64):
-        """End a claim; an object freed while claimed is destroyed now."""
+        """End an exclusive claim; an object freed while claimed is destroyed now."""
         self._lock()
         var i = self._slot(h)
         var a = 0
         if i >= 0:
-            self.busy[i] = False
+            self.claims[i] = 0
             if self.doomed[i]:
+                a = self._remove(i)
+        self._unlock()
+        if a != 0:
+            Self._destroy(a)
+
+    def release_shared(mut self, h: UInt64):
+        """End a shared read claim; an object freed while claimed is destroyed when the last reader leaves."""
+        self._lock()
+        var i = self._slot(h)
+        var a = 0
+        if i >= 0 and self.claims[i] > 0:
+            self.claims[i] -= 1
+            if self.claims[i] == 0 and self.doomed[i]:
                 a = self._remove(i)
         self._unlock()
         if a != 0:
@@ -839,7 +868,7 @@ struct Objects[T: Movable & Deinitable](Movable):
         if i < 0:
             self._unlock()
             raise Fail(BAD_HANDLE, "a freed, stale or foreign object handle")
-        if self.busy[i]:
+        if self.claims[i] != 0:
             self._unlock()
             raise Fail(BUSY, "the object is busy with another call")
         var a = self._remove(i)
@@ -850,13 +879,13 @@ struct Objects[T: Movable & Deinitable](Movable):
         return v^
 
     def release_handle(mut self, h: UInt64) -> Int32:
-        """Free the object, or mark it to be freed when its claim ends."""
+        """Free the object, or mark it to be freed when all active claims end."""
         self._lock()
         var i = self._slot(h)
         if i < 0:
             self._unlock()
             return BAD_HANDLE
-        if self.busy[i]:
+        if self.claims[i] != 0:
             self.doomed[i] = True
             self._unlock()
             return OK

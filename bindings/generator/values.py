@@ -66,7 +66,7 @@ class Values:
             return True
         if self.own(t) == 'record':
             return True
-        if self.own(t) == 'copyable':
+        if self.own(t) in ('copyable', 'data'):
             return True
         if base in ('Optional', 'List') and len(gen) == 1:
             return self.encodable(gen[0])
@@ -97,6 +97,10 @@ class Values:
     def handles(self, t):
         """The session-owned types inside `t`: a decoder needs the call's session, an encoder reserves slots."""
         return sorted({x for x in self.parts(t) if self.own(x) == 'copyable'})
+
+    def data_handles(self, t):
+        """The data-arena handle types inside `t`: an encoder reserves arena slots."""
+        return sorted({x for x in self.parts(t) if self.own(x) == 'data'})
 
     def exact(self, t):
         """Whether `t` involves an apn number: the Mojo client keeps such types in `judgment.exact`."""
@@ -185,6 +189,8 @@ class Values:
             elif self.own(t) == 'copyable':
                 body = ['if p == 0:', '    raise Fail(BAD_HANDLE, "a handle without a session")',
                         f'return Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].{T.table(t)}.ptr(r.u64())[].copy()']
+            elif self.own(t) == 'data':
+                body = [f'return arena_get_{snake(t)}(r.u64())']
             elif base == 'Optional':
                 body = ['if r.bool():', f'    return Optional[{gen[0]}](dec_{mangle(gen[0])}(r, p))',
                         f'return Optional[{gen[0]}](None)']
@@ -217,6 +223,8 @@ class Values:
                 body = [f'enc_{snake(t)}(w, v)']
             elif self.own(t) == 'copyable':
                 body = [f'w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_{snake(t)}(v.copy()))']
+            elif self.own(t) == 'data':
+                body = [f'w.u64(arena_put_{snake(t)}(v.copy()))']
             elif base == 'Optional':
                 body = ['if v:', '    w.bool(True)', f'    enc_{mangle(gen[0])}(w, v.value(), p)', 'else:',
                         '    w.bool(False)']
@@ -251,6 +259,8 @@ class Values:
                 body = [f'return _dec_{snake(t)}(r)']
             elif self.own(t) == 'copyable':
                 body = [f'return {t}(_session=s.value(), _handle=r.u64())']
+            elif self.own(t) == 'data':
+                body = [f'return {t}(_handle=r.u64())']
             elif base == 'Optional':
                 body = ['if r.bool():', f'    return Optional[{gen[0]}](_dec_{mangle(gen[0])}(r, s))',
                         f'return Optional[{gen[0]}](None)']
@@ -280,7 +290,7 @@ class Values:
                 body = ['w.string(v)']
             elif T.info.get(t, {}).get('custom') or t in APN:
                 body = [f'_enc_{snake(t)}(w, v)']
-            elif self.own(t) == 'copyable':
+            elif self.own(t) in ('copyable', 'data'):
                 body = ['w.u64(v._h[].h)']
             elif base == 'Optional':
                 body = ['if v:', '    w.bool(True)', f'    _enc_{mangle(gen[0])}(w, v.value())', 'else:',
@@ -316,6 +326,8 @@ class Values:
                 body = [f'return _dec_{snake(t)}(r)']
             elif self.own(t) == 'copyable':
                 body = [f'return _wrap({t}, s, r.u64())']
+            elif self.own(t) == 'data':
+                body = [f'return _wrap({t}, None, r.u64())']
             elif base == 'Optional':
                 body = [f'return _dec_{mangle(gen[0])}(r, s) if r.bool() else None']
             elif base == 'List':
@@ -341,7 +353,7 @@ class Values:
                 body = ['w.string(v, name)']
             elif T.info.get(t, {}).get('custom') or t in APN:
                 body = [f'_enc_{snake(t)}(w, v, name)']
-            elif self.own(t) == 'copyable':
+            elif self.own(t) in ('copyable', 'data'):
                 body = [f'w.handle(v, {t}, name)']
             elif base == 'Optional':
                 body = ['if v is None:', '    w.u8(0, name)', 'else:', '    w.u8(1, name)',

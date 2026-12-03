@@ -18,7 +18,7 @@ from ._ws_rows import TypeExpr
 from ._ws_details import Dependency
 from ._ws_handles import (
     ClaimAttachment, Class, Declaration, Definition, Expr, Fact, Frame, InstanceDefinitionBuilder, Specification, Step,
-    Subset, SubsetBuilder, TypeConstructor, acu_constants, compare, forall, implies,
+    Subset, SubsetBuilder, TypeConstructor, acu_constants, acu_operators, compare, forall, implies,
 )
 from .ws_fork import ForkProof, ForkUnit
 from ._ws_transactions import Retained, TheorySnapshot, Transaction
@@ -35,7 +35,8 @@ from ._dag_arithmetic import Arithmetic, ArithmeticLaws
 from ._dag_authoring_builders import AxiomBuilder, DefinitionBuilder
 from ._dag_constants import Constant, ConstantBuilder
 from ._dag_views import (
-    DeclInfo, HeadIndex, TermView, TypeView, core_declarations, let_value, open_binder, open_binder_at, view_at,
+    DagNode, DeclInfo, ExprView, HeadIndex, TermView, TypeExprView, TypeView, core_declarations, inspect_dag,
+    inspect_expr, inspect_type, let_value, open_binder, open_binder_at, view_at,
 )
 from ._dag_recipes import (
     CertificateStep, CiteStep, ContextArg, DeclArg, DeclList, DerivedStep, EngineRegistry, ExpanderInfo,

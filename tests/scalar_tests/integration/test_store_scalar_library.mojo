@@ -74,6 +74,15 @@ def _same_fact(built: Session, loaded: Session, name: String) raises:
 
 def run() raises:
     var library = _build()
+    assert_true(library.has_polynomials())
+    var lib_thms = library.theorems()
+    assert_true(len(lib_thms) > 350, "library exposes profile + library + polynomial theorems")
+    var lib_groups = library.groups()
+    assert_equal(len(lib_groups), 9)
+    var total_grouped = 0
+    for g in lib_groups:
+        total_grouped += len(library.group_theorems(g))
+    assert_equal(total_grouped, len(lib_thms), "every library theorem belongs to exactly one group")
     var dir = mkdtemp()
     var path = String(dir, "/scalar")
     var budget = Budget(UInt64(1) << 42)

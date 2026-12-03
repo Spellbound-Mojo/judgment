@@ -26,6 +26,8 @@ class FakeTypes:
             'LiteralValue': {'ownership': 'record', 'custom': True},
             'Identity': {'ownership': 'record', 'variant': 'store'},
             'Library': {'ownership': 'object', 'variant': 'store'},
+            'Dependency': {'ownership': 'data'},
+            'ScalarProfile': {'ownership': 'object', 'shared': True},
         }
         self.aliases = {'DagProfileLevel': 'ProfileLevel'}
         self.records = {
@@ -118,6 +120,29 @@ class ValueTypes(unittest.TestCase):
 
     def test_handles_exactness_and_variant(self):
         self.assertEqual(self.v.handles('List[Tuple[ProfileLevel, Expr]]'), ['Expr'])
+        self.assertTrue(self.v.encodable('List[Dependency]'))
+        self.assertEqual(self.v.handles('List[Dependency]'), [])
+        self.assertEqual(self.v.data_handles('List[Dependency]'), ['Dependency'])
+
+    def test_shared_object_uses_shared_claim_for_read_borrows_only(self):
+        manifest = {'types': {
+            'Session': {'ownership': 'session'},
+            'ScalarProfile': {'ownership': 'object', 'shared': True},
+            'NativeNames': {'ownership': 'object'},
+        }}
+        t = generate.Types(manifest, {})
+        t.values = values.Values(t, {})
+        read_ov = {'args': [{'name': 'self', 'type': 'Self', 'convention': 'read', 'passingKind': 'pos'}],
+                   'returns': {'type': 'Int'}, 'raises': False, 'signature': 'def count(self) -> Int'}
+        mut_ov = {'args': [{'name': 'self', 'type': 'Self', 'convention': 'mut', 'passingKind': 'pos'}],
+                  'returns': {'type': 'Int'}, 'raises': False, 'signature': 'def reset(mut self) -> Int'}
+        b_shared = generate.Binding(t, 'ScalarProfile', 'count', read_ov, 'method', 'jd_sp_count')
+        b_mut = generate.Binding(t, 'ScalarProfile', 'reset', mut_ov, 'method', 'jd_sp_reset')
+        b_excl = generate.Binding(t, 'NativeNames', 'count', read_ov, 'method', 'jd_nn_count')
+        self.assertIn('obj_claim_shared_scalar_profile(self_h)', b_shared.core_code())
+        self.assertIn('obj_release_shared_scalar_profile(self_h)', b_shared.core_code())
+        self.assertIn('obj_claim_scalar_profile(self_h)', b_mut.core_code())
+        self.assertIn('obj_claim_native_names(self_h)', b_excl.core_code())
         self.assertEqual(self.v.handles('FilterConfig'), [])
         self.assertTrue(self.v.exact('FilterConfig'))
         self.assertTrue(self.v.exact('LiteralValue'))

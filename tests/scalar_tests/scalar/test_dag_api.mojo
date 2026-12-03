@@ -191,10 +191,18 @@ def test_exact_arithmetic_profile() raises:
     assert_true(Bool(verdict.witness))
     assert_equal(verdict.witness.value().assignment[0][0].node(), x.node())
 
-    # X5 polynomial extension + reify / identity.
+    # X5 polynomial extension + reify / identity + literal_kind / theorems enumeration.
     var bp = Budget(200_000_000)
     var poly = build_scalar_poly(profile, bp)
+    var poly_thms = poly.theorems()
+    assert_equal(len(poly_thms), len(profile.theorems()), "poly theory keeps profile proven theorems")
     var sp = Session.open(poly.snapshot, work=100_000_000)
+    var poly_kind = poly.literal_kind(sp)
+    assert_equal(poly_kind.name(), "scalar.poly.polynomials")
+    var eval_add_fact = poly.fact(sp, "poly.eval_add")
+    assert_true(eval_add_fact.declaration() > 0)
+    var first_poly_thm = poly.fact(sp, poly_thms[0])
+    assert_true(first_poly_thm.declaration() > 0)
     var scalar_ty = sp.import_type("scalar.Scalar")
     var px = sp.symbol("px", scalar_ty)
     var py = sp.symbol("py", scalar_ty)

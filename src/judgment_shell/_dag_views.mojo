@@ -1188,3 +1188,276 @@ def dag_type_view(session: Session, index: HeadIndex, t: TypeExpr,
         LibError: Ownership, stale capture, visibility, shape or budget refusal.
     """
     return dag_type_view(session, index._theory, t, budget)
+
+
+@fieldwise_init
+struct ExprView(Copyable):
+    """A single-layer read-only structural view of a checked `Expr`, suitable for value transfer across the public API."""
+
+    var kind: UInt8
+    """Variant tag; compare with `CONSTANT`, `APPLY`, `LAMBDA`, `LET`, `LOCAL`, `LITERAL`."""
+    var name: String
+    """Constant name for `CONSTANT`, binder display hint for `LAMBDA`, local name for `LOCAL`; empty otherwise."""
+    var declaration: Optional[Declaration]
+    """Owning declaration for `CONSTANT`, literal-kind declaration for `LITERAL`; none otherwise."""
+    var head: UInt32
+    """Canonical `HEAD` row for `CONSTANT`, `LOCAL` row for `LOCAL`, or `0` otherwise."""
+    var function: Optional[Expr]
+    """Applied function expression for `APPLY`; none otherwise."""
+    var args: List[Expr]
+    """Term arguments for `APPLY`; empty otherwise."""
+    var type_args: List[TypeExpr]
+    """Type arguments for `CONSTANT`; empty otherwise."""
+    var type_: Optional[TypeExpr]
+    """Binder type for `LAMBDA` or bound value type for `LET`; none otherwise."""
+    var literal: Optional[LiteralValue]
+    """Decoded literal value for `LITERAL` when readable in the session's signature; none otherwise."""
+
+    comptime CONSTANT = UInt8(0)
+    """A constant occurrence with declaration, head id, name, and type arguments."""
+    comptime APPLY = UInt8(1)
+    """An application of `function` to `args`."""
+    comptime LAMBDA = UInt8(2)
+    """A lambda abstraction with binder `type_` and display hint `name`."""
+    comptime LET = UInt8(3)
+    """A let binding with bound value `type_`."""
+    comptime LOCAL = UInt8(4)
+    """A fixed local variable with `head` (local row id) and `name`."""
+    comptime LITERAL = UInt8(5)
+    """A literal with kind `declaration` and optional decoded `literal` value."""
+
+
+@fieldwise_init
+struct TypeExprView(Copyable):
+    """A single-layer read-only structural view of a checked `TypeExpr`, suitable for value transfer."""
+
+    var kind: UInt8
+    """Variant tag; compare with `VARIABLE`, `ARROW`, `CONSTRUCTOR`."""
+    var name: String
+    """Type variable name for `VARIABLE`, constructor declaration name for `CONSTRUCTOR`; empty for `ARROW`."""
+    var declaration: Optional[Declaration]
+    """Type constructor declaration for `CONSTRUCTOR`; none otherwise."""
+    var head: UInt32
+    """Canonical `HEAD` row for `CONSTRUCTOR`, or `0` otherwise."""
+    var classes: List[Declaration]
+    """Minimal sort class declarations for `VARIABLE`; empty otherwise."""
+    var args: List[TypeExpr]
+    """`[domain, codomain]` for `ARROW`, type arguments for `CONSTRUCTOR`; empty for `VARIABLE`."""
+
+    comptime VARIABLE = UInt8(0)
+    """A type variable with `name` and sort `classes`."""
+    comptime ARROW = UInt8(1)
+    """A function type `args[0] → args[1]`."""
+    comptime CONSTRUCTOR = UInt8(2)
+    """A type constructor application with `declaration`, `head`, `name`, and `args`."""
+
+
+@fieldwise_init
+struct DagNode(Copyable):
+    """One deduplicated postorder expression node returned by `inspect_dag`."""
+
+    var term: Expr
+    """The checked expression handle for this node."""
+    var view: ExprView
+    """Single-layer structural view of `term`."""
+    var children: List[Int]
+    """Postorder child indices into the enclosing `inspect_dag` list (`[fn, arg0, ...]` for `APPLY`, empty for leaves)."""
+
+
+def _decl_name_budget(state: ArcPointer[_DagState], decl: UInt32, mut budget: Budget) raises LibError -> String:
+    _charge(budget)
+    var pid: PoolId
+    var length: Int
+    try:
+        var v = state[].ws[][].verified_view()
+        pid = v.decl(DeclId(decl)).name
+        length = Int(v.pool_length(pid)) if pid.index != NONE else 0
+    except err:
+        raise _kernel_error("reading the declaration's name: ", err)
+    if pid.index == NONE:
+        return String()
+    _charge(budget, UInt64(length))
+    try:
+        return _pool_string(state[].ws[][].verified_view(), pid)
+    except err:
+        raise _kernel_error("reading the declaration's name: ", err)
+
+
+def _local_name_budget(state: ArcPointer[_DagState], local_id: UInt32, mut budget: Budget) raises LibError -> String:
+    _charge(budget)
+    var pid: PoolId
+    var length: Int
+    try:
+        var v = state[].ws[][].verified_view()
+        pid = v.local(LocalId(local_id)).name
+        length = Int(v.pool_length(pid)) if pid.index != NONE else 0
+    except err:
+        raise _kernel_error("reading the local's name: ", err)
+    if pid.index == NONE:
+        return String()
+    _charge(budget, UInt64(length))
+    try:
+        return _pool_string(state[].ws[][].verified_view(), pid)
+    except err:
+        raise _kernel_error("reading the local's name: ", err)
+
+
+def inspect_expr(session: Session, e: Expr, mut budget: Budget) raises LibError -> ExprView:
+    """Inspect one structural layer of `e` as a value record (`ExprView`).
+
+    Args:
+        session: Owning session.
+        e: Checked expression to inspect.
+        budget: Work allowance.
+
+    Returns:
+        An `ExprView` describing the top-level structure of `e`.
+
+    Raises:
+        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal.
+    """
+    var v = dag_view(session, e, budget)
+    var k = v.kind()
+    if k == TermView.CONSTANT:
+        var name = v.constant_name(budget)
+        var head = v.constant()[0]
+        var decl = head.declaration(session)
+        var targs = v.constant()[1].copy()
+        return ExprView(
+            ExprView.CONSTANT, name^, Optional(decl), head._head,
+            None, List[Expr](), targs^, None, None,
+        )
+    if k == TermView.APPLY:
+        var fn_expr = v.apply()[0]
+        var args = v.apply()[1].copy()
+        return ExprView(
+            ExprView.APPLY, String(), None, UInt32(0),
+            Optional(fn_expr), args^, List[TypeExpr](), None, None,
+        )
+    if k == TermView.LAMBDA:
+        var btype = v.lambda_()[0]
+        var hint = v.lambda_()[1].copy()
+        return ExprView(
+            ExprView.LAMBDA, hint^, None, UInt32(0),
+            None, List[Expr](), List[TypeExpr](), Optional(btype), None,
+        )
+    if k == TermView.LET:
+        var ltype = v.let_()
+        return ExprView(
+            ExprView.LET, String(), None, UInt32(0),
+            None, List[Expr](), List[TypeExpr](), Optional(ltype), None,
+        )
+    if k == TermView.LOCAL:
+        var loc = v.local()
+        var lname = _local_name_budget(session._state, loc._local, budget)
+        return ExprView(
+            ExprView.LOCAL, lname^, None, loc._local,
+            None, List[Expr](), List[TypeExpr](), None, None,
+        )
+    var lit_decl = v.literal()[0]
+    var lit_val = v.literal()[1].copy()
+    return ExprView(
+        ExprView.LITERAL, String(), Optional(lit_decl), UInt32(0),
+        None, List[Expr](), List[TypeExpr](), None, lit_val^,
+    )
+
+
+def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) raises LibError -> TypeExprView:
+    """Inspect one structural layer of `t` as a value record (`TypeExprView`).
+
+    Args:
+        session: Owning session.
+        t: Checked type expression to inspect.
+        budget: Work allowance.
+
+    Returns:
+        A `TypeExprView` describing the top-level structure of `t`.
+
+    Raises:
+        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal.
+    """
+    var v = dag_type_view(session, t, budget)
+    var k = v.kind()
+    if k == TypeView.VARIABLE:
+        var vname = v.variable()[0].copy()
+        var classes = v.variable()[1].copy()
+        return TypeExprView(TypeExprView.VARIABLE, vname^, None, UInt32(0), classes^, List[TypeExpr]())
+    if k == TypeView.ARROW:
+        var args = List[TypeExpr](capacity=2)
+        args.append(v.arrow()[0])
+        args.append(v.arrow()[1])
+        return TypeExprView(TypeExprView.ARROW, String(), None, UInt32(0), List[Declaration](), args^)
+    var head = v.constructor()[0]
+    var decl = head.declaration(session)
+    var cname = _decl_name_budget(session._state, head._decl, budget)
+    var cargs = v.constructor()[1].copy()
+    return TypeExprView(TypeExprView.CONSTRUCTOR, cname^, Optional(decl), head._head, List[Declaration](), cargs^)
+
+
+@fieldwise_init
+struct _DagInspectFrame(Copyable):
+    var term: Expr
+    var view: Optional[ExprView]
+
+
+def inspect_dag(session: Session, e: Expr, mut budget: Budget) raises LibError -> List[DagNode]:
+    """Iteratively inspect the reachable binder-free DAG of `e` in deterministic postorder.
+
+    Shared subexpressions (equal `Expr.node()`) are visited and emitted once. Traversal descends through `APPLY`
+    nodes (function first, then arguments in order) and stops at `CONSTANT`, `LOCAL`, `LITERAL`, `LAMBDA`, and `LET`
+    as leaves. The root expression `e` is always the final element of the returned list.
+
+    Args:
+        session: Owning session.
+        e: Root expression to inspect.
+        budget: Work allowance charged per node and edge.
+
+    Returns:
+        Deduplicated postorder list of `DagNode`s ending with `e`.
+
+    Raises:
+        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal.
+    """
+    _same(session._state, e._state)
+    var nodes = List[DagNode]()
+    var index_of = Dict[UInt32, Int]()
+    var stack = List[_DagInspectFrame]()
+    stack.append(_DagInspectFrame(e, None))
+    while len(stack) > 0:
+        _charge(budget)
+        var frame = stack.pop()
+        var nid = frame.term.node()
+        if nid in index_of:
+            continue
+        if not frame.view:
+            var v = inspect_expr(session, frame.term, budget)
+            if v.kind == ExprView.APPLY:
+                var fn_expr = v.function.value()
+                var arg_count = len(v.args)
+                var args_copy = v.args.copy()
+                stack.append(_DagInspectFrame(frame.term, Optional(v^)))
+                var i = arg_count - 1
+                while i >= 0:
+                    _charge(budget)
+                    stack.append(_DagInspectFrame(args_copy[i], None))
+                    i -= 1
+                _charge(budget)
+                stack.append(_DagInspectFrame(fn_expr, None))
+            else:
+                var idx = len(nodes)
+                index_of[nid] = idx
+                nodes.append(DagNode(frame.term, v^, List[Int]()))
+        else:
+            var v = frame.view.take()
+            var children = List[Int](capacity=1 + len(v.args))
+            try:
+                children.append(index_of[v.function.value().node()])
+                for arg in v.args:
+                    _charge(budget)
+                    children.append(index_of[arg.node()])
+            except:
+                raise LibError(LibErrorKind.KERNEL, "missing inspected child node")
+            var idx = len(nodes)
+            index_of[nid] = idx
+            nodes.append(DagNode(frame.term, v^, children^))
+    return nodes^

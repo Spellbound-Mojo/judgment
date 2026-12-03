@@ -10,8 +10,8 @@ from std.os import abort
 from std.sys import get_defined_string
 
 from apn_mojo import Integer, Rational
-from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, Definition, DefinitionBuilder, ExactPoint, ExactValue, Expr, ExprData, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, arrow, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, decide, default_context, eq, evaluate, exists, forall, hole, identity, iff, implies, is_generic, lambda_, literal_facts, not_, recipe, refute, reify, session, to_guard, transfer
-from judgment_shell import ClaimAttachment, Declaration, Dependency, ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
+from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, ClaimAttachment, ClaimSnapshot, ClaimTable, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, DagNode, Declaration, Definition, DefinitionBuilder, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExactPoint, ExactValue, Expr, ExprData, ExprView, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, TypeExprView, acu_operators, arrow, assume_claim, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, compare, decide, default_context, discharge, eq, evaluate, exists, export_claims, expr_type, forall, hole, identity, iff, implies, inspect_dag, inspect_expr, inspect_type, is_generic, label, lambda_, let_value, literal_facts, not_, open_binder, open_binder_at, recipe, refute, reify, session, to_guard, transfer
+from judgment_shell import ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
 from apn_mojo.complex_ball import ComplexBall
 from judgment_core import LiteralImpl, LiteralLaw, LiteralOp, LiteralValue, PolyTerm, PolyValue
 from judgment_store import Article, Identity, Library, LibraryChange, LibraryRecheck, PreparedInterpretation, Reference, TheoremInfo, TypeImage, prepare_interpretation, reuse, transport_scoped_term, transport_term, transport_type, write_article, StoreError
@@ -49,8 +49,16 @@ def obj_claim_library(h: UInt64) raises Fail -> Pointer[Library, MutAnyOrigin]:
     return obj_library()[].claim(h)
 
 
+def obj_claim_shared_library(h: UInt64) raises Fail -> Pointer[Library, MutAnyOrigin]:
+    return obj_library()[].claim_shared(h)
+
+
 def obj_release_library(h: UInt64):
     obj_library()[].release(h)
+
+
+def obj_release_shared_library(h: UInt64):
+    obj_library()[].release_shared(h)
 
 
 def obj_take_library(h: UInt64) raises Fail -> Library:
@@ -88,8 +96,16 @@ def obj_claim_library_change(h: UInt64) raises Fail -> Pointer[LibraryChange, Mu
     return obj_library_change()[].claim(h)
 
 
+def obj_claim_shared_library_change(h: UInt64) raises Fail -> Pointer[LibraryChange, MutAnyOrigin]:
+    return obj_library_change()[].claim_shared(h)
+
+
 def obj_release_library_change(h: UInt64):
     obj_library_change()[].release(h)
+
+
+def obj_release_shared_library_change(h: UInt64):
+    obj_library_change()[].release_shared(h)
 
 
 def obj_take_library_change(h: UInt64) raises Fail -> LibraryChange:
@@ -127,8 +143,16 @@ def obj_claim_article(h: UInt64) raises Fail -> Pointer[Article, MutAnyOrigin]:
     return obj_article()[].claim(h)
 
 
+def obj_claim_shared_article(h: UInt64) raises Fail -> Pointer[Article, MutAnyOrigin]:
+    return obj_article()[].claim_shared(h)
+
+
 def obj_release_article(h: UInt64):
     obj_article()[].release(h)
+
+
+def obj_release_shared_article(h: UInt64):
+    obj_article()[].release_shared(h)
 
 
 def obj_take_article(h: UInt64) raises Fail -> Article:
@@ -166,8 +190,16 @@ def obj_claim_prepared_interpretation(h: UInt64) raises Fail -> Pointer[Prepared
     return obj_prepared_interpretation()[].claim(h)
 
 
+def obj_claim_shared_prepared_interpretation(h: UInt64) raises Fail -> Pointer[PreparedInterpretation, MutAnyOrigin]:
+    return obj_prepared_interpretation()[].claim_shared(h)
+
+
 def obj_release_prepared_interpretation(h: UInt64):
     obj_prepared_interpretation()[].release(h)
+
+
+def obj_release_shared_prepared_interpretation(h: UInt64):
+    obj_prepared_interpretation()[].release_shared(h)
 
 
 def obj_take_prepared_interpretation(h: UInt64) raises Fail -> PreparedInterpretation:
@@ -211,11 +243,6 @@ def enc_Array_UInt8_32(mut w: Writer, v: Array[UInt8, 32], p: Int) raises Fail:
 
 def enc_Identity(mut w: Writer, v: Identity, p: Int) raises Fail:
     enc_Array_UInt8_32(w, v.bytes, p)
-
-
-
-def enc_UInt32(mut w: Writer, v: UInt32, p: Int) raises Fail:
-    w.u32(v)
 
 
 

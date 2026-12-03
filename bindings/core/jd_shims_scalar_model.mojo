@@ -1,4 +1,4 @@
-"""Generated shims from `scalar_model` on; part 19 of 23 of the default variant; see `libjudgment.mojo`. Do not edit."""
+"""Generated shims from `scalar_model` on; part 21 of 25 of the default variant; see `libjudgment.mojo`. Do not edit."""
 
 from std.atomic import Atomic
 from std.ffi import _Global
@@ -7,8 +7,8 @@ from std.os import abort
 from std.sys import get_defined_string
 
 from apn_mojo import Integer, Rational
-from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, Definition, DefinitionBuilder, ExactPoint, ExactValue, Expr, ExprData, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, arrow, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, decide, default_context, eq, evaluate, exists, forall, hole, identity, iff, implies, is_generic, lambda_, literal_facts, not_, recipe, refute, reify, session, to_guard, transfer
-from judgment_shell import ClaimAttachment, Declaration, Dependency, ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
+from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, ClaimAttachment, ClaimSnapshot, ClaimTable, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, DagNode, Declaration, Definition, DefinitionBuilder, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExactPoint, ExactValue, Expr, ExprData, ExprView, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, TypeExprView, acu_operators, arrow, assume_claim, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, compare, decide, default_context, discharge, eq, evaluate, exists, export_claims, expr_type, forall, hole, identity, iff, implies, inspect_dag, inspect_expr, inspect_type, is_generic, label, lambda_, let_value, literal_facts, not_, open_binder, open_binder_at, recipe, refute, reify, session, to_guard, transfer
+from judgment_shell import ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
 from apn_mojo.complex_ball import ComplexBall
 from judgment_core import LiteralImpl, LiteralLaw, LiteralOp, LiteralValue, PolyTerm, PolyValue
 from termbank import Budget
@@ -28,7 +28,7 @@ def jd_build_analysis(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget:
     var status = OK
     try:
         fail_context()
-        var o_model = obj_claim_model_theory(a_model)
+        var o_model = obj_claim_shared_model_theory(a_model)
         c_model = True
         var r_roots = Reader(a_roots_p, a_roots_n)
         var v_roots = dec_Dict_String_String(r_roots, pa)
@@ -42,7 +42,7 @@ def jd_build_analysis(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget:
     except f:
         status = report(f, err)
     if c_model:
-        obj_release_model_theory(a_model)
+        obj_release_shared_model_theory(a_model)
     if g_budget:
         budget_out(a_budget, v_budget.remaining)
     arena_unreserve_snapshot(a_res_snapshot)
@@ -60,7 +60,7 @@ def jd_build_bridges(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget: 
     var status = OK
     try:
         fail_context()
-        var o_model = obj_claim_model_theory(a_model)
+        var o_model = obj_claim_shared_model_theory(a_model)
         c_model = True
         var r_roots = Reader(a_roots_p, a_roots_n)
         var v_roots = dec_Dict_String_String(r_roots, pa)
@@ -74,7 +74,7 @@ def jd_build_bridges(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget: 
     except f:
         status = report(f, err)
     if c_model:
-        obj_release_model_theory(a_model)
+        obj_release_shared_model_theory(a_model)
     if g_budget:
         budget_out(a_budget, v_budget.remaining)
     arena_unreserve_snapshot(a_res_snapshot)
@@ -91,7 +91,7 @@ def jd_build_classes(a_model: UInt64, a_budget: Int, out_r0: Int, err: Int) abi(
     var status = OK
     try:
         fail_context()
-        var o_model = obj_claim_model_theory(a_model)
+        var o_model = obj_claim_shared_model_theory(a_model)
         c_model = True
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
@@ -102,7 +102,7 @@ def jd_build_classes(a_model: UInt64, a_budget: Int, out_r0: Int, err: Int) abi(
     except f:
         status = report(f, err)
     if c_model:
-        obj_release_model_theory(a_model)
+        obj_release_shared_model_theory(a_model)
     if g_budget:
         budget_out(a_budget, v_budget.remaining)
     arena_unreserve_snapshot(a_res_snapshot)

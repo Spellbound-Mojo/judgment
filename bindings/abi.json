@@ -1,6 +1,6 @@
 {
  "abi_version": 6,
- "generator_hash": "74c21735e272d035",
+ "generator_hash": "63b43b1fb0982d82",
  "statuses": {
   "OK": 0,
   "ERROR": 1,
@@ -284,17 +284,17 @@
   "Declaration": {
    "ownership": "copyable",
    "kind": 42,
-   "opaque": true
+   "opaque": false
   },
   "ClaimAttachment": {
    "ownership": "copyable",
    "kind": 43,
-   "opaque": true
+   "opaque": false
   },
   "Dependency": {
    "ownership": "data",
    "kind": 44,
-   "opaque": true
+   "opaque": false
   },
   "TheoremExport": {
    "ownership": "data",
@@ -1315,6 +1315,333 @@
    "opaque": false,
    "variant": "store",
    "free": "jd_prepared_interpretation_free"
+  },
+  "ClaimTable": {
+   "ownership": "movable",
+   "kind": 59,
+   "opaque": false
+  },
+  "DependencyClass": {
+   "ownership": "record",
+   "kind": null,
+   "opaque": false,
+   "custom": false,
+   "fields": [
+    [
+     "code",
+     "UInt8"
+    ]
+   ],
+   "constants": [
+    [
+     "CORE",
+     "DependencyClass(0)"
+    ],
+    [
+     "PROFILE_AXIOM",
+     "DependencyClass(1)"
+    ],
+    [
+     "LITERAL_KIND",
+     "DependencyClass(2)"
+    ],
+    [
+     "ACU",
+     "DependencyClass(3)"
+    ],
+    [
+     "DEFINITION",
+     "DependencyClass(4)"
+    ],
+    [
+     "THEOREM",
+     "DependencyClass(5)"
+    ],
+    [
+     "INSTANCE",
+     "DependencyClass(6)"
+    ],
+    [
+     "IMPORTED_STATEMENT",
+     "DependencyClass(7)"
+    ],
+    [
+     "EXTERNAL",
+     "DependencyClass(8)"
+    ],
+    [
+     "CHECKER",
+     "DependencyClass(9)"
+    ],
+    [
+     "UNCLASSIFIED",
+     "DependencyClass(10)"
+    ]
+   ],
+   "traits": [
+    "Equatable",
+    "Writable"
+   ],
+   "methods": [
+    "__eq__"
+   ],
+   "write": "jd_dependency_class_write"
+  },
+  "EvidenceLevel": {
+   "ownership": "record",
+   "kind": null,
+   "opaque": false,
+   "custom": false,
+   "fields": [
+    [
+     "code",
+     "UInt8"
+    ]
+   ],
+   "constants": [
+    [
+     "CHECKED",
+     "EvidenceLevel(0)"
+    ],
+    [
+     "UNCHECKED",
+     "EvidenceLevel(1)"
+    ]
+   ],
+   "traits": [
+    "Equatable",
+    "Writable"
+   ],
+   "methods": [
+    "__eq__"
+   ],
+   "write": "jd_evidence_level_write"
+  },
+  "ClaimSnapshot": {
+   "ownership": "record",
+   "kind": null,
+   "opaque": false,
+   "custom": false,
+   "fields": [
+    [
+     "statement",
+     "Expr"
+    ],
+    [
+     "context",
+     "List[ClaimAttachment]"
+    ],
+    [
+     "guards",
+     "List[ClaimAttachment]"
+    ]
+   ],
+   "init": [
+    {
+     "name": "statement",
+     "type": "Expr"
+    },
+    {
+     "name": "context",
+     "type": "List[ClaimAttachment]"
+    },
+    {
+     "name": "guards",
+     "type": "List[ClaimAttachment]"
+    }
+   ],
+   "constants": [],
+   "traits": [],
+   "methods": [
+    "__init__"
+   ]
+  },
+  "EvidenceLabel": {
+   "ownership": "record",
+   "kind": null,
+   "opaque": false,
+   "custom": false,
+   "fields": [
+    [
+     "level",
+     "EvidenceLevel"
+    ],
+    [
+     "classes",
+     "List[DependencyClass]"
+    ],
+    [
+     "declarations",
+     "List[Dependency]"
+    ],
+    [
+     "claims",
+     "List[ClaimAttachment]"
+    ]
+   ],
+   "init": [
+    {
+     "name": "level",
+     "type": "EvidenceLevel"
+    },
+    {
+     "name": "classes",
+     "type": "List[DependencyClass]"
+    },
+    {
+     "name": "declarations",
+     "type": "List[Dependency]"
+    },
+    {
+     "name": "claims",
+     "type": "List[ClaimAttachment]"
+    }
+   ],
+   "constants": [],
+   "traits": [],
+   "methods": [
+    "__init__"
+   ]
+  },
+  "ExprView": {
+   "ownership": "record",
+   "kind": null,
+   "opaque": false,
+   "custom": false,
+   "fields": [
+    [
+     "kind",
+     "UInt8"
+    ],
+    [
+     "name",
+     "String"
+    ],
+    [
+     "declaration",
+     "Optional[Declaration]"
+    ],
+    [
+     "head",
+     "UInt32"
+    ],
+    [
+     "function",
+     "Optional[Expr]"
+    ],
+    [
+     "args",
+     "List[Expr]"
+    ],
+    [
+     "type_args",
+     "List[TypeExpr]"
+    ],
+    [
+     "type_",
+     "Optional[TypeExpr]"
+    ],
+    [
+     "literal",
+     "Optional[LiteralValue]"
+    ]
+   ],
+   "constants": [
+    [
+     "CONSTANT",
+     "0"
+    ],
+    [
+     "APPLY",
+     "1"
+    ],
+    [
+     "LAMBDA",
+     "2"
+    ],
+    [
+     "LET",
+     "3"
+    ],
+    [
+     "LOCAL",
+     "4"
+    ],
+    [
+     "LITERAL",
+     "5"
+    ]
+   ],
+   "traits": []
+  },
+  "TypeExprView": {
+   "ownership": "record",
+   "kind": null,
+   "opaque": false,
+   "custom": false,
+   "fields": [
+    [
+     "kind",
+     "UInt8"
+    ],
+    [
+     "name",
+     "String"
+    ],
+    [
+     "declaration",
+     "Optional[Declaration]"
+    ],
+    [
+     "head",
+     "UInt32"
+    ],
+    [
+     "classes",
+     "List[Declaration]"
+    ],
+    [
+     "args",
+     "List[TypeExpr]"
+    ]
+   ],
+   "constants": [
+    [
+     "VARIABLE",
+     "0"
+    ],
+    [
+     "ARROW",
+     "1"
+    ],
+    [
+     "CONSTRUCTOR",
+     "2"
+    ]
+   ],
+   "traits": []
+  },
+  "DagNode": {
+   "ownership": "record",
+   "kind": null,
+   "opaque": false,
+   "custom": false,
+   "fields": [
+    [
+     "term",
+     "Expr"
+    ],
+    [
+     "view",
+     "ExprView"
+    ],
+    [
+     "children",
+     "List[Int]"
+    ]
+   ],
+   "constants": [],
+   "traits": []
   }
  },
  "functions": [
@@ -3631,6 +3958,617 @@
    "variant": "default"
   },
   {
+   "c_name": "jd_claim_attachment_frame_context",
+   "key": "ClaimAttachment.frame_context()",
+   "owner": "ClaimAttachment",
+   "method": "frame_context",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "UInt32",
+     "marshal": "uint32",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def frame_context(self) -> UInt32",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_attachment_hypothesis_position",
+   "key": "ClaimAttachment.hypothesis_position()",
+   "owner": "ClaimAttachment",
+   "method": "hypothesis_position",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "Int",
+     "marshal": "int",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def hypothesis_position(self) -> Int",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_attachment_claimed_proposition",
+   "key": "ClaimAttachment.claimed_proposition()",
+   "owner": "ClaimAttachment",
+   "method": "claimed_proposition",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def claimed_proposition(self) -> Expr",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_attachment_query_text",
+   "key": "ClaimAttachment.query_text()",
+   "owner": "ClaimAttachment",
+   "method": "query_text",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "String",
+     "marshal": "string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def query_text(self) -> String",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_attachment_decider_name",
+   "key": "ClaimAttachment.decider_name()",
+   "owner": "ClaimAttachment",
+   "method": "decider_name",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "String",
+     "marshal": "string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def decider_name(self) -> String",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_attachment_decider_version",
+   "key": "ClaimAttachment.decider_version()",
+   "owner": "ClaimAttachment",
+   "method": "decider_version",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "String",
+     "marshal": "string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def decider_version(self) -> String",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_table_new",
+   "key": "ClaimTable.__init__(Session)",
+   "owner": "ClaimTable",
+   "method": "__init__",
+   "static": true,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    }
+   ],
+   "results": [
+    {
+     "type": "ClaimTable",
+     "marshal": "handle:ClaimTable",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def __init__(out self, session: Session)",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_table_register",
+   "key": "ClaimTable.register(Session, Frame, Expr, String, String, String, Budget)",
+   "owner": "ClaimTable",
+   "method": "register",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "frame",
+     "role": "argument",
+     "type": "Frame",
+     "marshal": "handle:Frame",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_frame",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "proposition",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_proposition",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "query",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_query_p",
+       "Int"
+      ],
+      [
+       "a_query_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "decider",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_decider_p",
+       "Int"
+      ],
+      [
+       "a_decider_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "version",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_version_p",
+       "Int"
+      ],
+      [
+       "a_version_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [],
+   "tuple": false,
+   "raises": true,
+   "signature": "def register(self, session: Session, frame: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget)",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_table_inspect",
+   "key": "ClaimTable.inspect(Session, Step, Budget)",
+   "owner": "ClaimTable",
+   "method": "inspect",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "step",
+     "role": "argument",
+     "type": "Step",
+     "marshal": "handle:Step",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_step",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "ClaimSnapshot",
+     "marshal": "value:ClaimSnapshot",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def inspect(self, session: Session, step: Step, mut budget: Budget) -> ClaimSnapshot",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_claim_table_restore",
+   "key": "ClaimTable.restore(Session, Step, ClaimSnapshot, Budget)",
+   "owner": "ClaimTable",
+   "method": "restore",
+   "static": false,
+   "session": true,
+   "receiver": "mut",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "step",
+     "role": "argument",
+     "type": "Step",
+     "marshal": "handle:Step",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_step",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "snapshot",
+     "role": "argument",
+     "type": "ClaimSnapshot",
+     "marshal": "value:ClaimSnapshot",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_snapshot_p",
+       "Int"
+      ],
+      [
+       "a_snapshot_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [],
+   "tuple": false,
+   "raises": true,
+   "signature": "def restore(mut self, session: Session, step: Step, snapshot: ClaimSnapshot, mut budget: Budget)",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
    "c_name": "jd_class_name",
    "key": "Class.name()",
    "owner": "Class",
@@ -4538,6 +5476,145 @@
    "variant": "default"
   },
   {
+   "c_name": "jd_declaration_same_as",
+   "key": "Declaration.same_as(Declaration)",
+   "owner": "Declaration",
+   "method": "same_as",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    },
+    {
+     "name": "other",
+     "role": "argument",
+     "type": "Declaration",
+     "marshal": "handle:Declaration",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_other",
+       "UInt64"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "Bool",
+     "marshal": "bool",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def same_as(self, other: Self) -> Bool",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_declaration_declaration",
+   "key": "Declaration.declaration()",
+   "owner": "Declaration",
+   "method": "declaration",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "UInt32",
+     "marshal": "uint32",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def declaration(self) -> UInt32",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_declaration_name",
+   "key": "Declaration.name()",
+   "owner": "Declaration",
+   "method": "name",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "String",
+     "marshal": "string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def name(self) -> String",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
    "c_name": "jd_definition_symbol",
    "key": "Definition.symbol(List[TypeExpr])",
    "owner": "Definition",
@@ -5100,6 +6177,113 @@
    "session_from": {
     "from": "self"
    },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_dependency_declaration_id",
+   "key": "Dependency.declaration_id()",
+   "owner": "Dependency",
+   "method": "declaration_id",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "UInt32",
+     "marshal": "uint32",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def declaration_id(self) -> UInt32",
+   "session_from": null,
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_dependency_dependency_class",
+   "key": "Dependency.dependency_class()",
+   "owner": "Dependency",
+   "method": "dependency_class",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "DependencyClass",
+     "marshal": "value:DependencyClass",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def dependency_class(self) -> DependencyClass",
+   "session_from": null,
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_dependency_source_text",
+   "key": "Dependency.source_text()",
+   "owner": "Dependency",
+   "method": "source_text",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "String",
+     "marshal": "string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def source_text(self) -> String",
+   "session_from": null,
    "variant": "default"
   },
   {
@@ -23720,6 +24904,46 @@
    "variant": "default"
   },
   {
+   "c_name": "jd_step_context",
+   "key": "Step.context()",
+   "owner": "Step",
+   "method": "context",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "UInt32",
+     "marshal": "uint32",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def context(self) -> UInt32",
+   "session_from": {
+    "from": "self"
+   },
+   "variant": "default"
+  },
+  {
    "c_name": "jd_step_hypotheses",
    "key": "Step.hypotheses()",
    "owner": "Step",
@@ -30107,6 +31331,71 @@
    "variant": "default"
   },
   {
+   "c_name": "jd_acu_operators",
+   "key": "acu_operators(Session, Budget)",
+   "owner": null,
+   "method": "acu_operators",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "List[UInt32]",
+     "marshal": "list:uint32",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def acu_operators(session: Session, mut budget: Budget) -> List[UInt32]",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
    "c_name": "jd_arrow",
    "key": "arrow(TypeExpr, TypeExpr)",
    "owner": null,
@@ -30169,6 +31458,351 @@
    "session_from": {
     "from": "param",
     "param": "domain"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_assume_claim",
+   "key": "assume_claim(Session, ClaimTable, Frame, Expr, String, String, String, Budget)",
+   "owner": null,
+   "method": "assume_claim",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "table",
+     "role": "argument",
+     "type": "ClaimTable",
+     "marshal": "handle:ClaimTable",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_table",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "parent",
+     "role": "argument",
+     "type": "Frame",
+     "marshal": "handle:Frame",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_parent",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "proposition",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_proposition",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "query",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_query_p",
+       "Int"
+      ],
+      [
+       "a_query_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "decider",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_decider_p",
+       "Int"
+      ],
+      [
+       "a_decider_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "version",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_version_p",
+       "Int"
+      ],
+      [
+       "a_version_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "Frame",
+     "marshal": "handle:Frame",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def assume_claim(session: Session, table: ClaimTable, parent: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget) -> Frame",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_compare",
+   "key": "compare(Session, Expr, Expr)",
+   "owner": null,
+   "method": "compare",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "a",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_a",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "b",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_b",
+       "UInt64"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "Int",
+     "marshal": "int",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def compare(session: Session, a: Expr, b: Expr) -> Int",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_discharge",
+   "key": "discharge(Session, ClaimTable, Step, Step, Budget)",
+   "owner": null,
+   "method": "discharge",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "table",
+     "role": "argument",
+     "type": "ClaimTable",
+     "marshal": "handle:ClaimTable",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_table",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "guarded",
+     "role": "argument",
+     "type": "Step",
+     "marshal": "handle:Step",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_guarded",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "proof",
+     "role": "argument",
+     "type": "Step",
+     "marshal": "handle:Step",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_proof",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "Step",
+     "marshal": "handle:Step",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def discharge(session: Session, mut table: ClaimTable, guarded: Step, proof: Step, mut budget: Budget) -> Step",
+   "session_from": {
+    "from": "param",
+    "param": "session"
    },
    "variant": "default"
   },
@@ -30301,6 +31935,192 @@
    "session_from": {
     "from": "param",
     "param": "variable"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_export_claims",
+   "key": "export_claims(Session, ClaimTable, Step, List[Frame], Budget)",
+   "owner": null,
+   "method": "export_claims",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "table",
+     "role": "argument",
+     "type": "ClaimTable",
+     "marshal": "handle:ClaimTable",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_table",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "step",
+     "role": "argument",
+     "type": "Step",
+     "marshal": "handle:Step",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_step",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "frames",
+     "role": "argument",
+     "type": "List[Frame]",
+     "marshal": "list:handle:Frame",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_frames_p",
+       "Int"
+      ],
+      [
+       "a_frames_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "Step",
+     "marshal": "handle:Step",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def export_claims(session: Session, mut table: ClaimTable, step: Step, frames: List[Frame], mut budget: Budget) -> Step",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_expr_type",
+   "key": "expr_type(Session, Expr, Budget)",
+   "owner": null,
+   "method": "expr_type",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "expression",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_expression",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "TypeExpr",
+     "marshal": "handle:TypeExpr",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def expr_type(session: Session, expression: Expr, mut budget: Budget) -> TypeExpr",
+   "session_from": {
+    "from": "param",
+    "param": "session"
    },
    "variant": "default"
   },
@@ -30573,6 +32393,341 @@
    "variant": "default"
   },
   {
+   "c_name": "jd_inspect_dag",
+   "key": "inspect_dag(Session, Expr, Budget)",
+   "owner": null,
+   "method": "inspect_dag",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "e",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_e",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "List[DagNode]",
+     "marshal": "value:List[DagNode]",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def inspect_dag(session: Session, e: Expr, mut budget: Budget) -> List[DagNode]",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_inspect_expr",
+   "key": "inspect_expr(Session, Expr, Budget)",
+   "owner": null,
+   "method": "inspect_expr",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "e",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_e",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "ExprView",
+     "marshal": "value:ExprView",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def inspect_expr(session: Session, e: Expr, mut budget: Budget) -> ExprView",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_inspect_type",
+   "key": "inspect_type(Session, TypeExpr, Budget)",
+   "owner": null,
+   "method": "inspect_type",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "t",
+     "role": "argument",
+     "type": "TypeExpr",
+     "marshal": "handle:TypeExpr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_t",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "TypeExprView",
+     "marshal": "value:TypeExprView",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) -> TypeExprView",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_label",
+   "key": "label(Session, ClaimTable, Step, Budget)",
+   "owner": null,
+   "method": "label",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "claims",
+     "role": "argument",
+     "type": "ClaimTable",
+     "marshal": "handle:ClaimTable",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_claims",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "step",
+     "role": "argument",
+     "type": "Step",
+     "marshal": "handle:Step",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_step",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "EvidenceLabel",
+     "marshal": "value:EvidenceLabel",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def label(session: Session, claims: ClaimTable, step: Step, mut budget: Budget) -> EvidenceLabel",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
    "c_name": "jd_lambda",
    "key": "lambda_(Expr, Expr)",
    "owner": null,
@@ -30639,6 +32794,82 @@
    "variant": "default"
   },
   {
+   "c_name": "jd_let_value",
+   "key": "let_value(Session, Expr, Budget)",
+   "owner": null,
+   "method": "let_value",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "e",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_e",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def let_value(session: Session, e: Expr, mut budget: Budget) -> Expr",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
    "c_name": "jd_not",
    "key": "not_(Expr)",
    "owner": null,
@@ -30686,6 +32917,296 @@
    "session_from": {
     "from": "param",
     "param": "proposition"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_open_binder",
+   "key": "open_binder(Session, Frame, Expr, String, Budget, Bool)",
+   "owner": null,
+   "method": "open_binder",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "frame",
+     "role": "argument",
+     "type": "Frame",
+     "marshal": "handle:Frame",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_frame",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "e",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_e",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "name",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_name_p",
+       "Int"
+      ],
+      [
+       "a_name_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "internal",
+     "role": "argument",
+     "type": "Bool",
+     "marshal": "bool",
+     "convention": "imm",
+     "default": "False",
+     "keyword_only": false,
+     "c": [
+      [
+       "a_internal",
+       "UInt8"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "Frame",
+     "marshal": "handle:Frame",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "c": [
+      [
+       "out_r1",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "c": [
+      [
+       "out_r2",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": true,
+   "raises": true,
+   "signature": "def open_binder(session: Session, frame: Frame, e: Expr, name: String, mut budget: Budget, internal: Bool = False) -> Tuple[Frame, Expr, Expr]",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_open_binder_at",
+   "key": "open_binder_at(Session, Frame, Expr, String, Budget, Bool)",
+   "owner": null,
+   "method": "open_binder_at",
+   "static": false,
+   "session": true,
+   "receiver": null,
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    },
+    {
+     "name": "frame",
+     "role": "argument",
+     "type": "Frame",
+     "marshal": "handle:Frame",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_frame",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "e",
+     "role": "argument",
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_e",
+       "UInt64"
+      ]
+     ]
+    },
+    {
+     "name": "name",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_name_p",
+       "Int"
+      ],
+      [
+       "a_name_n",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "budget",
+     "role": "argument",
+     "type": "Budget",
+     "marshal": "budget",
+     "convention": "mut",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_budget",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "name": "internal",
+     "role": "argument",
+     "type": "Bool",
+     "marshal": "bool",
+     "convention": "imm",
+     "default": "False",
+     "keyword_only": false,
+     "c": [
+      [
+       "a_internal",
+       "UInt8"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "Frame",
+     "marshal": "handle:Frame",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "c": [
+      [
+       "out_r1",
+       "Int"
+      ]
+     ]
+    },
+    {
+     "type": "Expr",
+     "marshal": "handle:Expr",
+     "c": [
+      [
+       "out_r2",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": true,
+   "raises": true,
+   "signature": "def open_binder_at(session: Session, frame: Frame, e: Expr, name: String, mut budget: Budget, internal: Bool = False) -> Tuple[Frame, Expr, Expr]",
+   "session_from": {
+    "from": "param",
+    "param": "session"
    },
    "variant": "default"
   },
@@ -31656,6 +34177,94 @@
    "variant": "default"
   },
   {
+   "c_name": "jd_poly_theory_literal_kind",
+   "key": "PolyTheory.literal_kind(Session)",
+   "owner": "PolyTheory",
+   "method": "literal_kind",
+   "static": false,
+   "session": true,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "s",
+     "c_type": "UInt64",
+     "role": "session"
+    },
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    },
+    {
+     "name": "session",
+     "role": "argument",
+     "type": "Session",
+     "marshal": "scope:session",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": []
+    }
+   ],
+   "results": [
+    {
+     "type": "Declaration",
+     "marshal": "handle:Declaration",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def literal_kind(self, session: Session) -> Declaration",
+   "session_from": {
+    "from": "param",
+    "param": "session"
+   },
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_poly_theory_theorems",
+   "key": "PolyTheory.theorems()",
+   "owner": "PolyTheory",
+   "method": "theorems",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "List[String]",
+     "marshal": "list:string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def theorems(self) -> List[String]",
+   "session_from": null,
+   "variant": "default"
+  },
+  {
    "c_name": "jd_scalar_library_constant",
    "key": "ScalarLibrary.constant(Session, String)",
    "owner": "ScalarLibrary",
@@ -31825,6 +34434,169 @@
    "tuple": false,
    "raises": false,
    "signature": "def sealed_snapshot(self) -> Snapshot",
+   "session_from": null,
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_scalar_library_has_polynomials",
+   "key": "ScalarLibrary.has_polynomials()",
+   "owner": "ScalarLibrary",
+   "method": "has_polynomials",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "Bool",
+     "marshal": "bool",
+     "c": [
+      [
+       "out_r0",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def has_polynomials(self) -> Bool",
+   "session_from": null,
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_scalar_library_theorems",
+   "key": "ScalarLibrary.theorems()",
+   "owner": "ScalarLibrary",
+   "method": "theorems",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "List[String]",
+     "marshal": "list:string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def theorems(self) -> List[String]",
+   "session_from": null,
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_scalar_library_groups",
+   "key": "ScalarLibrary.groups()",
+   "owner": "ScalarLibrary",
+   "method": "groups",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "List[String]",
+     "marshal": "list:string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def groups(self) -> List[String]",
+   "session_from": null,
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_scalar_library_group_theorems",
+   "key": "ScalarLibrary.group_theorems(String)",
+   "owner": "ScalarLibrary",
+   "method": "group_theorems",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    },
+    {
+     "name": "group",
+     "role": "argument",
+     "type": "String",
+     "marshal": "string",
+     "convention": "imm",
+     "default": null,
+     "keyword_only": false,
+     "c": [
+      [
+       "a_group_p",
+       "Int"
+      ],
+      [
+       "a_group_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "results": [
+    {
+     "type": "List[String]",
+     "marshal": "list:string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": true,
+   "signature": "def group_theorems(self, group: String) -> List[String]",
    "session_from": null,
    "variant": "default"
   },
@@ -37118,6 +39890,10 @@
    "reason": "internal constructor (rule)"
   },
   {
+   "key": "Declaration.__init__(ArcPointer[_DagState], UInt32, UInt32)",
+   "reason": "internal constructor (rule)"
+  },
+  {
    "key": "Definition.__init__(ArcPointer[_DagState], UInt32, UInt32, Int, Int, UInt32, Int)",
    "reason": "internal constructor (rule)"
   },
@@ -37256,6 +40032,10 @@
   {
    "key": "ScalarLibrary.index(Session, Budget)",
    "reason": "returns the library's internal index (LibraryIndex), which is not in the facade's names"
+  },
+  {
+   "key": "TransferResult.__init__(Choice[_TransferOutcomeForm])",
+   "reason": "internal constructor (rule)"
   },
   {
    "key": "Library.__init__(String, Identity, _Manifest)",

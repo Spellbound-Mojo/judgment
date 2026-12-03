@@ -1,4 +1,4 @@
-"""Generated shims from `expr` on; part 3 of 23 of the default variant; see `libjudgment.mojo`. Do not edit."""
+"""Generated shims from `definition` on; part 5 of 25 of the default variant; see `libjudgment.mojo`. Do not edit."""
 
 from std.atomic import Atomic
 from std.ffi import _Global
@@ -7,14 +7,301 @@ from std.os import abort
 from std.sys import get_defined_string
 
 from apn_mojo import Integer, Rational
-from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, Definition, DefinitionBuilder, ExactPoint, ExactValue, Expr, ExprData, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, arrow, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, decide, default_context, eq, evaluate, exists, forall, hole, identity, iff, implies, is_generic, lambda_, literal_facts, not_, recipe, refute, reify, session, to_guard, transfer
-from judgment_shell import ClaimAttachment, Declaration, Dependency, ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
+from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, ClaimAttachment, ClaimSnapshot, ClaimTable, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, DagNode, Declaration, Definition, DefinitionBuilder, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExactPoint, ExactValue, Expr, ExprData, ExprView, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, TypeExprView, acu_operators, arrow, assume_claim, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, compare, decide, default_context, discharge, eq, evaluate, exists, export_claims, expr_type, forall, hole, identity, iff, implies, inspect_dag, inspect_expr, inspect_type, is_generic, label, lambda_, let_value, literal_facts, not_, open_binder, open_binder_at, recipe, refute, reify, session, to_guard, transfer
+from judgment_shell import ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
 from apn_mojo.complex_ball import ComplexBall
 from judgment_core import LiteralImpl, LiteralLaw, LiteralOp, LiteralValue, PolyTerm, PolyValue
 from termbank import Budget
 from jd_runtime import *
 from jd_values import *
 from jd_core_types import *
+
+
+@export
+def jd_definition_symbol(s: UInt64, self_h: UInt64, a_type_args_p: Int, a_type_args_n: Int, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def symbol(self, type_args: List[TypeExpr] = List()) -> Expr`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_expr = p[].t_expr.reserved
+    var status = OK
+    try:
+        fail_context()
+        var l_type_args = List[TypeExpr]()
+        for h in words(a_type_args_p, max(a_type_args_n, 0)):
+            l_type_args.append(p[].t_type_expr.ptr(h)[].copy())
+        var v_type_args = l_type_args^
+        var recv = p[].t_definition.ptr(self_h)
+        p[].t_expr.reserve(1)
+        var r = recv[].symbol(v_type_args)
+        store(out_r0, p[].put_expr(r^))
+    except f:
+        status = report(f, err, s)
+    p[].t_expr.reserved = res_expr
+    leave(s)
+    return status
+
+
+@export
+def jd_definition_call(s: UInt64, self_h: UInt64, a_args_p: Int, a_args_n: Int, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def __call__(self, *args: Expr) -> Expr`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_expr = p[].t_expr.reserved
+    var status = OK
+    try:
+        fail_context()
+        var v_args = List[Expr]()
+        for h in words(a_args_p, a_args_n):
+            v_args.append(p[].t_expr.ptr(h)[].copy())
+        var recv = p[].t_definition.ptr(self_h)
+        p[].t_expr.reserve(1)
+        var r: Expr
+        if len(v_args) == 0:
+            r = recv[].__call__()
+        elif len(v_args) == 1:
+            r = recv[].__call__(v_args[0])
+        elif len(v_args) == 2:
+            r = recv[].__call__(v_args[0], v_args[1])
+        elif len(v_args) == 3:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2])
+        elif len(v_args) == 4:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3])
+        elif len(v_args) == 5:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4])
+        elif len(v_args) == 6:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5])
+        elif len(v_args) == 7:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6])
+        elif len(v_args) == 8:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7])
+        elif len(v_args) == 9:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7], v_args[8])
+        elif len(v_args) == 10:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7], v_args[8], v_args[9])
+        elif len(v_args) == 11:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7], v_args[8], v_args[9], v_args[10])
+        elif len(v_args) == 12:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7], v_args[8], v_args[9], v_args[10], v_args[11])
+        elif len(v_args) == 13:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7], v_args[8], v_args[9], v_args[10], v_args[11], v_args[12])
+        elif len(v_args) == 14:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7], v_args[8], v_args[9], v_args[10], v_args[11], v_args[12], v_args[13])
+        elif len(v_args) == 15:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7], v_args[8], v_args[9], v_args[10], v_args[11], v_args[12], v_args[13], v_args[14])
+        elif len(v_args) == 16:
+            r = recv[].__call__(v_args[0], v_args[1], v_args[2], v_args[3], v_args[4], v_args[5], v_args[6], v_args[7], v_args[8], v_args[9], v_args[10], v_args[11], v_args[12], v_args[13], v_args[14], v_args[15])
+        else:
+            raise Fail.lib(LIB_SHAPE, "more than 16 variadic arguments through the core")
+        store(out_r0, p[].put_expr(r^))
+    except f:
+        status = report(f, err, s)
+    p[].t_expr.reserved = res_expr
+    leave(s)
+    return status
+
+
+@export
+def jd_definition_equation(s: UInt64, self_h: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def equation(self) -> Fact`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_fact = p[].t_fact.reserved
+    var status = OK
+    try:
+        fail_context()
+        var recv = p[].t_definition.ptr(self_h)
+        p[].t_fact.reserve(1)
+        var r = recv[].equation()
+        store(out_r0, p[].put_fact(r^))
+    except f:
+        status = report(f, err, s)
+    p[].t_fact.reserved = res_fact
+    leave(s)
+    return status
+
+
+@export
+def jd_definition_builder_type_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_sort_p: Int, a_sort_n: Int, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def type_var(mut self, name: String, sort: List[Class] = List()) -> TypeExpr`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_type_expr = p[].t_type_expr.reserved
+    var status = OK
+    try:
+        fail_context()
+        var v_name = text(a_name_p, a_name_n)
+        var l_sort = List[Class]()
+        for h in words(a_sort_p, max(a_sort_n, 0)):
+            l_sort.append(p[].t_class.ptr(h)[].copy())
+        var v_sort = l_sort^
+        var recv = p[].t_definition_builder.ptr(self_h)
+        p[].t_type_expr.reserve(1)
+        var r = recv[].type_var(v_name, v_sort)
+        store(out_r0, p[].put_type_expr(r^))
+    except f:
+        status = report(f, err, s)
+    p[].t_type_expr.reserved = res_type_expr
+    leave(s)
+    return status
+
+
+@export
+def jd_definition_builder_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_kind: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def var(mut self, name: String, kind: TypeExpr) -> Expr`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_expr = p[].t_expr.reserved
+    var status = OK
+    try:
+        fail_context()
+        var v_name = text(a_name_p, a_name_n)
+        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
+        var recv = p[].t_definition_builder.ptr(self_h)
+        p[].t_expr.reserve(1)
+        var r = recv[].var(v_name, v_kind)
+        store(out_r0, p[].put_expr(r^))
+    except f:
+        status = report(f, err, s)
+    p[].t_expr.reserved = res_expr
+    leave(s)
+    return status
+
+
+@export
+def jd_definition_builder_vars(s: UInt64, self_h: UInt64, a_names_p: Int, a_names_n: Int, a_kind: UInt64, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+    """`def vars(mut self, names: String, kind: TypeExpr) -> List[Expr]`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_expr = p[].t_expr.reserved
+    var status = OK
+    try:
+        fail_context()
+        var v_names = text(a_names_p, a_names_n)
+        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
+        var recv = p[].t_definition_builder.ptr(self_h)
+        p[].t_expr.reserve(LIST_RESERVE)
+        var r = recv[].vars(v_names, v_kind)
+        var w0 = List[UInt64]()
+        for x in r:
+            w0.append(p[].put_expr(x.copy()))
+        give_words(w0, out_r0_p, out_r0_n)
+    except f:
+        status = report(f, err, s)
+    p[].t_expr.reserved = res_expr
+    leave(s)
+    return status
+
+
+@export
+def jd_definition_builder_prop(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def prop(mut self, name: String) -> Expr`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_expr = p[].t_expr.reserved
+    var status = OK
+    try:
+        fail_context()
+        var v_name = text(a_name_p, a_name_n)
+        var recv = p[].t_definition_builder.ptr(self_h)
+        p[].t_expr.reserve(1)
+        var r = recv[].prop(v_name)
+        store(out_r0, p[].put_expr(r^))
+    except f:
+        status = report(f, err, s)
+    p[].t_expr.reserved = res_expr
+    leave(s)
+    return status
+
+
+@export
+def jd_definition_builder_props(s: UInt64, self_h: UInt64, a_names_p: Int, a_names_n: Int, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+    """`def props(mut self, names: String) -> List[Expr]`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_expr = p[].t_expr.reserved
+    var status = OK
+    try:
+        fail_context()
+        var v_names = text(a_names_p, a_names_n)
+        var recv = p[].t_definition_builder.ptr(self_h)
+        p[].t_expr.reserve(LIST_RESERVE)
+        var r = recv[].props(v_names)
+        var w0 = List[UInt64]()
+        for x in r:
+            w0.append(p[].put_expr(x.copy()))
+        give_words(w0, out_r0_p, out_r0_n)
+    except f:
+        status = report(f, err, s)
+    p[].t_expr.reserved = res_expr
+    leave(s)
+    return status
+
+
+@export
+def jd_definition_builder_finish(s: UInt64, self_h: UInt64, a_body: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
+    """`def finish(mut self, body: Expr) -> Definition`."""
+    var b = open_session(s)
+    if b <= 0:
+        return Int32(-b)
+    var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=b)
+    var res_definition = p[].t_definition.reserved
+    var status = OK
+    try:
+        fail_context()
+        var v_body = p[].t_expr.ptr(a_body)[].copy()
+        var recv = p[].t_definition_builder.ptr(self_h)
+        p[].t_definition.reserve(1)
+        var r = recv[].finish(v_body)
+        store(out_r0, p[].put_definition(r^))
+    except f:
+        status = report(f, err, s)
+    p[].t_definition.reserved = res_definition
+    leave(s)
+    return status
+
+
+@export
+def jd_dependency_class_write(v_p: Int, v_n: Int, out_p: Int, out_n: Int, err: Int) abi("C") -> Int32:
+    """`String(DependencyClass)` of a value in the value encoding: its `write_to` text."""
+    try:
+        fail_context()
+        var r = Reader(v_p, v_n)
+        var v = dec_DependencyClass(r, 0)
+        r.done()
+        give_bytes(String(v), out_p, out_n)
+        return OK
+    except f:
+        return report(f, err)
+
+
+@export
+def jd_evidence_level_write(v_p: Int, v_n: Int, out_p: Int, out_n: Int, err: Int) abi("C") -> Int32:
+    """`String(EvidenceLevel)` of a value in the value encoding: its `write_to` text."""
+    try:
+        fail_context()
+        var r = Reader(v_p, v_n)
+        var v = dec_EvidenceLevel(r, 0)
+        r.done()
+        give_bytes(String(v), out_p, out_n)
+        return OK
+    except f:
+        return report(f, err)
 
 
 @export
@@ -650,213 +937,4 @@ def jd_expr_apply(s: UInt64, self_h: UInt64, a_arguments_p: Int, a_arguments_n: 
         status = report(f, err, s)
     p[].t_expr.reserved = res_expr
     leave(s)
-    return status
-
-
-@export
-def jd_expr_data_name(a_name_p: Int, a_name_n: Int, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def name(name: String) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_name = text(a_name_p, a_name_n)
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.name(v_name)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_app(a_function: UInt64, a_args_p: Int, a_args_n: Int, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def app(function, args: List[Self]) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_function = arena_get_expr_data(a_function)
-        var l_args = List[ExprData]()
-        for h in words(a_args_p, max(a_args_n, 0)):
-            l_args.append(arena_get_expr_data(h))
-        var v_args = l_args^
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.app(v_function, v_args)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_forall(a_variable_p: Int, a_variable_n: Int, a_type: UInt64, a_body: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def forall(variable: String, type: TypeData, body: Self) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_variable = text(a_variable_p, a_variable_n)
-        var v_type = arena_get_type_data(a_type)
-        var v_body = arena_get_expr_data(a_body)
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.forall(v_variable, v_type, v_body)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_exists(a_variable_p: Int, a_variable_n: Int, a_type: UInt64, a_body: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def exists(variable: String, type: TypeData, body: Self) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_variable = text(a_variable_p, a_variable_n)
-        var v_type = arena_get_type_data(a_type)
-        var v_body = arena_get_expr_data(a_body)
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.exists(v_variable, v_type, v_body)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_lambda(a_variable_p: Int, a_variable_n: Int, a_type: UInt64, a_body: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def lambda_(variable: String, type: TypeData, body: Self) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_variable = text(a_variable_p, a_variable_n)
-        var v_type = arena_get_type_data(a_type)
-        var v_body = arena_get_expr_data(a_body)
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.lambda_(v_variable, v_type, v_body)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_infix(a_symbol_p: Int, a_symbol_n: Int, a_left: UInt64, a_right: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def infix(symbol: String, left: Self, right: Self) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_symbol = text(a_symbol_p, a_symbol_n)
-        var v_left = arena_get_expr_data(a_left)
-        var v_right = arena_get_expr_data(a_right)
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.infix(v_symbol, v_left, v_right)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_prefix(a_symbol_p: Int, a_symbol_n: Int, a_operand: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def prefix(symbol: String, operand: Self) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_symbol = text(a_symbol_p, a_symbol_n)
-        var v_operand = arena_get_expr_data(a_operand)
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.prefix(v_symbol, v_operand)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_integer(a_value: Int, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def integer(value: Int) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_value = a_value
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.integer(v_value)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_rational(a_numerator: Int, a_denominator: Int, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def rational(numerator: Int, denominator: Int) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_numerator = a_numerator
-        var v_denominator = a_denominator
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.rational(v_numerator, v_denominator)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_power(a_base: UInt64, a_exponent: Int, out_r0: Int, err: Int) abi("C") -> Int32:
-    """`def power(base, exponent: Int) -> Self`."""
-    var a_res_expr_data = 0
-    var status = OK
-    try:
-        fail_context()
-        var v_base = arena_get_expr_data(a_base)
-        var v_exponent = a_exponent
-        arena_reserve_expr_data(1)
-        a_res_expr_data += 1
-        var r = ExprData.power(v_base, v_exponent)
-        store(out_r0, arena_put_expr_data(r^))
-    except f:
-        status = report(f, err)
-    arena_unreserve_expr_data(a_res_expr_data)
-    return status
-
-
-@export
-def jd_expr_data_format(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
-    """`def format(self) -> String`."""
-    var status = OK
-    try:
-        fail_context()
-        var recv = arena_get_expr_data(self_h)
-        var r = recv.format()
-        give_bytes(r, out_r0_p, out_r0_n)
-    except f:
-        status = report(f, err)
     return status

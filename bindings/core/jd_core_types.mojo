@@ -10,8 +10,8 @@ from std.os import abort
 from std.sys import get_defined_string
 
 from apn_mojo import Integer, Rational
-from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, Definition, DefinitionBuilder, ExactPoint, ExactValue, Expr, ExprData, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, arrow, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, decide, default_context, eq, evaluate, exists, forall, hole, identity, iff, implies, is_generic, lambda_, literal_facts, not_, recipe, refute, reify, session, to_guard, transfer
-from judgment_shell import ClaimAttachment, Declaration, Dependency, ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
+from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, ClaimAttachment, ClaimSnapshot, ClaimTable, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, DagNode, Declaration, Definition, DefinitionBuilder, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExactPoint, ExactValue, Expr, ExprData, ExprView, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, TypeExprView, acu_operators, arrow, assume_claim, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, compare, decide, default_context, discharge, eq, evaluate, exists, export_claims, expr_type, forall, hole, identity, iff, implies, inspect_dag, inspect_expr, inspect_type, is_generic, label, lambda_, let_value, literal_facts, not_, open_binder, open_binder_at, recipe, refute, reify, session, to_guard, transfer
+from judgment_shell import ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
 from apn_mojo.complex_ball import ComplexBall
 from judgment_core import LiteralImpl, LiteralLaw, LiteralOp, LiteralValue, PolyTerm, PolyValue
 from termbank import Budget
@@ -57,6 +57,7 @@ comptime K_INSTANCE_DEFINITION_BUILDER: UInt64 = 34
 comptime K_DECLARATION: UInt64 = 42
 comptime K_CLAIM_ATTACHMENT: UInt64 = 43
 comptime K_TRANSFER_RESULT: UInt64 = 57
+comptime K_CLAIM_TABLE: UInt64 = 59
 comptime K_EXPR_DATA: UInt64 = 35
 comptime K_TYPE_DATA: UInt64 = 36
 comptime K_TACTIC_DATA: UInt64 = 37
@@ -122,6 +123,7 @@ struct Box(Movable):
     var t_declaration: Slots[Declaration]
     var t_claim_attachment: Slots[ClaimAttachment]
     var t_transfer_result: Slots[TransferResult]
+    var t_claim_table: Slots[ClaimTable]
 
     def __init__(out self, var session: Session):
         self.session = session^
@@ -163,6 +165,7 @@ struct Box(Movable):
         self.t_declaration = Slots[Declaration](K_DECLARATION)
         self.t_claim_attachment = Slots[ClaimAttachment](K_CLAIM_ATTACHMENT)
         self.t_transfer_result = Slots[TransferResult](K_TRANSFER_RESULT)
+        self.t_claim_table = Slots[ClaimTable](K_CLAIM_TABLE)
 
     def release(mut self, h: UInt64) raises Fail:
         var k = handle_kind(h)
@@ -240,6 +243,8 @@ struct Box(Movable):
             self.t_claim_attachment.release(h)
         elif k == K_TRANSFER_RESULT:
             self.t_transfer_result.release(h)
+        elif k == K_CLAIM_TABLE:
+            self.t_claim_table.release(h)
         else:
             raise Fail(BAD_HANDLE, "a handle of no session kind")
 
@@ -282,6 +287,7 @@ struct Box(Movable):
         n += self.t_declaration.live()
         n += self.t_claim_attachment.live()
         n += self.t_transfer_result.live()
+        n += self.t_claim_table.live()
         return n
 
     def put_expr(mut self, var v: Expr) raises Fail -> UInt64:
@@ -431,6 +437,10 @@ struct Box(Movable):
     def put_transfer_result(mut self, var v: TransferResult) raises Fail -> UInt64:
         var serial = self.serials.take()
         return self.t_transfer_result.put(v^, serial)
+
+    def put_claim_table(mut self, var v: ClaimTable) raises Fail -> UInt64:
+        var serial = self.serials.take()
+        return self.t_claim_table.put(v^, serial)
 
 
 def new_session(var session: Session) raises Fail -> UInt64:
@@ -1056,8 +1066,16 @@ def obj_claim_scalar_profile(h: UInt64) raises Fail -> Pointer[ScalarProfile, Mu
     return obj_scalar_profile()[].claim(h)
 
 
+def obj_claim_shared_scalar_profile(h: UInt64) raises Fail -> Pointer[ScalarProfile, MutAnyOrigin]:
+    return obj_scalar_profile()[].claim_shared(h)
+
+
 def obj_release_scalar_profile(h: UInt64):
     obj_scalar_profile()[].release(h)
+
+
+def obj_release_shared_scalar_profile(h: UInt64):
+    obj_scalar_profile()[].release_shared(h)
 
 
 def obj_take_scalar_profile(h: UInt64) raises Fail -> ScalarProfile:
@@ -1095,8 +1113,16 @@ def obj_claim_poly_theory(h: UInt64) raises Fail -> Pointer[PolyTheory, MutAnyOr
     return obj_poly_theory()[].claim(h)
 
 
+def obj_claim_shared_poly_theory(h: UInt64) raises Fail -> Pointer[PolyTheory, MutAnyOrigin]:
+    return obj_poly_theory()[].claim_shared(h)
+
+
 def obj_release_poly_theory(h: UInt64):
     obj_poly_theory()[].release(h)
+
+
+def obj_release_shared_poly_theory(h: UInt64):
+    obj_poly_theory()[].release_shared(h)
 
 
 def obj_take_poly_theory(h: UInt64) raises Fail -> PolyTheory:
@@ -1134,8 +1160,16 @@ def obj_claim_scalar_library(h: UInt64) raises Fail -> Pointer[ScalarLibrary, Mu
     return obj_scalar_library()[].claim(h)
 
 
+def obj_claim_shared_scalar_library(h: UInt64) raises Fail -> Pointer[ScalarLibrary, MutAnyOrigin]:
+    return obj_scalar_library()[].claim_shared(h)
+
+
 def obj_release_scalar_library(h: UInt64):
     obj_scalar_library()[].release(h)
+
+
+def obj_release_shared_scalar_library(h: UInt64):
+    obj_scalar_library()[].release_shared(h)
 
 
 def obj_take_scalar_library(h: UInt64) raises Fail -> ScalarLibrary:
@@ -1173,8 +1207,16 @@ def obj_claim_model_theory(h: UInt64) raises Fail -> Pointer[ModelTheory, MutAny
     return obj_model_theory()[].claim(h)
 
 
+def obj_claim_shared_model_theory(h: UInt64) raises Fail -> Pointer[ModelTheory, MutAnyOrigin]:
+    return obj_model_theory()[].claim_shared(h)
+
+
 def obj_release_model_theory(h: UInt64):
     obj_model_theory()[].release(h)
+
+
+def obj_release_shared_model_theory(h: UInt64):
+    obj_model_theory()[].release_shared(h)
 
 
 def obj_take_model_theory(h: UInt64) raises Fail -> ModelTheory:
@@ -1212,8 +1254,16 @@ def obj_claim_native_names(h: UInt64) raises Fail -> Pointer[NativeNames, MutAny
     return obj_native_names()[].claim(h)
 
 
+def obj_claim_shared_native_names(h: UInt64) raises Fail -> Pointer[NativeNames, MutAnyOrigin]:
+    return obj_native_names()[].claim_shared(h)
+
+
 def obj_release_native_names(h: UInt64):
     obj_native_names()[].release(h)
+
+
+def obj_release_shared_native_names(h: UInt64):
+    obj_native_names()[].release_shared(h)
 
 
 def obj_take_native_names(h: UInt64) raises Fail -> NativeNames:
@@ -1247,8 +1297,72 @@ def dec_Integer(mut r: Reader, p: Int) raises Fail -> Integer:
     return dec_integer(r)
 
 
+def enc_Expr(mut w: Writer, v: Expr, p: Int) raises Fail:
+    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_expr(v.copy()))
+
+
+def enc_ClaimAttachment(mut w: Writer, v: ClaimAttachment, p: Int) raises Fail:
+    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_claim_attachment(v.copy()))
+
+
+def enc_List_ClaimAttachment(mut w: Writer, v: List[ClaimAttachment], p: Int) raises Fail:
+    w.count(len(v))
+    for x in v:
+        enc_ClaimAttachment(w, x, p)
+
+
+def enc_ClaimSnapshot(mut w: Writer, v: ClaimSnapshot, p: Int) raises Fail:
+    enc_Expr(w, v.statement, p)
+    enc_List_ClaimAttachment(w, v.context, p)
+    enc_List_ClaimAttachment(w, v.guards, p)
+
+
+def dec_Expr(mut r: Reader, p: Int) raises Fail -> Expr:
+    if p == 0:
+        raise Fail(BAD_HANDLE, "a handle without a session")
+    return Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].t_expr.ptr(r.u64())[].copy()
+
+
+def dec_ClaimAttachment(mut r: Reader, p: Int) raises Fail -> ClaimAttachment:
+    if p == 0:
+        raise Fail(BAD_HANDLE, "a handle without a session")
+    return Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].t_claim_attachment.ptr(r.u64())[].copy()
+
+
+def dec_List_ClaimAttachment(mut r: Reader, p: Int) raises Fail -> List[ClaimAttachment]:
+    var out = List[ClaimAttachment]()
+    for _ in range(r.count()):
+        out.append(dec_ClaimAttachment(r, p))
+    return out^
+
+
+def dec_ClaimSnapshot(mut r: Reader, p: Int) raises Fail -> ClaimSnapshot:
+    var f_statement = dec_Expr(r, p)
+    var f_context = dec_List_ClaimAttachment(r, p)
+    var f_guards = dec_List_ClaimAttachment(r, p)
+    return ClaimSnapshot(f_statement^, f_context^, f_guards^)
+
+
+def enc_UInt8(mut w: Writer, v: UInt8, p: Int) raises Fail:
+    w.u8(v)
+
+
+def enc_DependencyClass(mut w: Writer, v: DependencyClass, p: Int) raises Fail:
+    enc_UInt8(w, v.code, p)
+
+
 def dec_UInt8(mut r: Reader, p: Int) raises Fail -> UInt8:
     return r.u8()
+
+
+def dec_DependencyClass(mut r: Reader, p: Int) raises Fail -> DependencyClass:
+    var f_code = dec_UInt8(r, p)
+    return DependencyClass(f_code)
+
+
+def dec_EvidenceLevel(mut r: Reader, p: Int) raises Fail -> EvidenceLevel:
+    var f_code = dec_UInt8(r, p)
+    return EvidenceLevel(f_code)
 
 
 def dec_LiteralImpl(mut r: Reader, p: Int) raises Fail -> LiteralImpl:
@@ -1259,12 +1373,6 @@ def dec_LiteralImpl(mut r: Reader, p: Int) raises Fail -> LiteralImpl:
 def dec_LiteralOp(mut r: Reader, p: Int) raises Fail -> LiteralOp:
     var f_code = dec_UInt8(r, p)
     return LiteralOp(f_code)
-
-
-def dec_Expr(mut r: Reader, p: Int) raises Fail -> Expr:
-    if p == 0:
-        raise Fail(BAD_HANDLE, "a handle without a session")
-    return Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].t_expr.ptr(r.u64())[].copy()
 
 
 def dec_Tuple_LiteralOp_Expr(mut r: Reader, p: Int) raises Fail -> Tuple[LiteralOp, Expr]:
@@ -1309,8 +1417,144 @@ def dec_LiteralValue(mut r: Reader, p: Int) raises Fail -> LiteralValue:
     return dec_literal_value(r)
 
 
-def enc_UInt8(mut w: Writer, v: UInt8, p: Int) raises Fail:
-    w.u8(v)
+def enc_String(mut w: Writer, v: String, p: Int) raises Fail:
+    w.string(v)
+
+
+def enc_Declaration(mut w: Writer, v: Declaration, p: Int) raises Fail:
+    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_declaration(v.copy()))
+
+
+def enc_Optional_Declaration(mut w: Writer, v: Optional[Declaration], p: Int) raises Fail:
+    if v:
+        w.bool(True)
+        enc_Declaration(w, v.value(), p)
+    else:
+        w.bool(False)
+
+
+def enc_UInt32(mut w: Writer, v: UInt32, p: Int) raises Fail:
+    w.u32(v)
+
+
+def enc_Optional_Expr(mut w: Writer, v: Optional[Expr], p: Int) raises Fail:
+    if v:
+        w.bool(True)
+        enc_Expr(w, v.value(), p)
+    else:
+        w.bool(False)
+
+
+def enc_List_Expr(mut w: Writer, v: List[Expr], p: Int) raises Fail:
+    w.count(len(v))
+    for x in v:
+        enc_Expr(w, x, p)
+
+
+def enc_TypeExpr(mut w: Writer, v: TypeExpr, p: Int) raises Fail:
+    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_type_expr(v.copy()))
+
+
+def enc_List_TypeExpr(mut w: Writer, v: List[TypeExpr], p: Int) raises Fail:
+    w.count(len(v))
+    for x in v:
+        enc_TypeExpr(w, x, p)
+
+
+def enc_Optional_TypeExpr(mut w: Writer, v: Optional[TypeExpr], p: Int) raises Fail:
+    if v:
+        w.bool(True)
+        enc_TypeExpr(w, v.value(), p)
+    else:
+        w.bool(False)
+
+
+def enc_LiteralValue(mut w: Writer, v: LiteralValue, p: Int) raises Fail:
+    enc_literal_value(w, v)
+
+
+def enc_Optional_LiteralValue(mut w: Writer, v: Optional[LiteralValue], p: Int) raises Fail:
+    if v:
+        w.bool(True)
+        enc_LiteralValue(w, v.value(), p)
+    else:
+        w.bool(False)
+
+
+def enc_ExprView(mut w: Writer, v: ExprView, p: Int) raises Fail:
+    enc_UInt8(w, v.kind, p)
+    enc_String(w, v.name, p)
+    enc_Optional_Declaration(w, v.declaration, p)
+    enc_UInt32(w, v.head, p)
+    enc_Optional_Expr(w, v.function, p)
+    enc_List_Expr(w, v.args, p)
+    enc_List_TypeExpr(w, v.type_args, p)
+    enc_Optional_TypeExpr(w, v.type_, p)
+    enc_Optional_LiteralValue(w, v.literal, p)
+
+
+def enc_Int(mut w: Writer, v: Int, p: Int) raises Fail:
+    w.int(v)
+
+
+def enc_List_Int(mut w: Writer, v: List[Int], p: Int) raises Fail:
+    w.count(len(v))
+    for x in v:
+        enc_Int(w, x, p)
+
+
+def enc_DagNode(mut w: Writer, v: DagNode, p: Int) raises Fail:
+    enc_Expr(w, v.term, p)
+    enc_ExprView(w, v.view, p)
+    enc_List_Int(w, v.children, p)
+
+
+def enc_List_DagNode(mut w: Writer, v: List[DagNode], p: Int) raises Fail:
+    w.count(len(v))
+    for x in v:
+        enc_DagNode(w, x, p)
+
+
+def enc_List_Declaration(mut w: Writer, v: List[Declaration], p: Int) raises Fail:
+    w.count(len(v))
+    for x in v:
+        enc_Declaration(w, x, p)
+
+
+def enc_TypeExprView(mut w: Writer, v: TypeExprView, p: Int) raises Fail:
+    enc_UInt8(w, v.kind, p)
+    enc_String(w, v.name, p)
+    enc_Optional_Declaration(w, v.declaration, p)
+    enc_UInt32(w, v.head, p)
+    enc_List_Declaration(w, v.classes, p)
+    enc_List_TypeExpr(w, v.args, p)
+
+
+def enc_EvidenceLevel(mut w: Writer, v: EvidenceLevel, p: Int) raises Fail:
+    enc_UInt8(w, v.code, p)
+
+
+def enc_List_DependencyClass(mut w: Writer, v: List[DependencyClass], p: Int) raises Fail:
+    w.count(len(v))
+    for x in v:
+        enc_DependencyClass(w, x, p)
+
+
+def enc_Dependency(mut w: Writer, v: Dependency, p: Int) raises Fail:
+    w.u64(arena_put_dependency(v.copy()))
+
+
+def enc_List_Dependency(mut w: Writer, v: List[Dependency], p: Int) raises Fail:
+    w.count(len(v))
+    for x in v:
+        enc_Dependency(w, x, p)
+
+
+def enc_EvidenceLabel(mut w: Writer, v: EvidenceLabel, p: Int) raises Fail:
+    enc_EvidenceLevel(w, v.level, p)
+    enc_List_DependencyClass(w, v.classes, p)
+    enc_List_Dependency(w, v.declarations, p)
+    enc_List_ClaimAttachment(w, v.claims, p)
 
 
 def dec_String(mut r: Reader, p: Int) raises Fail -> String:
@@ -1335,18 +1579,6 @@ def dec_ProfileLevel(mut r: Reader, p: Int) raises Fail -> ProfileLevel:
 
 def enc_Frame(mut w: Writer, v: Frame, p: Int) raises Fail:
     w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_frame(v.copy()))
-
-
-def enc_Expr(mut w: Writer, v: Expr, p: Int) raises Fail:
-    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_expr(v.copy()))
-
-
-def enc_Optional_Expr(mut w: Writer, v: Optional[Expr], p: Int) raises Fail:
-    if v:
-        w.bool(True)
-        enc_Expr(w, v.value(), p)
-    else:
-        w.bool(False)
 
 
 def enc_ClassCase(mut w: Writer, v: ClassCase, p: Int) raises Fail:
@@ -1456,10 +1688,6 @@ def enc_Optional_InfiniteClass(mut w: Writer, v: Optional[InfiniteClass], p: Int
         w.bool(False)
 
 
-def enc_String(mut w: Writer, v: String, p: Int) raises Fail:
-    w.string(v)
-
-
 def enc_NumericValue(mut w: Writer, v: NumericValue, p: Int) raises Fail:
     enc_UInt8(w, v.kind, p)
     enc_Optional_ComplexBall(w, v.ball, p)
@@ -1488,10 +1716,6 @@ def dec_FilterConfig(mut r: Reader, p: Int) raises Fail -> FilterConfig:
     var f_max_undecided_fraction = dec_Float64(r, p)
     var f_workers = dec_Int(r, p)
     return FilterConfig(f_seed, f_random_points, f_scales^, f_precision, f_max_precision, f_max_undecided_fraction, f_workers)
-
-
-def enc_Int(mut w: Writer, v: Int, p: Int) raises Fail:
-    w.int(v)
 
 
 def enc_Rational(mut w: Writer, v: Rational, p: Int) raises Fail:
@@ -1556,12 +1780,6 @@ def enc_FilterVerdict(mut w: Writer, v: FilterVerdict, p: Int) raises Fail:
     enc_Optional_NumericValue(w, v.rhs, p)
     enc_Int(w, v.undecided, p)
     enc_Int(w, v.total, p)
-
-
-def enc_List_Expr(mut w: Writer, v: List[Expr], p: Int) raises Fail:
-    w.count(len(v))
-    for x in v:
-        enc_Expr(w, x, p)
 
 
 def enc_Step(mut w: Writer, v: Step, p: Int) raises Fail:

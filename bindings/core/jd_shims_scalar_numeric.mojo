@@ -1,4 +1,4 @@
-"""Generated shims from `scalar_numeric` on; part 22 of 23 of the default variant; see `libjudgment.mojo`. Do not edit."""
+"""Generated shims from `scalar_numeric` on; part 24 of 25 of the default variant; see `libjudgment.mojo`. Do not edit."""
 
 from std.atomic import Atomic
 from std.ffi import _Global
@@ -7,8 +7,8 @@ from std.os import abort
 from std.sys import get_defined_string
 
 from apn_mojo import Integer, Rational
-from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, Definition, DefinitionBuilder, ExactPoint, ExactValue, Expr, ExprData, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, arrow, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, decide, default_context, eq, evaluate, exists, forall, hole, identity, iff, implies, is_generic, lambda_, literal_facts, not_, recipe, refute, reify, session, to_guard, transfer
-from judgment_shell import ClaimAttachment, Declaration, Dependency, ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
+from judgment import Arithmetic, ArithmeticLaws, AxiomBuilder, BinderFocus, Calculation, Candidate, Checkpoint, ClaimAttachment, ClaimSnapshot, ClaimTable, Class, ClassBuilder, ClassCase, Constant, ConstantBuilder, DagNode, Declaration, Definition, DefinitionBuilder, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExactPoint, ExactValue, Expr, ExprData, ExprView, Fact, FilterConfig, FilterVerdict, Focus, Frame, Goal, GoalData, GuardDecision, InfiniteClass, InstanceDefinitionBuilder, ModelTheory, NativeNames, NumericValue, PolyTheory, ProfileLevel, Proof, ProofRecipe, Refinement, Reified, Retained, ScalarAtom, ScalarLibrary, ScalarProfile, ScalarRelation, Session, Snapshot, Specification, Step, Subset, SubsetBuilder, Suggestion, Tactic, TacticData, TacticReport, Tactics, TheorySnapshot, Transaction, TransferResult, Transformation, TypeConstructor, TypeData, TypeExpr, TypeExprView, acu_operators, arrow, assume_claim, build_analysis, build_bridges, build_classes, build_classical, build_library, build_model, build_scalar, build_scalar_poly, class_split, compare, decide, default_context, discharge, eq, evaluate, exists, export_claims, expr_type, forall, hole, identity, iff, implies, inspect_dag, inspect_expr, inspect_type, is_generic, label, lambda_, let_value, literal_facts, not_, open_binder, open_binder_at, recipe, refute, reify, session, to_guard, transfer
+from judgment_shell import ProfileMarker, StopSignal, TheoremExport, TheoremIdentity
 from apn_mojo.complex_ball import ComplexBall
 from judgment_core import LiteralImpl, LiteralLaw, LiteralOp, LiteralValue, PolyTerm, PolyValue
 from termbank import Budget
@@ -29,7 +29,7 @@ def jd_decide(s: UInt64, a_profile: UInt64, a_atom_p: Int, a_atom_n: Int, a_at_p
     var status = OK
     try:
         fail_context()
-        var o_profile = obj_claim_scalar_profile(a_profile)
+        var o_profile = obj_claim_shared_scalar_profile(a_profile)
         c_profile = True
         var r_atom = Reader(a_atom_p, a_atom_n)
         var v_atom = dec_ScalarAtom(r_atom, pa)
@@ -46,7 +46,7 @@ def jd_decide(s: UInt64, a_profile: UInt64, a_atom_p: Int, a_atom_n: Int, a_at_p
     except f:
         status = report(f, err, s)
     if c_profile:
-        obj_release_scalar_profile(a_profile)
+        obj_release_shared_scalar_profile(a_profile)
     leave(s)
     return status
 
@@ -63,7 +63,7 @@ def jd_evaluate(s: UInt64, a_profile: UInt64, a_term: UInt64, a_at_p: Int, a_at_
     var status = OK
     try:
         fail_context()
-        var o_profile = obj_claim_scalar_profile(a_profile)
+        var o_profile = obj_claim_shared_scalar_profile(a_profile)
         c_profile = True
         var v_term = p[].t_expr.ptr(a_term)[].copy()
         var r_at = Reader(a_at_p, a_at_n)
@@ -78,7 +78,7 @@ def jd_evaluate(s: UInt64, a_profile: UInt64, a_term: UInt64, a_at_p: Int, a_at_
     except f:
         status = report(f, err, s)
     if c_profile:
-        obj_release_scalar_profile(a_profile)
+        obj_release_shared_scalar_profile(a_profile)
     leave(s)
     return status
 
@@ -96,7 +96,7 @@ def jd_refute(s: UInt64, a_profile: UInt64, a_lhs: UInt64, a_rhs: UInt64, a_guar
     var status = OK
     try:
         fail_context()
-        var o_profile = obj_claim_scalar_profile(a_profile)
+        var o_profile = obj_claim_shared_scalar_profile(a_profile)
         c_profile = True
         var v_lhs = p[].t_expr.ptr(a_lhs)[].copy()
         var v_rhs = p[].t_expr.ptr(a_rhs)[].copy()
@@ -116,7 +116,7 @@ def jd_refute(s: UInt64, a_profile: UInt64, a_lhs: UInt64, a_rhs: UInt64, a_guar
     except f:
         status = report(f, err, s)
     if c_profile:
-        obj_release_scalar_profile(a_profile)
+        obj_release_shared_scalar_profile(a_profile)
     p[].t_expr.reserved = res_expr
     leave(s)
     return status

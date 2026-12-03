@@ -22,7 +22,7 @@ from ._runtime import (
     _ensure_core, _sym, _sym_or_abort, _write_status,
 )
 from .api import *
-from .api import _dec_Array_UInt8_32, _dec_ClassCase, _dec_Expr, _dec_Frame, _dec_GuardDecision, _dec_Identity, _dec_Int, _dec_LibraryRecheck, _dec_List_ClassCase, _dec_List_Expr, _dec_List_Identity, _dec_List_TheoremInfo, _dec_Optional_Expr, _dec_Optional_TheoremInfo, _dec_Reference, _dec_Reified, _dec_Step, _dec_String, _dec_TheoremInfo, _dec_UInt32, _dec_UInt64, _dec_UInt8, _enc_Array_UInt8_32, _enc_Dict_String_String, _enc_Expr, _enc_Fact, _enc_Float64, _enc_GuardDecision, _enc_Identity, _enc_Int, _enc_LibraryRecheck, _enc_List_Expr, _enc_List_Identity, _enc_List_Tuple_LiteralLaw_Fact, _enc_List_Tuple_LiteralOp_Expr, _enc_List_TypeExpr, _enc_List_TypeImage, _enc_LiteralImpl, _enc_LiteralLaw, _enc_LiteralOp, _enc_Optional_Identity, _enc_Optional_String, _enc_ProfileLevel, _enc_Reference, _enc_ScalarAtom, _enc_ScalarRelation, _enc_String, _enc_TheoremInfo, _enc_Tuple_LiteralLaw_Fact, _enc_Tuple_LiteralOp_Expr, _enc_TypeConstructor, _enc_TypeExpr, _enc_TypeImage, _enc_UInt32, _enc_UInt64, _enc_UInt8
+from .api import _dec_Array_UInt8_32, _dec_ClaimAttachment, _dec_ClaimSnapshot, _dec_ClassCase, _dec_Declaration, _dec_Dependency, _dec_DependencyClass, _dec_EvidenceLabel, _dec_EvidenceLevel, _dec_Expr, _dec_Frame, _dec_GuardDecision, _dec_Identity, _dec_Int, _dec_LibraryRecheck, _dec_List_ClaimAttachment, _dec_List_ClassCase, _dec_List_Declaration, _dec_List_Dependency, _dec_List_DependencyClass, _dec_List_Expr, _dec_List_Identity, _dec_List_Int, _dec_List_TheoremInfo, _dec_List_TypeExpr, _dec_Optional_Declaration, _dec_Optional_Expr, _dec_Optional_TheoremInfo, _dec_Optional_TypeExpr, _dec_Reference, _dec_Reified, _dec_Step, _dec_String, _dec_TheoremInfo, _dec_TypeExpr, _dec_TypeExprView, _dec_UInt32, _dec_UInt64, _dec_UInt8, _enc_Array_UInt8_32, _enc_ClaimAttachment, _enc_ClaimSnapshot, _enc_Dependency, _enc_DependencyClass, _enc_Dict_String_String, _enc_EvidenceLabel, _enc_EvidenceLevel, _enc_Expr, _enc_Fact, _enc_Float64, _enc_GuardDecision, _enc_Identity, _enc_Int, _enc_LibraryRecheck, _enc_List_ClaimAttachment, _enc_List_Dependency, _enc_List_DependencyClass, _enc_List_Expr, _enc_List_Identity, _enc_List_Tuple_LiteralLaw_Fact, _enc_List_Tuple_LiteralOp_Expr, _enc_List_TypeExpr, _enc_List_TypeImage, _enc_LiteralImpl, _enc_LiteralLaw, _enc_LiteralOp, _enc_Optional_Identity, _enc_Optional_String, _enc_ProfileLevel, _enc_Reference, _enc_ScalarAtom, _enc_ScalarRelation, _enc_String, _enc_TheoremInfo, _enc_Tuple_LiteralLaw_Fact, _enc_Tuple_LiteralOp_Expr, _enc_TypeConstructor, _enc_TypeExpr, _enc_TypeImage, _enc_UInt32, _enc_UInt64, _enc_UInt8
 from .errors import LibError, LibErrorKind
 
 
@@ -173,6 +173,68 @@ struct InfiniteClass(Copyable):
         self.kind = kind
         self.direction = direction^
 
+struct ExprView(Copyable):
+    """A single-layer read-only structural view of a checked `Expr`, suitable for value transfer across the public API."""
+
+    var kind: UInt8
+    var name: String
+    var declaration: Optional[Declaration]
+    var head: UInt32
+    var function: Optional[Expr]
+    var args: List[Expr]
+    var type_args: List[TypeExpr]
+    var type_: Optional[TypeExpr]
+    var literal: Optional[LiteralValue]
+    comptime CONSTANT = UInt8(0)
+    comptime APPLY = UInt8(1)
+    comptime LAMBDA = UInt8(2)
+    comptime LET = UInt8(3)
+    comptime LOCAL = UInt8(4)
+    comptime LITERAL = UInt8(5)
+
+    def __init__(out self, kind: UInt8, name: String, declaration: Optional[Declaration], head: UInt32, function: Optional[Expr], args: List[Expr], type_args: List[TypeExpr], type_: Optional[TypeExpr], literal: Optional[LiteralValue]):
+        """The fieldwise constructor, as the facade's."""
+        self.kind = kind
+        self.name = name.copy()
+        self.declaration = declaration.copy()
+        self.head = head
+        self.function = function.copy()
+        self.args = args.copy()
+        self.type_args = type_args.copy()
+        self.type_ = type_.copy()
+        self.literal = literal.copy()
+
+    def __init__(out self, *, _fields: Bool, var kind: UInt8, var name: String, var declaration: Optional[Declaration], var head: UInt32, var function: Optional[Expr], var args: List[Expr], var type_args: List[TypeExpr], var type_: Optional[TypeExpr], var literal: Optional[LiteralValue]):
+        """Internal: the decoder's constructor."""
+        self.kind = kind
+        self.name = name^
+        self.declaration = declaration^
+        self.head = head
+        self.function = function^
+        self.args = args^
+        self.type_args = type_args^
+        self.type_ = type_^
+        self.literal = literal^
+
+struct DagNode(Copyable):
+    """One deduplicated postorder expression node returned by `inspect_dag`."""
+
+    var term: Expr
+    var view: ExprView
+    var children: List[Int]
+
+    def __init__(out self, term: Expr, view: ExprView, children: List[Int]):
+        """The fieldwise constructor, as the facade's."""
+        self.term = term.copy()
+        self.view = view.copy()
+        self.children = children.copy()
+
+    def __init__(out self, *, _fields: Bool, var term: Expr, var view: ExprView, var children: List[Int]):
+        """Internal: the decoder's constructor."""
+        self.term = term^
+        self.view = view^
+        self.children = children^
+
 
 def polynomial(arithmetic: Arithmetic, coefficients: List[Rational], variable: Int = Int(0)) raises LibError -> Expr:
     """Construct a univariate polynomial from coefficients in ascending degree order.
@@ -235,6 +297,32 @@ def literal(session: Session, kind: Declaration, value: LiteralValue) raises Lib
     _ = w_value^
     _check(status, err)
     return Expr(_session=session._s, _handle=r0)
+
+
+def inspect_dag(session: Session, e: Expr, mut budget: Budget) raises LibError -> List[DagNode]:
+    """Iteratively inspect the reachable binder-free DAG of `e` in deterministic postorder.
+
+    Mirrors `def inspect_dag(session: Session, e: Expr, mut budget: Budget) -> List[DagNode]`; one call of `jd_inspect_dag`.
+    """
+    var err = 0
+    var r0_p = 0
+    var r0_n = 0
+    var status = _sym["jd_inspect_dag", Int32]()(session._s[].id, e._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+    _check(status, err)
+    return _take_List_DagNode(r0_p, r0_n, Optional[ArcPointer[_SessionRef]](session._s))
+
+
+def inspect_expr(session: Session, e: Expr, mut budget: Budget) raises LibError -> ExprView:
+    """Inspect one structural layer of `e` as a value record (`ExprView`).
+
+    Mirrors `def inspect_expr(session: Session, e: Expr, mut budget: Budget) -> ExprView`; one call of `jd_inspect_expr`.
+    """
+    var err = 0
+    var r0_p = 0
+    var r0_n = 0
+    var status = _sym["jd_inspect_expr", Int32]()(session._s[].id, e._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+    _check(status, err)
+    return _take_ExprView(r0_p, r0_n, Optional[ArcPointer[_SessionRef]](session._s))
 
 
 def decide(session: Session, profile: ScalarProfile, atom: ScalarAtom, at: ExactPoint, precision: Int = Int(64), max_precision: Int = Int(512)) raises LibError -> GuardDecision:
@@ -328,6 +416,43 @@ def _enc_Integer(mut w: _Writer, v: Integer):
 
 def _enc_LiteralValue(mut w: _Writer, v: LiteralValue):
     _enc_literal_value(w, v)
+
+
+def _dec_LiteralValue(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> LiteralValue:
+    return _dec_literal_value(r)
+
+
+def _dec_Optional_LiteralValue(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> Optional[LiteralValue]:
+    if r.bool():
+        return Optional[LiteralValue](_dec_LiteralValue(r, s))
+    return Optional[LiteralValue](None)
+
+
+def _dec_ExprView(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> ExprView:
+    var f_kind = _dec_UInt8(r, s)
+    var f_name = _dec_String(r, s)
+    var f_declaration = _dec_Optional_Declaration(r, s)
+    var f_head = _dec_UInt32(r, s)
+    var f_function = _dec_Optional_Expr(r, s)
+    var f_args = _dec_List_Expr(r, s)
+    var f_type_args = _dec_List_TypeExpr(r, s)
+    var f_type_ = _dec_Optional_TypeExpr(r, s)
+    var f_literal = _dec_Optional_LiteralValue(r, s)
+    return ExprView(_fields=True, kind=f_kind, name=f_name^, declaration=f_declaration^, head=f_head, function=f_function^, args=f_args^, type_args=f_type_args^, type_=f_type_^, literal=f_literal^)
+
+
+def _dec_DagNode(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> DagNode:
+    var f_term = _dec_Expr(r, s)
+    var f_view = _dec_ExprView(r, s)
+    var f_children = _dec_List_Int(r, s)
+    return DagNode(_fields=True, term=f_term^, view=f_view^, children=f_children^)
+
+
+def _dec_List_DagNode(mut r: _Reader, s: Optional[ArcPointer[_SessionRef]]) raises LibError -> List[DagNode]:
+    var out = List[DagNode]()
+    for _ in range(r.count()):
+        out.append(_dec_DagNode(r, s))
+    return out^
 
 
 def _enc_Tuple_Rational_Rational(mut w: _Writer, v: Tuple[Rational, Rational]):
@@ -479,6 +604,17 @@ def _enc_PolyValue(mut w: _Writer, v: PolyValue):
     _enc_poly_value(w, v)
 
 
+def _take_ExprView(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> ExprView:
+    """Decode and release a value the core returned (the core wrote it: a failure is a core defect)."""
+    try:
+        var r = _Reader(p, n)
+        var v = _dec_ExprView(r, s)
+        r.finish()
+        return v^
+    except e:
+        abort(String("libjudgment returned a malformed value: ", e))
+
+
 def _take_FilterVerdict(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> FilterVerdict:
     """Decode and release a value the core returned (the core wrote it: a failure is a core defect)."""
     try:
@@ -495,6 +631,17 @@ def _take_GuardDecision(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) ->
     try:
         var r = _Reader(p, n)
         var v = _dec_GuardDecision(r, s)
+        r.finish()
+        return v^
+    except e:
+        abort(String("libjudgment returned a malformed value: ", e))
+
+
+def _take_List_DagNode(p: Int, n: Int, s: Optional[ArcPointer[_SessionRef]]) -> List[DagNode]:
+    """Decode and release a value the core returned (the core wrote it: a failure is a core defect)."""
+    try:
+        var r = _Reader(p, n)
+        var v = _dec_List_DagNode(r, s)
         r.finish()
         return v^
     except e:

@@ -29,7 +29,7 @@ from ._dag_elementary_endpoints import _endpoint_names
 from ._dag_elementary_quadrants import _dag_axes_proof, _quadrant_names
 from ._dag_guards import _dag_to_guard
 from ._dag_library import _dag_build_library
-from ._dag_library_result import _DagLibraryResult, _dag_library_result
+from ._dag_library_result import _DagLibraryResult, _dag_library_result, _library_group
 from ._dag_literal_facts import _literal_facts
 from ._dag_model_carrier import _carrier
 from ._dag_model_classes import _dag_admit_model_classes
@@ -686,6 +686,34 @@ struct PolyTheory(Movable):
         """
         return self.snapshot.copy()
 
+    def literal_kind(self, session: DagSession) raises LibError -> DagDeclaration:
+        """Read the formal polynomial literal kind in a live session descended from this theory.
+
+        Args:
+            session: Live session opened over this theory's snapshot.
+
+        Returns:
+            The `scalar.poly.polynomials` literal-kind declaration handle.
+
+        Raises:
+            LibError: On unrelated session, missing literal kind, or exhaustion.
+        """
+        var identity = Budget(1)
+        _ = dag_shared_base(session, session, self.snapshot, identity)
+        return session.literal_kind_named("scalar.poly.polynomials")
+
+    def theorems(self) -> List[String]:
+        """Proven polynomial and profile theorem names in declaration order.
+
+        Returns:
+            Short names accepted by `PolyTheory.fact` (`scalar.` prefix stripped).
+        """
+        var out = List[String]()
+        for entry in self._declarations:
+            if entry.kind == DECL_PROVEN and entry.name.startswith("scalar."):
+                out.append(String(entry.name[byte=7:]))
+        return out^
+
     def _proofs(self, session: DagSession, tag: String) raises LibError -> _DagProofs:
         var identity = Budget(1)
         _ = dag_shared_base(session, session, self.snapshot, identity)
@@ -770,6 +798,77 @@ struct ScalarLibrary(Movable):
             The sealed snapshot containing the profile, optional polynomial extension, and theorem library.
         """
         return self.snapshot.copy()
+
+    def has_polynomials(self) -> Bool:
+        """Report whether this library includes the formal polynomial extension.
+
+        Returns:
+            True when polynomial theorems are included.
+        """
+        return self.has_poly
+
+    def theorems(self) -> List[String]:
+        """Proven Scalar library and profile theorem names in declaration order.
+
+        Returns:
+            Short names accepted by `ScalarLibrary.fact` (`scalar.` prefix stripped).
+        """
+        var out = List[String]()
+        for entry in self._declarations:
+            if entry.kind == DECL_PROVEN and entry.name.startswith("scalar."):
+                out.append(String(entry.name[byte=7:]))
+        return out^
+
+    def groups(self) -> List[String]:
+        """Return the canonical Scalar library theorem group names.
+
+        Returns:
+            Ordered list of group names accepted by `ScalarLibrary.group_theorems`.
+        """
+        var out = List[String](capacity=9)
+        for name in ["arithmetic", "order", "domains", "infinity", "powers", "exp-log", "trig",
+                     "law-adapters", "polynomials"]:
+            out.append(String(name))
+        return out^
+
+    def group_theorems(self, group: String) raises LibError -> List[String]:
+        """Return the proven theorem names belonging to `group`, in declaration order.
+
+        Args:
+            group: One of the group names returned by `ScalarLibrary.groups`.
+
+        Returns:
+            Short names accepted by `ScalarLibrary.fact` (`scalar.` prefix stripped).
+
+        Raises:
+            LibError: `NO_MATCH` for an unknown group name.
+        """
+        var target = -1
+        var names: List[StaticString] = [
+            "arithmetic", "order", "domains", "infinity", "powers", "exp-log", "trig",
+            "law-adapters", "polynomials",
+        ]
+        for i in range(len(names)):
+            if group == String(names[i]):
+                target = i
+                break
+        if target < 0:
+            raise LibError(LibErrorKind.NO_MATCH, String("unknown Scalar library group: ", group))
+        var out = List[String]()
+        for entry in self._declarations:
+            if entry.kind != DECL_PROVEN or not entry.name.startswith("scalar."):
+                continue
+            var short = String(entry.name[byte=7:])
+            var idx: Int
+            if short.startswith("poly."):
+                idx = 8
+            elif short.startswith("library."):
+                idx = _library_group(String(short[byte=8:]))
+            else:
+                idx = _library_group(short)
+            if idx == target:
+                out.append(short^)
+        return out^
 
     def index(self, session: DagSession, mut budget: Budget) raises LibError -> LibraryIndex:
         """Build the discrimination index and validated law bundles inside a live session.

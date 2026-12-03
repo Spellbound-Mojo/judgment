@@ -105,6 +105,8 @@ struct ClaimTable(Movable):
             _charge(budget, _claim_size(c.query, c.decider, c.version))
             out.append(ClaimAttachment(guard.frame, st.epoch, guard.depth, Expr(d._state, st.epoch, row.value()),
                                        c.query.copy(), c.decider.copy(), c.version.copy()))
+        if len(out) == 0:
+            raise LibError(LibErrorKind.FORMAT, "missing external claim registration")
         return out^
 
     def inspect(self, session: Session, step: Step, mut budget: Budget) raises LibError -> ClaimSnapshot:
@@ -211,6 +213,8 @@ struct ClaimTable(Movable):
             raise LibError(LibErrorKind.SHAPE, "the snapshot's open claims differ from the step's")
         for i in range(len(open)):
             _charge(budget)
+            _same(self._state, snapshot.context[i].proposition._state)
+            snapshot.context[i]._check()
             if open[i].frame != snapshot.context[i].frame or open[i].position != snapshot.context[i].position:
                 raise LibError(LibErrorKind.SHAPE, "the snapshot's open claims differ from the step's")
             self._check_attachment(open[i], snapshot.context[i], budget)
@@ -220,6 +224,8 @@ struct ClaimTable(Movable):
         while at < len(snapshot.guards):
             _charge(budget)
             ref item = snapshot.guards[at]
+            _same(self._state, item.proposition._state)
+            item._check()
             if item.position <= previous:
                 raise LibError(LibErrorKind.FORMAT, "claim positions must be distinct and increasing")
             previous = item.position
@@ -231,6 +237,8 @@ struct ClaimTable(Movable):
             for k in range(len(known)):
                 _charge(budget)
                 ref occurrence = snapshot.guards[at + k]
+                _same(self._state, occurrence.proposition._state)
+                occurrence._check()
                 if occurrence.frame != item.frame or occurrence.position != item.position:
                     raise LibError(LibErrorKind.FORMAT, "the snapshot misses a claim of a guard's frame")
                 self._check_attachment(known[k], occurrence, budget)

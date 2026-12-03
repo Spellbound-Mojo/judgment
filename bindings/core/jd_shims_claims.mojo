@@ -167,6 +167,7 @@ def jd_claim_table_register(s: UInt64, self_h: UInt64, a_session: UInt64, a_fram
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_claim_table.ptr(self_h)
         if a_session != s:
             var chk_session = open_session(a_session)
             if chk_session <= 0:
@@ -180,7 +181,6 @@ def jd_claim_table_register(s: UInt64, self_h: UInt64, a_session: UInt64, a_fram
         var v_version = text(a_version_p, a_version_n)
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
-        var recv = p[].t_claim_table.ptr(self_h)
         recv[].register(p[].session, v_frame, v_proposition, v_query, v_decider, v_version, v_budget)
     except f:
         status = report(f, err, s)
@@ -205,6 +205,7 @@ def jd_claim_table_inspect(s: UInt64, self_h: UInt64, a_session: UInt64, a_step:
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_claim_table.ptr(self_h)
         if a_session != s:
             var chk_session = open_session(a_session)
             if chk_session <= 0:
@@ -214,7 +215,6 @@ def jd_claim_table_inspect(s: UInt64, self_h: UInt64, a_session: UInt64, a_step:
         var v_step = p[].t_step.ptr(a_step)[].copy()
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
-        var recv = p[].t_claim_table.ptr(self_h)
         p[].t_claim_attachment.reserve(LIST_RESERVE)
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].inspect(p[].session, v_step, v_budget)
@@ -248,6 +248,7 @@ def jd_claim_table_restore(s: UInt64, self_h: UInt64, a_session: UInt64, a_step:
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_claim_table.ptr(self_h)
         if a_session != s:
             var chk_session = open_session(a_session)
             if chk_session <= 0:
@@ -260,7 +261,6 @@ def jd_claim_table_restore(s: UInt64, self_h: UInt64, a_session: UInt64, a_step:
         r_snapshot.done()
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
-        var recv = p[].t_claim_table.ptr(self_h)
         recv[].restore(p[].session, v_step, v_snapshot, v_budget)
     except f:
         status = report(f, err, s)
@@ -435,11 +435,14 @@ def jd_label(s: UInt64, a_claims: UInt64, a_step: UInt64, a_budget: Int, out_r0_
         a_res_dependency += LIST_RESERVE
         var r = label(p[].session, v_claims[], v_step, v_budget)
         var w0 = Writer()
+        w0.set_data_reserve(K_DEPENDENCY, a_res_dependency)
         try:
             enc_EvidenceLabel(w0, r, pa)
         except f:
+            a_res_dependency = w0.remaining_data_reserve(K_DEPENDENCY)
             rollback_writer(w0, pa)
             raise f^
+        a_res_dependency = w0.remaining_data_reserve(K_DEPENDENCY)
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

@@ -28,8 +28,8 @@ def jd_proof_recipe_conjoin(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: 
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_proof_recipe.ptr(a_other)[].copy()
         var recv = p[].t_proof_recipe.ptr(self_h)
+        var v_other = p[].t_proof_recipe.ptr(a_other)[].copy()
         p[].t_proof_recipe.reserve(1)
         var r = recv[].conjoin(v_other)
         store(out_r0, p[].put_proof_recipe(r^))
@@ -95,8 +95,8 @@ def jd_proof_recipe_apply(s: UInt64, self_h: UInt64, a_premise: UInt64, out_r0: 
     var status = OK
     try:
         fail_context()
-        var v_premise = p[].t_proof_recipe.ptr(a_premise)[].copy()
         var recv = p[].t_proof_recipe.ptr(self_h)
+        var v_premise = p[].t_proof_recipe.ptr(a_premise)[].copy()
         p[].t_proof_recipe.reserve(1)
         var r = recv[].apply(v_premise)
         store(out_r0, p[].put_proof_recipe(r^))
@@ -140,8 +140,8 @@ def jd_proof_recipe_trans(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_proof_recipe.ptr(a_other)[].copy()
         var recv = p[].t_proof_recipe.ptr(self_h)
+        var v_other = p[].t_proof_recipe.ptr(a_other)[].copy()
         p[].t_proof_recipe.reserve(1)
         var r = recv[].trans(v_other)
         store(out_r0, p[].put_proof_recipe(r^))
@@ -163,8 +163,8 @@ def jd_refinement_getitem(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: In
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_refinement.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_proof.reserve(1)
         var r = recv[].__getitem__(v_name)
         store(out_r0, p[].put_proof(r^))
@@ -209,8 +209,16 @@ def jd_retained_expressions(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: 
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].expressions()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -234,8 +242,16 @@ def jd_retained_types(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int, e
         p[].t_type_expr.reserve(LIST_RESERVE)
         var r = recv[].types()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_type_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_type_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -259,8 +275,16 @@ def jd_retained_facts(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int, e
         p[].t_fact.reserve(LIST_RESERVE)
         var r = recv[].facts()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_fact(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_fact(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -284,8 +308,16 @@ def jd_retained_steps(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int, e
         p[].t_step.reserve(LIST_RESERVE)
         var r = recv[].steps()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_step(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_step(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -309,8 +341,16 @@ def jd_retained_declarations(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n:
         p[].t_declaration.reserve(LIST_RESERVE)
         var r = recv[].declarations()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_declaration(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_declaration(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -334,8 +374,16 @@ def jd_retained_definitions(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: 
         p[].t_definition.reserve(LIST_RESERVE)
         var r = recv[].definitions()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_definition(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_definition(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -359,8 +407,16 @@ def jd_retained_subsets(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int,
         p[].t_subset.reserve(LIST_RESERVE)
         var r = recv[].subsets()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_subset(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_subset(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

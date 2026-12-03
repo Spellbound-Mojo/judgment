@@ -37,8 +37,16 @@ def jd_session_import_theorems(s: UInt64, a_source: UInt64, a_names_p: Int, a_na
         p[].t_fact.reserve(LIST_RESERVE)
         var r = p[].session.import_theorems[Library](o_source[], v_names)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_fact(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_fact(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -67,8 +75,16 @@ def jd_session_import_theorems_article(s: UInt64, a_source: UInt64, a_names_p: I
         p[].t_fact.reserve(LIST_RESERVE)
         var r = p[].session.import_theorems[Article](o_source[], v_names)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_fact(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_fact(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -313,7 +329,9 @@ def jd_library_snapshot(self_h: UInt64, a_budget: Int, a_workers: Int, out_r0: I
             r = recv[].snapshot(v_budget, v_workers)
         except e:
             raise store_fail(e)
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if g_budget:
@@ -345,7 +363,9 @@ def jd_library_profile_snapshot(self_h: UInt64, a_budget: Int, out_r0: Int, err:
             r = recv[].profile_snapshot(v_budget)
         except e:
             raise store_fail(e)
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if g_budget:

@@ -130,8 +130,16 @@ def jd_goal_type_params(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int,
         p[].t_type_expr.reserve(LIST_RESERVE)
         var r = recv[].type_params()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_type_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_type_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -155,8 +163,16 @@ def jd_goal_variables(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int, e
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].variables()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -180,8 +196,16 @@ def jd_goal_assumptions(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int,
         p[].t_step.reserve(LIST_RESERVE)
         var r = recv[].assumptions()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_step(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_step(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -205,7 +229,9 @@ def jd_goal_data(s: UInt64, self_h: UInt64, out_r0: Int, err: Int) abi("C") -> I
         arena_reserve_goal_data(1)
         a_res_goal_data += 1
         var r = recv[].data()
-        store(out_r0, arena_put_goal_data(r^))
+        var h0 = arena_put_goal_data(r^, True)
+        a_res_goal_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err, s)
     arena_unreserve_goal_data(a_res_goal_data)
@@ -301,7 +327,9 @@ def jd_goal_data_target(self_h: UInt64, out_r0: Int, err: Int) abi("C") -> Int32
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = recv.target()
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -348,8 +376,17 @@ def jd_goal_data_variable_types(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, er
         a_res_type_data += LIST_RESERVE
         var r = recv.variable_types()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(arena_put_type_data(x.copy()))
+        try:
+            for x in r:
+                var fr = a_res_type_data > 0
+                var h = arena_put_type_data(x.copy(), fr)
+                if fr:
+                    a_res_type_data -= 1
+                w0.append(h)
+        except f:
+            for h in w0:
+                arena_release_handle(h)
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err)
@@ -383,8 +420,17 @@ def jd_goal_data_statements(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err: I
         a_res_expr_data += LIST_RESERVE
         var r = recv.statements()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(arena_put_expr_data(x.copy()))
+        try:
+            for x in r:
+                var fr = a_res_expr_data > 0
+                var h = arena_put_expr_data(x.copy(), fr)
+                if fr:
+                    a_res_expr_data -= 1
+                w0.append(h)
+        except f:
+            for h in w0:
+                arena_release_handle(h)
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err)
@@ -403,12 +449,12 @@ def jd_instance_definition_builder_type_var(s: UInt64, self_h: UInt64, a_name_p:
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_instance_definition_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var l_sort = List[Class]()
         for h in words(a_sort_p, max(a_sort_n, 0)):
             l_sort.append(p[].t_class.ptr(h)[].copy())
         var v_sort = l_sort^
-        var recv = p[].t_instance_definition_builder.ptr(self_h)
         p[].t_type_expr.reserve(1)
         var r = recv[].type_var(v_name, v_sort)
         store(out_r0, p[].put_type_expr(r^))
@@ -430,12 +476,12 @@ def jd_instance_definition_builder_finish(s: UInt64, self_h: UInt64, a_type_args
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_instance_definition_builder.ptr(self_h)
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
             l_type_args.append(p[].t_type_expr.ptr(h)[].copy())
         var v_type_args = l_type_args^
         var v_body = p[].t_expr.ptr(a_body)[].copy()
-        var recv = p[].t_instance_definition_builder.ptr(self_h)
         p[].t_fact.reserve(1)
         var r = recv[].finish(v_type_args, v_body)
         store(out_r0, p[].put_fact(r^))

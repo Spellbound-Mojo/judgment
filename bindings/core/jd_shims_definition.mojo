@@ -28,11 +28,11 @@ def jd_definition_symbol(s: UInt64, self_h: UInt64, a_type_args_p: Int, a_type_a
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_definition.ptr(self_h)
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
             l_type_args.append(p[].t_type_expr.ptr(h)[].copy())
         var v_type_args = l_type_args^
-        var recv = p[].t_definition.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].symbol(v_type_args)
         store(out_r0, p[].put_expr(r^))
@@ -54,10 +54,10 @@ def jd_definition_call(s: UInt64, self_h: UInt64, a_args_p: Int, a_args_n: Int, 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_definition.ptr(self_h)
         var v_args = List[Expr]()
         for h in words(a_args_p, a_args_n):
             v_args.append(p[].t_expr.ptr(h)[].copy())
-        var recv = p[].t_definition.ptr(self_h)
         p[].t_expr.reserve(1)
         var r: Expr
         if len(v_args) == 0:
@@ -137,12 +137,12 @@ def jd_definition_builder_type_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_n
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_definition_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var l_sort = List[Class]()
         for h in words(a_sort_p, max(a_sort_n, 0)):
             l_sort.append(p[].t_class.ptr(h)[].copy())
         var v_sort = l_sort^
-        var recv = p[].t_definition_builder.ptr(self_h)
         p[].t_type_expr.reserve(1)
         var r = recv[].type_var(v_name, v_sort)
         store(out_r0, p[].put_type_expr(r^))
@@ -164,9 +164,9 @@ def jd_definition_builder_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_definition_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_definition_builder.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].var(v_name, v_kind)
         store(out_r0, p[].put_expr(r^))
@@ -188,14 +188,22 @@ def jd_definition_builder_vars(s: UInt64, self_h: UInt64, a_names_p: Int, a_name
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_definition_builder.ptr(self_h)
         var v_names = text(a_names_p, a_names_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_definition_builder.ptr(self_h)
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].vars(v_names, v_kind)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -215,8 +223,8 @@ def jd_definition_builder_prop(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_definition_builder.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_expr.reserve(1)
         var r = recv[].prop(v_name)
         store(out_r0, p[].put_expr(r^))
@@ -238,13 +246,21 @@ def jd_definition_builder_props(s: UInt64, self_h: UInt64, a_names_p: Int, a_nam
     var status = OK
     try:
         fail_context()
-        var v_names = text(a_names_p, a_names_n)
         var recv = p[].t_definition_builder.ptr(self_h)
+        var v_names = text(a_names_p, a_names_n)
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].props(v_names)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -264,8 +280,8 @@ def jd_definition_builder_finish(s: UInt64, self_h: UInt64, a_body: UInt64, out_
     var status = OK
     try:
         fail_context()
-        var v_body = p[].t_expr.ptr(a_body)[].copy()
         var recv = p[].t_definition_builder.ptr(self_h)
+        var v_body = p[].t_expr.ptr(a_body)[].copy()
         p[].t_definition.reserve(1)
         var r = recv[].finish(v_body)
         store(out_r0, p[].put_definition(r^))
@@ -359,8 +375,8 @@ def jd_expr_eq_int(s: UInt64, self_h: UInt64, a_other: Int, out_r0: Int, err: In
     var status = OK
     try:
         fail_context()
-        var v_other = a_other
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = a_other
         p[].t_expr.reserve(1)
         var r = recv[].__eq__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -382,8 +398,8 @@ def jd_expr_eq_expr(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: Int, err
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_expr.ptr(a_other)[].copy()
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = p[].t_expr.ptr(a_other)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].__eq__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -405,8 +421,8 @@ def jd_expr_add_expr(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: Int, er
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_expr.ptr(a_other)[].copy()
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = p[].t_expr.ptr(a_other)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].__add__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -428,8 +444,8 @@ def jd_expr_add_int(s: UInt64, self_h: UInt64, a_other: Int, out_r0: Int, err: I
     var status = OK
     try:
         fail_context()
-        var v_other = a_other
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = a_other
         p[].t_expr.reserve(1)
         var r = recv[].__add__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -451,8 +467,8 @@ def jd_expr_sub_expr(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: Int, er
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_expr.ptr(a_other)[].copy()
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = p[].t_expr.ptr(a_other)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].__sub__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -474,8 +490,8 @@ def jd_expr_sub_int(s: UInt64, self_h: UInt64, a_other: Int, out_r0: Int, err: I
     var status = OK
     try:
         fail_context()
-        var v_other = a_other
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = a_other
         p[].t_expr.reserve(1)
         var r = recv[].__sub__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -497,8 +513,8 @@ def jd_expr_mul_expr(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: Int, er
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_expr.ptr(a_other)[].copy()
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = p[].t_expr.ptr(a_other)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].__mul__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -520,8 +536,8 @@ def jd_expr_mul_int(s: UInt64, self_h: UInt64, a_other: Int, out_r0: Int, err: I
     var status = OK
     try:
         fail_context()
-        var v_other = a_other
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = a_other
         p[].t_expr.reserve(1)
         var r = recv[].__mul__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -543,8 +559,8 @@ def jd_expr_pow(s: UInt64, self_h: UInt64, a_exponent: Int, out_r0: Int, err: In
     var status = OK
     try:
         fail_context()
-        var v_exponent = a_exponent
         var recv = p[].t_expr.ptr(self_h)
+        var v_exponent = a_exponent
         p[].t_expr.reserve(1)
         var r = recv[].__pow__(v_exponent)
         store(out_r0, p[].put_expr(r^))
@@ -566,8 +582,8 @@ def jd_expr_and(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: Int, err: In
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_expr.ptr(a_other)[].copy()
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = p[].t_expr.ptr(a_other)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].__and__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -589,8 +605,8 @@ def jd_expr_or(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: Int, err: Int
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_expr.ptr(a_other)[].copy()
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = p[].t_expr.ptr(a_other)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].__or__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -612,8 +628,8 @@ def jd_expr_radd(s: UInt64, self_h: UInt64, a_other: Int, out_r0: Int, err: Int)
     var status = OK
     try:
         fail_context()
-        var v_other = a_other
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = a_other
         p[].t_expr.reserve(1)
         var r = recv[].__radd__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -635,8 +651,8 @@ def jd_expr_rsub(s: UInt64, self_h: UInt64, a_other: Int, out_r0: Int, err: Int)
     var status = OK
     try:
         fail_context()
-        var v_other = a_other
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = a_other
         p[].t_expr.reserve(1)
         var r = recv[].__rsub__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -658,8 +674,8 @@ def jd_expr_rmul(s: UInt64, self_h: UInt64, a_other: Int, out_r0: Int, err: Int)
     var status = OK
     try:
         fail_context()
-        var v_other = a_other
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = a_other
         p[].t_expr.reserve(1)
         var r = recv[].__rmul__(v_other)
         store(out_r0, p[].put_expr(r^))
@@ -699,8 +715,8 @@ def jd_expr_same_as(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: Int, err
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_expr.ptr(a_other)[].copy()
         var recv = p[].t_expr.ptr(self_h)
+        var v_other = p[].t_expr.ptr(a_other)[].copy()
         var r = recv[].same_as(v_other)
         store(out_r0, UInt8(1) if r else UInt8(0))
     except f:
@@ -761,8 +777,8 @@ def jd_expr_call_expr(s: UInt64, self_h: UInt64, a_a0: UInt64, out_r0: Int, err:
     var status = OK
     try:
         fail_context()
-        var v_a0 = p[].t_expr.ptr(a_a0)[].copy()
         var recv = p[].t_expr.ptr(self_h)
+        var v_a0 = p[].t_expr.ptr(a_a0)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].__call__(v_a0)
         store(out_r0, p[].put_expr(r^))
@@ -784,9 +800,9 @@ def jd_expr_call_expr_expr(s: UInt64, self_h: UInt64, a_a0: UInt64, a_a1: UInt64
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_expr.ptr(self_h)
         var v_a0 = p[].t_expr.ptr(a_a0)[].copy()
         var v_a1 = p[].t_expr.ptr(a_a1)[].copy()
-        var recv = p[].t_expr.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].__call__(v_a0, v_a1)
         store(out_r0, p[].put_expr(r^))
@@ -808,10 +824,10 @@ def jd_expr_call_expr_expr_expr(s: UInt64, self_h: UInt64, a_a0: UInt64, a_a1: U
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_expr.ptr(self_h)
         var v_a0 = p[].t_expr.ptr(a_a0)[].copy()
         var v_a1 = p[].t_expr.ptr(a_a1)[].copy()
         var v_a2 = p[].t_expr.ptr(a_a2)[].copy()
-        var recv = p[].t_expr.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].__call__(v_a0, v_a1, v_a2)
         store(out_r0, p[].put_expr(r^))
@@ -833,11 +849,11 @@ def jd_expr_call_expr_expr_expr_expr(s: UInt64, self_h: UInt64, a_a0: UInt64, a_
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_expr.ptr(self_h)
         var v_a0 = p[].t_expr.ptr(a_a0)[].copy()
         var v_a1 = p[].t_expr.ptr(a_a1)[].copy()
         var v_a2 = p[].t_expr.ptr(a_a2)[].copy()
         var v_a3 = p[].t_expr.ptr(a_a3)[].copy()
-        var recv = p[].t_expr.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].__call__(v_a0, v_a1, v_a2, v_a3)
         store(out_r0, p[].put_expr(r^))
@@ -859,6 +875,7 @@ def jd_expr_call_expr_expr_expr_expr_expr_expr(s: UInt64, self_h: UInt64, a_a0: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_expr.ptr(self_h)
         var v_a0 = p[].t_expr.ptr(a_a0)[].copy()
         var v_a1 = p[].t_expr.ptr(a_a1)[].copy()
         var v_a2 = p[].t_expr.ptr(a_a2)[].copy()
@@ -867,7 +884,6 @@ def jd_expr_call_expr_expr_expr_expr_expr_expr(s: UInt64, self_h: UInt64, a_a0: 
         var v_rest = List[Expr]()
         for h in words(a_rest_p, a_rest_n):
             v_rest.append(p[].t_expr.ptr(h)[].copy())
-        var recv = p[].t_expr.ptr(self_h)
         p[].t_expr.reserve(1)
         var r: Expr
         if len(v_rest) == 0:
@@ -925,11 +941,11 @@ def jd_expr_apply(s: UInt64, self_h: UInt64, a_arguments_p: Int, a_arguments_n: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_expr.ptr(self_h)
         var l_arguments = List[Expr]()
         for h in words(a_arguments_p, max(a_arguments_n, 0)):
             l_arguments.append(p[].t_expr.ptr(h)[].copy())
         var v_arguments = l_arguments^
-        var recv = p[].t_expr.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].apply(v_arguments)
         store(out_r0, p[].put_expr(r^))

@@ -14,7 +14,7 @@ from judgment import (
     EvidenceLabel,
     EvidenceLevel,
     ExprView,
-    LibError,
+    JudgmentError,
     LibErrorKind,
     LiteralValue,
     ProfileLevel,
@@ -104,10 +104,10 @@ class InspectionAndProvenance(unittest.TestCase):
         # ACU operators + Step.context
         self.assertEqual(acu_operators(s, b), [])
         e = s.symbol('e', T)
-        x, y, w = s.bound_var('x', T), s.bound_var('y', T), s.bound_var('w', T)
-        assoc = s.axiom('assoc', forall(x, forall(y, forall(w, pair(pair(x, y), w) == pair(x, pair(y, w))))))
-        comm = s.axiom('comm', forall(x, forall(y, pair(x, y) == pair(y, x))))
-        unit = s.axiom('unit', forall(x, pair(e, x) == x))
+        u, y, w = s.bound_var('u', T), s.bound_var('y', T), s.bound_var('w', T)
+        assoc = s.axiom('assoc', forall(u, forall(y, forall(w, pair(pair(u, y), w) == pair(u, pair(y, w))))))
+        comm = s.axiom('comm', forall(u, forall(y, pair(u, y) == pair(y, u))))
+        unit = s.axiom('unit', forall(u, pair(e, u) == u))
         s.acu_operator(pair, e, assoc, comm, unit)
         self.assertEqual(acu_operators(s, b), [inspect_expr(s, pair, b).declaration.declaration()])
 
@@ -142,9 +142,25 @@ class InspectionAndProvenance(unittest.TestCase):
 
         # Foreign session passed to ClaimTable method must raise WRONG_KERNEL (G6).
         s2 = Session(work=1_000_000)
-        with self.assertRaises(LibError) as ctx:
+        with self.assertRaises(JudgmentError) as ctx:
             table.inspect(s2, exported, b)
         self.assertEqual(ctx.exception.kind, LibErrorKind.WRONG_KERNEL)
+
+        # ClaimTable.restore rejects a stale guard whose frame slot was reused by an unclaimed assume (G6).
+        R = s.prop('R')
+        mark = s.snapshot()
+        hc_stale = assume_claim(s, table, s.base(), R, '(assert (not R))', 'cvc5', '1.4.1.1', b)
+        old_ctx = hc_stale.context()
+        exp_stale = export_claims(s, table, s.hypothesis(hc_stale), [hc_stale], b)
+        snap_stale = table.inspect(s, exp_stale, b)
+        s.rollback(mark)
+        f_reused = s.assume(s.base(), R)
+        self.assertEqual(f_reused.context(), old_ctx)
+        step_reused = s.imp_intro(f_reused, s.hypothesis(f_reused))
+        from judgment import ClaimSnapshot
+        with self.assertRaises(JudgmentError) as rctx:
+            table.restore(s, step_reused, ClaimSnapshot(step_reused.statement(), [], snap_stale.guards), b)
+        self.assertEqual(rctx.exception.kind, LibErrorKind.KERNEL)
 
         unchk = EvidenceLabel(EvidenceLevel.UNCHECKED, [], [], [])
         self.assertEqual(unchk.level, EvidenceLevel.UNCHECKED)

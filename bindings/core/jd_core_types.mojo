@@ -538,12 +538,12 @@ def arena_get_expr_data(h: UInt64) raises Fail -> ExprData:
         raise f^
 
 
-def arena_put_expr_data(var v: ExprData) raises Fail -> UInt64:
+def arena_put_expr_data(var v: ExprData, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_expr_data.put(v^, serial, True)
+        var h = a[].t_expr_data.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -581,12 +581,12 @@ def arena_get_type_data(h: UInt64) raises Fail -> TypeData:
         raise f^
 
 
-def arena_put_type_data(var v: TypeData) raises Fail -> UInt64:
+def arena_put_type_data(var v: TypeData, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_type_data.put(v^, serial, True)
+        var h = a[].t_type_data.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -624,12 +624,12 @@ def arena_get_tactic_data(h: UInt64) raises Fail -> TacticData:
         raise f^
 
 
-def arena_put_tactic_data(var v: TacticData) raises Fail -> UInt64:
+def arena_put_tactic_data(var v: TacticData, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_tactic_data.put(v^, serial, True)
+        var h = a[].t_tactic_data.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -667,12 +667,12 @@ def arena_get_goal_data(h: UInt64) raises Fail -> GoalData:
         raise f^
 
 
-def arena_put_goal_data(var v: GoalData) raises Fail -> UInt64:
+def arena_put_goal_data(var v: GoalData, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_goal_data.put(v^, serial, True)
+        var h = a[].t_goal_data.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -710,12 +710,12 @@ def arena_get_candidate(h: UInt64) raises Fail -> Candidate:
         raise f^
 
 
-def arena_put_candidate(var v: Candidate) raises Fail -> UInt64:
+def arena_put_candidate(var v: Candidate, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_candidate.put(v^, serial, True)
+        var h = a[].t_candidate.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -753,12 +753,12 @@ def arena_get_tactic_report(h: UInt64) raises Fail -> TacticReport:
         raise f^
 
 
-def arena_put_tactic_report(var v: TacticReport) raises Fail -> UInt64:
+def arena_put_tactic_report(var v: TacticReport, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_tactic_report.put(v^, serial, True)
+        var h = a[].t_tactic_report.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -796,12 +796,12 @@ def arena_get_snapshot(h: UInt64) raises Fail -> Snapshot:
         raise f^
 
 
-def arena_put_snapshot(var v: Snapshot) raises Fail -> UInt64:
+def arena_put_snapshot(var v: Snapshot, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_snapshot.put(v^, serial, True)
+        var h = a[].t_snapshot.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -839,12 +839,12 @@ def arena_get_dependency(h: UInt64) raises Fail -> Dependency:
         raise f^
 
 
-def arena_put_dependency(var v: Dependency) raises Fail -> UInt64:
+def arena_put_dependency(var v: Dependency, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_dependency.put(v^, serial, True)
+        var h = a[].t_dependency.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -882,12 +882,12 @@ def arena_get_theorem_export(h: UInt64) raises Fail -> TheoremExport:
         raise f^
 
 
-def arena_put_theorem_export(var v: TheoremExport) raises Fail -> UInt64:
+def arena_put_theorem_export(var v: TheoremExport, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_theorem_export.put(v^, serial, True)
+        var h = a[].t_theorem_export.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -925,12 +925,12 @@ def arena_get_profile_marker(h: UInt64) raises Fail -> ProfileMarker:
         raise f^
 
 
-def arena_put_profile_marker(var v: ProfileMarker) raises Fail -> UInt64:
+def arena_put_profile_marker(var v: ProfileMarker, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_profile_marker.put(v^, serial, True)
+        var h = a[].t_profile_marker.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -968,12 +968,12 @@ def arena_get_theorem_identity(h: UInt64) raises Fail -> TheoremIdentity:
         raise f^
 
 
-def arena_put_theorem_identity(var v: TheoremIdentity) raises Fail -> UInt64:
+def arena_put_theorem_identity(var v: TheoremIdentity, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_theorem_identity.put(v^, serial, True)
+        var h = a[].t_theorem_identity.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -1011,12 +1011,12 @@ def arena_get_stop_signal(h: UInt64) raises Fail -> StopSignal:
         raise f^
 
 
-def arena_put_stop_signal(var v: StopSignal) raises Fail -> UInt64:
+def arena_put_stop_signal(var v: StopSignal, from_reserve: Bool = False) raises Fail -> UInt64:
     var a = arena()
     _arena_lock(a)
     try:
         var serial = a[].serials.take()
-        var h = a[].t_stop_signal.put(v^, serial, True)
+        var h = a[].t_stop_signal.put_arena(v^, serial, from_reserve)
         a[].lock.store(0)
         return h
     except f:
@@ -1589,7 +1589,11 @@ def enc_List_DependencyClass(mut w: Writer, v: List[DependencyClass], p: Int) ra
 
 
 def enc_Dependency(mut w: Writer, v: Dependency, p: Int) raises Fail:
-    w.note_data(arena_put_dependency(v.copy()))
+    var _fr = w.has_data_reserve(K_DEPENDENCY)
+    var _h = arena_put_dependency(v.copy(), _fr)
+    if _fr:
+        w.consume_data_reserve(K_DEPENDENCY)
+    w.note_data(_h)
 
 
 def enc_List_Dependency(mut w: Writer, v: List[Dependency], p: Int) raises Fail:

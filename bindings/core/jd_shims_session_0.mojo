@@ -63,7 +63,9 @@ def jd_session_seal(s: UInt64, a_marker: UInt64, out_r0: Int, err: Int) abi("C")
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = p[].session.seal(v_marker)
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err, s)
     arena_unreserve_snapshot(a_res_snapshot)
@@ -291,7 +293,9 @@ def jd_session_export(s: UInt64, a_thm: UInt64, a_name_p: Int, a_name_n: Int, ou
         arena_reserve_theorem_export(1)
         a_res_theorem_export += 1
         var r = p[].session.export(v_thm, v_name)
-        store(out_r0, arena_put_theorem_export(r^))
+        var h0 = arena_put_theorem_export(r^, True)
+        a_res_theorem_export -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err, s)
     arena_unreserve_theorem_export(a_res_theorem_export)

@@ -1223,7 +1223,7 @@ def acu_constants(session: Session, mut budget: Budget) raises LibError -> Dict[
         Map of ACU operator declaration ids.
 
     Raises:
-        LibError: `KERNEL` when the session is closed or the bank cannot be read; `LIMIT` on exhaustion.
+        LibError: `SHAPE` when the session is closed; `KERNEL` when the bank cannot be read; `LIMIT` on exhaustion.
     """
     ref st = session._state[]
     _alive(st)
@@ -1242,9 +1242,11 @@ def acu_constants(session: Session, mut budget: Budget) raises LibError -> Dict[
     st.fmt_charge(charge)
     try:
         var view = st.ws[][].verified_view()
+        var theory = TheoryId(st.engine.theory)
         for d in range(count):
-            if view.decl_kind(DeclId(UInt32(d))) == DECL_ACU_OPERATOR:
-                result[view.decl_operand(DeclId(UInt32(d)), 0)] = True
+            var decl_id = DeclId(UInt32(d))
+            if view.decl_kind(decl_id) == DECL_ACU_OPERATOR and view.visible(theory, decl_id):
+                result[view.decl_operand(decl_id, 0)] = True
     except e:
         raise _kernel_error("reading the declarations: ", e)
     return result^
@@ -1263,7 +1265,7 @@ def acu_operators(session: Session, mut budget: Budget) raises LibError -> List[
         Distinct ACU operator declaration ids in ascending order.
 
     Raises:
-        LibError: `KERNEL` when the session is closed or the bank cannot be read; `LIMIT` on exhaustion.
+        LibError: `SHAPE` when the session is closed; `KERNEL` when the bank cannot be read; `LIMIT` on exhaustion.
     """
     var found = acu_constants(session, budget)
     var n = len(found)

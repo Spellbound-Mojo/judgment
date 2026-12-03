@@ -455,6 +455,10 @@ struct _Reader(Movable):
         self.n = n
         self.at = 0
 
+    def __deinit__(deinit self):
+        if self.p != 0:
+            _bytes_free(self.p)
+
     def _need(mut self, k: Int) raises LibError -> Int:
         if self.at + k > self.n:
             raise LibError(LibErrorKind.FORMAT, "a value from the core that ends early")

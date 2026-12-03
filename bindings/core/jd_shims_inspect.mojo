@@ -27,8 +27,8 @@ def jd_declaration_same_as(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: I
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_declaration.ptr(a_other)[].copy()
         var recv = p[].t_declaration.ptr(self_h)
+        var v_other = p[].t_declaration.ptr(a_other)[].copy()
         var r = recv[].same_as(v_other)
         store(out_r0, UInt8(1) if r else UInt8(0))
     except f:

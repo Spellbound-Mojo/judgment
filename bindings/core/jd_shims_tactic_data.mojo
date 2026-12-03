@@ -29,7 +29,9 @@ def jd_tactic_data_intro(a_name_p: Int, a_name_n: Int, a_fresh: UInt8, out_r0: I
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.intro(v_name, v_fresh)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -48,7 +50,9 @@ def jd_tactic_data_intro_var(a_name_p: Int, a_name_n: Int, a_fresh: UInt8, out_r
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.intro_var(v_name, v_fresh)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -65,7 +69,9 @@ def jd_tactic_data_split(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.split()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -82,7 +88,9 @@ def jd_tactic_data_choose_left(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.choose_left()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -99,7 +107,9 @@ def jd_tactic_data_choose_right(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.choose_right()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -117,7 +127,9 @@ def jd_tactic_data_witness(a_value: UInt64, out_r0: Int, err: Int) abi("C") -> I
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.witness(v_value)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -137,7 +149,9 @@ def jd_tactic_data_cases(a_evidence_p: Int, a_evidence_n: Int, a_left_name_p: In
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.cases(v_evidence, v_left_name, v_right_name)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -158,7 +172,9 @@ def jd_tactic_data_obtain(a_evidence_p: Int, a_evidence_n: Int, a_name_p: Int, a
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.obtain(v_evidence, v_name, v_property, v_fresh)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -177,7 +193,9 @@ def jd_tactic_data_have(a_name_p: Int, a_name_n: Int, a_proposition: UInt64, out
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.have(v_name, v_proposition)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -196,7 +214,9 @@ def jd_tactic_data_define(a_name_p: Int, a_name_n: Int, a_body: UInt64, out_r0: 
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.define(v_name, v_body)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -214,7 +234,9 @@ def jd_tactic_data_exact(a_evidence_p: Int, a_evidence_n: Int, out_r0: Int, err:
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.exact(v_evidence)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -241,7 +263,9 @@ def jd_tactic_data_apply(a_theorem_p: Int, a_theorem_n: Int, a_type_args_p: Int,
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.apply(v_theorem, v_type_args, v_terms, v_using)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -258,7 +282,9 @@ def jd_tactic_data_rfl(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.rfl()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -275,7 +301,9 @@ def jd_tactic_data_assumption(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.assumption()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -293,7 +321,9 @@ def jd_tactic_data_rw(a_equality_p: Int, a_equality_n: Int, out_r0: Int, err: In
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.rw(v_equality)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -312,7 +342,9 @@ def jd_tactic_data_change(a_target: UInt64, a_unfold_p: Int, a_unfold_n: Int, ou
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.change(v_target, v_unfold)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -330,7 +362,9 @@ def jd_tactic_data_unfold(a_definition_p: Int, a_definition_n: Int, out_r0: Int,
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.unfold(v_definition)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -347,7 +381,9 @@ def jd_tactic_data_sorry(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.sorry()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -364,7 +400,9 @@ def jd_tactic_data_skip(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = TacticData.skip()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -383,7 +421,9 @@ def jd_tactic_data_then(self_h: UInt64, a_next: UInt64, out_r0: Int, err: Int) a
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = recv.then(v_next)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -402,7 +442,9 @@ def jd_tactic_data_or_else(self_h: UInt64, a_alternative: UInt64, out_r0: Int, e
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = recv.or_else(v_alternative)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -421,7 +463,9 @@ def jd_tactic_data_repeat(self_h: UInt64, a_max_steps: Int, out_r0: Int, err: In
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = recv.repeat(v_max_steps)
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -439,7 +483,9 @@ def jd_tactic_data_all_goals(self_h: UInt64, out_r0: Int, err: Int) abi("C") -> 
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = recv.all_goals()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)
@@ -457,7 +503,9 @@ def jd_tactic_data_require_closed(self_h: UInt64, out_r0: Int, err: Int) abi("C"
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = recv.require_closed()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)

@@ -495,6 +495,25 @@ struct Slots[T: Movable & Deinitable](Movable):
             self.serials.append(serial)
         return (self.kind << KIND_SHIFT) | (UInt64(i) << SLOT_SHIFT) | serial
 
+    def put_arena(mut self, var value: Self.T, serial: UInt64, from_reserve: Bool) raises Fail -> UInt64:
+        """Add a value to a shared process-wide arena table without stealing other calls' reservations."""
+        if from_reserve:
+            if len(self.free) + (MAX_SLOTS - len(self.items)) < 1:
+                raise Fail.lib(LIB_LIMIT, "the handle table is full")
+            self.reserved = max(0, self.reserved - 1)
+        elif self.room() < 1:
+            raise Fail.lib(LIB_LIMIT, "the handle table is full")
+        var i: Int
+        if len(self.free):
+            i = self.free.pop()
+            self.items[i] = Optional(value^)
+            self.serials[i] = serial
+        else:
+            i = len(self.items)
+            self.items.append(Optional(value^))
+            self.serials.append(serial)
+        return (self.kind << KIND_SHIFT) | (UInt64(i) << SLOT_SHIFT) | serial
+
     def index(self, h: UInt64) raises Fail -> Int:
         if handle_kind(h) != self.kind:
             raise Fail(BAD_HANDLE, "a handle of another kind")
@@ -991,11 +1010,42 @@ struct Writer(Movable):
     var buf: List[UInt8]
     var session_handles: List[UInt64]
     var data_handles: List[UInt64]
+    var data_reserves: List[Tuple[UInt64, Int]]
 
     def __init__(out self):
         self.buf = List[UInt8]()
         self.session_handles = List[UInt64]()
         self.data_handles = List[UInt64]()
+        self.data_reserves = List[Tuple[UInt64, Int]]()
+
+    def set_data_reserve(mut self, kind: UInt64, n: Int):
+        """Seed the call's reserved arena slot count for data handle `kind`."""
+        for i in range(len(self.data_reserves)):
+            if self.data_reserves[i][0] == kind:
+                self.data_reserves[i] = (kind, n)
+                return
+        self.data_reserves.append((kind, n))
+
+    def has_data_reserve(self, kind: UInt64) -> Bool:
+        """Whether the call still holds a reserved arena slot for data handle `kind`."""
+        for i in range(len(self.data_reserves)):
+            if self.data_reserves[i][0] == kind:
+                return self.data_reserves[i][1] > 0
+        return False
+
+    def consume_data_reserve(mut self, kind: UInt64):
+        """Account for one reserved arena slot consumed by `arena_put_*`."""
+        for i in range(len(self.data_reserves)):
+            if self.data_reserves[i][0] == kind and self.data_reserves[i][1] > 0:
+                self.data_reserves[i] = (kind, self.data_reserves[i][1] - 1)
+                return
+
+    def remaining_data_reserve(self, kind: UInt64) -> Int:
+        """Unused reserved arena slots remaining for data handle `kind`."""
+        for i in range(len(self.data_reserves)):
+            if self.data_reserves[i][0] == kind:
+                return self.data_reserves[i][1]
+        return 0
 
     def note_session(mut self, h: UInt64):
         """Record a session-owned handle minted during encoding and write it to the buffer."""

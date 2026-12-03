@@ -142,8 +142,16 @@ def jd_literal_facts(s: UInt64, a_profile: UInt64, a_q_p: Int, a_q_n: Int, a_bud
         p[].t_step.reserve(LIST_RESERVE)
         var r = literal_facts(p[].session, o_profile[], v_q, v_budget)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_step(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_step(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

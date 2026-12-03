@@ -38,7 +38,9 @@ def jd_build_analysis(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget:
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = build_analysis(o_model[], v_roots, v_budget)
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if c_model:
@@ -70,7 +72,9 @@ def jd_build_bridges(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget: 
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = build_bridges(o_model[], v_roots, v_budget)
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if c_model:
@@ -98,7 +102,9 @@ def jd_build_classes(a_model: UInt64, a_budget: Int, out_r0: Int, err: Int) abi(
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = build_classes(o_model[], v_budget)
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if c_model:
@@ -123,7 +129,9 @@ def jd_build_classical(a_budget: Int, out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = build_classical(v_budget)
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if g_budget:

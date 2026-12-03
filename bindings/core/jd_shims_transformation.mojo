@@ -94,9 +94,9 @@ def jd_transformation_at(s: UInt64, self_h: UInt64, a_expression: UInt64, a_occu
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_transformation.ptr(self_h)
         var v_expression = p[].t_expr.ptr(a_expression)[].copy()
         var v_occurrence = a_occurrence
-        var recv = p[].t_transformation.ptr(self_h)
         p[].t_focus.reserve(1)
         var r = recv[].at(v_expression, v_occurrence)
         store(out_r0, p[].put_focus(r^))
@@ -118,6 +118,7 @@ def jd_transformation_use_step_list_type_expr_list_expr_list_step(s: UInt64, sel
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_transformation.ptr(self_h)
         var v_theorem = p[].t_step.ptr(a_theorem)[].copy()
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -131,7 +132,6 @@ def jd_transformation_use_step_list_type_expr_list_expr_list_step(s: UInt64, sel
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_transformation.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].use(v_theorem, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_step(r^))
@@ -153,6 +153,7 @@ def jd_transformation_use_fact_list_type_expr_list_expr_list_step(s: UInt64, sel
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_transformation.ptr(self_h)
         var v_theorem = p[].t_fact.ptr(a_theorem)[].copy()
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -166,7 +167,6 @@ def jd_transformation_use_fact_list_type_expr_list_expr_list_step(s: UInt64, sel
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_transformation.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].use(v_theorem, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_step(r^))
@@ -210,8 +210,8 @@ def jd_transformation_apply_step(s: UInt64, self_h: UInt64, a_fact: UInt64, out_
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         var recv = p[].t_transformation.ptr(self_h)
+        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].apply(v_fact)
         store(out_r0, p[].put_step(r^))
@@ -233,8 +233,8 @@ def jd_transformation_apply_fact(s: UInt64, self_h: UInt64, a_fact: UInt64, out_
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         var recv = p[].t_transformation.ptr(self_h)
+        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].apply(v_fact)
         store(out_r0, p[].put_step(r^))
@@ -316,10 +316,10 @@ def jd_type_constructor_call(s: UInt64, self_h: UInt64, a_args_p: Int, a_args_n:
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_type_constructor.ptr(self_h)
         var v_args = List[TypeExpr]()
         for h in words(a_args_p, a_args_n):
             v_args.append(p[].t_type_expr.ptr(h)[].copy())
-        var recv = p[].t_type_constructor.ptr(self_h)
         p[].t_type_expr.reserve(1)
         var r: TypeExpr
         if len(v_args) == 0:
@@ -377,11 +377,11 @@ def jd_type_constructor_apply(s: UInt64, self_h: UInt64, a_args_p: Int, a_args_n
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_type_constructor.ptr(self_h)
         var l_args = List[TypeExpr]()
         for h in words(a_args_p, max(a_args_n, 0)):
             l_args.append(p[].t_type_expr.ptr(h)[].copy())
         var v_args = l_args^
-        var recv = p[].t_type_constructor.ptr(self_h)
         p[].t_type_expr.reserve(1)
         var r = recv[].apply(v_args)
         store(out_r0, p[].put_type_expr(r^))
@@ -403,7 +403,9 @@ def jd_type_data_name(a_name_p: Int, a_name_n: Int, out_r0: Int, err: Int) abi("
         arena_reserve_type_data(1)
         a_res_type_data += 1
         var r = TypeData.name(v_name)
-        store(out_r0, arena_put_type_data(r^))
+        var h0 = arena_put_type_data(r^, True)
+        a_res_type_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_type_data(a_res_type_data)
@@ -422,7 +424,9 @@ def jd_type_data_arrow(a_domain: UInt64, a_codomain: UInt64, out_r0: Int, err: I
         arena_reserve_type_data(1)
         a_res_type_data += 1
         var r = TypeData.arrow(v_domain, v_codomain)
-        store(out_r0, arena_put_type_data(r^))
+        var h0 = arena_put_type_data(r^, True)
+        a_res_type_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_type_data(a_res_type_data)
@@ -439,7 +443,9 @@ def jd_type_data_prop(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_type_data(1)
         a_res_type_data += 1
         var r = TypeData.prop()
-        store(out_r0, arena_put_type_data(r^))
+        var h0 = arena_put_type_data(r^, True)
+        a_res_type_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_type_data(a_res_type_data)
@@ -489,8 +495,8 @@ def jd_type_expr_same_as(s: UInt64, self_h: UInt64, a_other: UInt64, out_r0: Int
     var status = OK
     try:
         fail_context()
-        var v_other = p[].t_type_expr.ptr(a_other)[].copy()
         var recv = p[].t_type_expr.ptr(self_h)
+        var v_other = p[].t_type_expr.ptr(a_other)[].copy()
         var r = recv[].same_as(v_other)
         store(out_r0, UInt8(1) if r else UInt8(0))
     except f:
@@ -874,7 +880,9 @@ def jd_model_theory_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi("
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = recv[].sealed_snapshot()
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if c_self:

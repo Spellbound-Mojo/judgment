@@ -711,8 +711,16 @@ def jd_session_class_parameters(s: UInt64, a_class_: UInt64, out_r0_p: Int, out_
         p[].t_constant.reserve(LIST_RESERVE)
         var r = p[].session.class_parameters(v_class_)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_constant(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_constant(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -736,8 +744,16 @@ def jd_session_specification_symbols(s: UInt64, a_specification: UInt64, out_r0_
         p[].t_constant.reserve(LIST_RESERVE)
         var r = p[].session.specification_symbols(v_specification)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_constant(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_constant(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

@@ -24,7 +24,7 @@ from fp.adt import Cases, GraphScratch, GraphVisitor, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
     CtxId, DECL_ACU_OPERATOR, DECL_CLASS_RELATION, DECL_DEFINITION, DECL_LITERAL_KIND, DECL_TYPE_CONSTRUCTOR, DECL_TYPE_DEFINITION, DagView, DeclId, HeadId, LocalId, NONE, NodeId, PoolId, T_DECL,
-    T_HEAD, T_LOCAL, TheoryId,
+    T_HEAD, T_LOCAL, TABLES, TheoryId,
 )
 from termbank.dag import K_APPLY, K_CONSTANT, K_LAMBDA, K_LET, K_LITERAL, K_LOCAL, K_TVAR, K_TYPE_CONSTRUCTOR, LOCAL_FLAG
 from judgment_core import LiteralValue
@@ -32,7 +32,7 @@ from judgment_core import LiteralValue
 from .errors import LibError, LibErrorKind, _case, _kernel_error
 from .errors import _charge
 from ._dag_theory import DagTheory
-from ._ws_state import _alive, _DagState, _DagTypeSyntax, _pool_string, _rollback, _start, _failed
+from ._ws_state import _alive, _DagState, _DagTypeSyntax, _Marks, _pool_string, _rollback, _start, _failed
 from ._ws_rows import TypeExpr, _DagNodeGraphView, _record, _refuse_reserved, _variant_r, _payload_local, _atom_row, _pool, _same, _settle
 from ._ws_terms import _live_row
 from ._ws_handles import Declaration, Expr, Frame, _FRAME_FIX
@@ -224,7 +224,9 @@ struct TermView(Movable):
             raise _kernel_error("reading the declaration's name: ", err)
         if name.index == NONE:
             return String()
-        _charge(budget, UInt64(length))
+        var cost = UInt64(length)
+        _charge(budget, cost)
+        self._state[].fmt_charge(cost)
         try:
             return _pool_string(self._state[].ws[][].verified_view(), name)
         except err:
@@ -737,6 +739,26 @@ def _discard_view_children(mut st: _DagState, types: Int, terms: Int):
         _ = st.syntax.pop()
 
 
+def _rollback_if_dirty(mut st: _DagState, marks: _Marks, types: Int, terms: Int) raises LibError:
+    # A failed view that wrote nothing to the workspace needs no truncation: truncating would bump the epoch
+    # and permanently append to `st.truncations` (scanned on every later handle check). Always discard any
+    # unpublished child rows and reset engine caches to their mark.
+    var wrote = False
+    try:
+        var now = st.ws[][].mark()
+        for t in range(TABLES):
+            if now.counts[t] != marks.ws.counts[t]:
+                wrote = True
+        if not wrote:
+            st.engine.truncate(marks.engine)
+    except e:
+        _discard_view_children(st, types, terms)
+        raise _kernel_error("truncating the session's workspace: ", e)
+    if wrote:
+        _rollback(st, marks)
+    _discard_view_children(st, types, terms)
+
+
 def dag_view(session: Session, e: Expr, mut budget: Budget) raises LibError -> TermView:
     """One layer of a session's term (as `view`): its form, and its children as session handles.
 
@@ -777,8 +799,7 @@ def dag_view(session: Session, e: Expr, mut budget: Budget) raises LibError -> T
     try:
         data = _term_layer(state, node, st.syntax[e._row].signature, shape, budget)
     except err:
-        _rollback(st, marks)
-        _discard_view_children(st, types, terms)
+        _rollback_if_dirty(st, marks, types, terms)
         raise _failed(st, err, String("viewing the term: ", err))
     if not data:
         raise LibError(LibErrorKind.SHAPE, shape)
@@ -1374,8 +1395,7 @@ def inspect_expr(session: Session, e: Expr, mut budget: Budget) raises LibError 
             None, List[Expr](), List[TypeExpr](), None, lit_val^,
         )
     except err:
-        _rollback(st, marks)
-        _discard_view_children(st, types, terms)
+        _rollback_if_dirty(st, marks, types, terms)
         raise err^
 
 
@@ -1396,7 +1416,6 @@ def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) raises LibEr
     _same(session._state, t._state)
     ref st = session._state[]
     _alive(st)
-    var marks = _start(st)
     var types = len(st.types)
     var terms = len(st.syntax)
     try:
@@ -1417,7 +1436,6 @@ def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) raises LibEr
         var cargs = v.constructor()[1].copy()
         return TypeExprView(TypeExprView.CONSTRUCTOR, cname^, Optional(decl), head._head, List[Declaration](), cargs^)
     except err:
-        _rollback(st, marks)
         _discard_view_children(st, types, terms)
         raise err^
 
@@ -1507,6 +1525,5 @@ def inspect_dag(session: Session, e: Expr, mut budget: Budget, max_nodes: Int = 
                 nodes.append(DagNode(frame.term, v^, children^))
         return nodes^
     except err:
-        _rollback(st, marks)
-        _discard_view_children(st, types, terms)
+        _rollback_if_dirty(st, marks, types, terms)
         raise err^

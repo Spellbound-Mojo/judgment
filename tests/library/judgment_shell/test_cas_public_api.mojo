@@ -13,7 +13,7 @@ from std.testing import TestSuite, assert_equal, assert_true
 from termbank import Budget
 from judgment_shell import LibErrorKind
 from judgment import (
-    ClaimAttachment, ClaimTable, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExprView,
+    ClaimAttachment, ClaimSnapshot, ClaimTable, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExprView,
     Session, TypeExprView, acu_operators, arrow, assume_claim, compare, discharge,
     export_claims, expr_type, forall, inspect_dag, inspect_expr, inspect_type, label, lambda_, open_binder,
     open_binder_at,
@@ -364,6 +364,38 @@ def test_adversarial_acu_operators_multi_and_budget() raises:
         assert_equal(ops[i], expected[i])
         if i > 0:
             assert_true(ops[i - 1] < ops[i])
+
+
+def test_adversarial_restore_stale_reused_frame_and_closed_acu() raises:
+    # 1. ClaimTable.restore must raise KERNEL (not FORMAT) when a stale guard's frame id
+    #    has been reused by a new unclaimed assumption after rollback.
+    var s = Session(work=50_000_000)
+    var budget = Budget(5_000_000)
+    var Q = s.prop("Q")
+    var table = ClaimTable(s)
+    var mark = s.snapshot()
+    var hc = assume_claim(s, table, s.base(), Q, "(assert (not Q))", "cvc5", "1.4.1.1", budget)
+    var exp = export_claims(s, table, s.hypothesis(hc), [hc], budget)
+    var snap = table.inspect(s, exp, budget)
+    s.rollback(mark)
+    var reused = s.assume(s.base(), Q)
+    var step_reused = s.imp_intro(reused, s.hypothesis(reused))
+    var restore_kind = LibErrorKind.FORMAT
+    try:
+        table.restore(s, step_reused, ClaimSnapshot(step_reused.statement(), List[ClaimAttachment](), snap.guards.copy()), budget)
+    except e:
+        restore_kind = e.kind
+    assert_true(restore_kind == LibErrorKind.KERNEL, "stale guard over reused unclaimed frame must raise KERNEL")
+
+    # 2. acu_operators on a closed (merged fork) session raises SHAPE.
+    var fork = s.fork(work=5_000_000)
+    s.merge(fork)
+    var closed_kind = LibErrorKind.KERNEL
+    try:
+        _ = acu_operators(fork, budget)
+    except e:
+        closed_kind = e.kind
+    assert_true(closed_kind == LibErrorKind.SHAPE, "acu_operators on a closed session must raise SHAPE")
 
 
 def main() raises:

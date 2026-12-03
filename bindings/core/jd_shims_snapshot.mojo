@@ -46,8 +46,16 @@ def jd_specification_constants(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].constants()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -67,13 +75,21 @@ def jd_specification_symbol_type_params(s: UInt64, self_h: UInt64, a_index: Int,
     var status = OK
     try:
         fail_context()
-        var v_index = a_index
         var recv = p[].t_specification.ptr(self_h)
+        var v_index = a_index
         p[].t_type_expr.reserve(LIST_RESERVE)
         var r = recv[].symbol_type_params(v_index)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_type_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_type_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -157,8 +173,16 @@ def jd_step_hypotheses(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int, 
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].hypotheses()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -182,8 +206,16 @@ def jd_step_claims(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err:
         p[].t_claim_attachment.reserve(LIST_RESERVE)
         var r = recv[].claims()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_claim_attachment(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_claim_attachment(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -208,8 +240,17 @@ def jd_step_dependencies(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int
         a_res_dependency += LIST_RESERVE
         var r = recv[].dependencies()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(arena_put_dependency(x.copy()))
+        try:
+            for x in r:
+                var fr = a_res_dependency > 0
+                var h = arena_put_dependency(x.copy(), fr)
+                if fr:
+                    a_res_dependency -= 1
+                w0.append(h)
+        except f:
+            for h in w0:
+                arena_release_handle(h)
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -266,8 +307,8 @@ def jd_step_depends_on_instance_of(s: UInt64, self_h: UInt64, a_constructor: UIn
     var status = OK
     try:
         fail_context()
-        var v_constructor = p[].t_type_constructor.ptr(a_constructor)[].copy()
         var recv = p[].t_step.ptr(self_h)
+        var v_constructor = p[].t_type_constructor.ptr(a_constructor)[].copy()
         var r = recv[].depends_on_instance_of(v_constructor)
         store(out_r0, UInt8(1) if r else UInt8(0))
     except f:
@@ -308,8 +349,8 @@ def jd_step_format(s: UInt64, self_h: UInt64, a_details: UInt8, out_r0_p: Int, o
     var status = OK
     try:
         fail_context()
-        var v_details = a_details != 0
         var recv = p[].t_step.ptr(self_h)
+        var v_details = a_details != 0
         var r = recv[].format(v_details)
         give_bytes(r, out_r0_p, out_r0_n)
     except f:
@@ -496,8 +537,8 @@ def jd_subset_abstract(s: UInt64, self_h: UInt64, a_value: UInt64, out_r0: Int, 
     var status = OK
     try:
         fail_context()
-        var v_value = p[].t_expr.ptr(a_value)[].copy()
         var recv = p[].t_subset.ptr(self_h)
+        var v_value = p[].t_expr.ptr(a_value)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].abstract(v_value)
         store(out_r0, p[].put_expr(r^))
@@ -519,8 +560,8 @@ def jd_subset_represent(s: UInt64, self_h: UInt64, a_value: UInt64, out_r0: Int,
     var status = OK
     try:
         fail_context()
-        var v_value = p[].t_expr.ptr(a_value)[].copy()
         var recv = p[].t_subset.ptr(self_h)
+        var v_value = p[].t_expr.ptr(a_value)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].represent(v_value)
         store(out_r0, p[].put_expr(r^))
@@ -542,12 +583,12 @@ def jd_subset_builder_type_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_subset_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var l_sort = List[Class]()
         for h in words(a_sort_p, max(a_sort_n, 0)):
             l_sort.append(p[].t_class.ptr(h)[].copy())
         var v_sort = l_sort^
-        var recv = p[].t_subset_builder.ptr(self_h)
         p[].t_type_expr.reserve(1)
         var r = recv[].type_var(v_name, v_sort)
         store(out_r0, p[].put_type_expr(r^))
@@ -569,9 +610,9 @@ def jd_subset_builder_bound_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_subset_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_subset_builder.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].bound_var(v_name, v_kind)
         store(out_r0, p[].put_expr(r^))
@@ -593,11 +634,11 @@ def jd_subset_builder_finish(s: UInt64, self_h: UInt64, a_predicate: UInt64, a_i
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_subset_builder.ptr(self_h)
         var v_predicate = p[].t_expr.ptr(a_predicate)[].copy()
         var v_inhabited = p[].t_fact.ptr(a_inhabited)[].copy()
         var v_abs_name = opt_text(a_abs_name_p, a_abs_name_n)
         var v_rep_name = opt_text(a_rep_name_p, a_rep_name_n)
-        var recv = p[].t_subset_builder.ptr(self_h)
         p[].t_subset.reserve(1)
         var r = recv[].finish(v_predicate, v_inhabited, v_abs_name, v_rep_name)
         store(out_r0, p[].put_subset(r^))
@@ -664,8 +705,16 @@ def jd_suggestion_type_args(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: 
         p[].t_type_expr.reserve(LIST_RESERVE)
         var r = recv[].type_args()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_type_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_type_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -689,8 +738,16 @@ def jd_suggestion_terms(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int,
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].terms()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -714,8 +771,16 @@ def jd_suggestion_premises(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: I
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].premises()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -735,8 +800,8 @@ def jd_tactic_then(s: UInt64, self_h: UInt64, a_next: UInt64, out_r0: Int, err: 
     var status = OK
     try:
         fail_context()
-        var v_next = p[].t_tactic.ptr(a_next)[].copy()
         var recv = p[].t_tactic.ptr(self_h)
+        var v_next = p[].t_tactic.ptr(a_next)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].then(v_next)
         store(out_r0, p[].put_tactic(r^))
@@ -758,8 +823,8 @@ def jd_tactic_or_else(s: UInt64, self_h: UInt64, a_alternative: UInt64, out_r0: 
     var status = OK
     try:
         fail_context()
-        var v_alternative = p[].t_tactic.ptr(a_alternative)[].copy()
         var recv = p[].t_tactic.ptr(self_h)
+        var v_alternative = p[].t_tactic.ptr(a_alternative)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].or_else(v_alternative)
         store(out_r0, p[].put_tactic(r^))
@@ -781,8 +846,8 @@ def jd_tactic_repeat(s: UInt64, self_h: UInt64, a_max_steps: Int, out_r0: Int, e
     var status = OK
     try:
         fail_context()
-        var v_max_steps = a_max_steps
         var recv = p[].t_tactic.ptr(self_h)
+        var v_max_steps = a_max_steps
         p[].t_tactic.reserve(1)
         var r = recv[].repeat(v_max_steps)
         store(out_r0, p[].put_tactic(r^))

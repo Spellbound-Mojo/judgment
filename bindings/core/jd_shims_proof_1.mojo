@@ -27,8 +27,8 @@ def jd_proof_exact_step(s: UInt64, self_h: UInt64, a_fact: UInt64, err: Int) abi
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         recv[].exact(v_fact)
     except f:
         status = report(f, err, s)
@@ -46,8 +46,8 @@ def jd_proof_exact_fact(s: UInt64, self_h: UInt64, a_fact: UInt64, err: Int) abi
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         recv[].exact(v_fact)
     except f:
         status = report(f, err, s)
@@ -106,8 +106,8 @@ def jd_proof_finish_step(s: UInt64, self_h: UInt64, a_fact: UInt64, out_r0: Int,
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].finish(v_fact)
         store(out_r0, p[].put_step(r^))
@@ -129,8 +129,8 @@ def jd_proof_finish_fact(s: UInt64, self_h: UInt64, a_fact: UInt64, out_r0: Int,
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].finish(v_fact)
         store(out_r0, p[].put_step(r^))
@@ -174,8 +174,8 @@ def jd_proof_fact_string(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_proof.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_step.reserve(1)
         var r = recv[].fact(v_name)
         store(out_r0, p[].put_step(r^))
@@ -197,8 +197,8 @@ def jd_proof_variable(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, o
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_proof.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_expr.reserve(1)
         var r = recv[].variable(v_name)
         store(out_r0, p[].put_expr(r^))
@@ -242,9 +242,9 @@ def jd_proof_false_elim(s: UInt64, self_h: UInt64, a_contradiction: UInt64, a_ta
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_contradiction = p[].t_step.ptr(a_contradiction)[].copy()
         var v_target = p[].t_expr.ptr(a_target)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].false_elim(v_contradiction, v_target)
         store(out_r0, p[].put_step(r^))
@@ -266,9 +266,9 @@ def jd_proof_contradiction(s: UInt64, self_h: UInt64, a_negative: UInt64, a_posi
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_negative = p[].t_step.ptr(a_negative)[].copy()
         var v_positive = p[].t_step.ptr(a_positive)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].contradiction(v_negative, v_positive)
         store(out_r0, p[].put_step(r^))
@@ -290,8 +290,8 @@ def jd_proof_refl(s: UInt64, self_h: UInt64, a_expression: UInt64, out_r0: Int, 
     var status = OK
     try:
         fail_context()
-        var v_expression = p[].t_expr.ptr(a_expression)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_expression = p[].t_expr.ptr(a_expression)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].refl(v_expression)
         store(out_r0, p[].put_step(r^))
@@ -357,8 +357,8 @@ def jd_proof_transform(s: UInt64, self_h: UInt64, a_expression: UInt64, out_r0: 
     var status = OK
     try:
         fail_context()
-        var v_expression = p[].t_expr.ptr(a_expression)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_expression = p[].t_expr.ptr(a_expression)[].copy()
         p[].t_transformation.reserve(1)
         var r = recv[].transform(v_expression)
         store(out_r0, p[].put_transformation(r^))
@@ -380,8 +380,8 @@ def jd_proof_calc(s: UInt64, self_h: UInt64, a_start: UInt64, out_r0: Int, err: 
     var status = OK
     try:
         fail_context()
-        var v_start = p[].t_expr.ptr(a_start)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_start = p[].t_expr.ptr(a_start)[].copy()
         p[].t_calculation.reserve(1)
         var r = recv[].calc(v_start)
         store(out_r0, p[].put_calculation(r^))
@@ -424,12 +424,12 @@ def jd_proof_change(s: UInt64, self_h: UInt64, a_target: UInt64, a_unfold_p: Int
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_target = p[].t_expr.ptr(a_target)[].copy()
         var l_unfold = List[Definition]()
         for h in words(a_unfold_p, max(a_unfold_n, 0)):
             l_unfold.append(p[].t_definition.ptr(h)[].copy())
         var v_unfold = l_unfold^
-        var recv = p[].t_proof.ptr(self_h)
         recv[].change(v_target, v_unfold)
     except f:
         status = report(f, err, s)
@@ -447,8 +447,8 @@ def jd_proof_unfold_definition(s: UInt64, self_h: UInt64, a_definition: UInt64, 
     var status = OK
     try:
         fail_context()
-        var v_definition = p[].t_definition.ptr(a_definition)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_definition = p[].t_definition.ptr(a_definition)[].copy()
         recv[].unfold(v_definition)
     except f:
         status = report(f, err, s)
@@ -466,8 +466,8 @@ def jd_proof_unfold_expr(s: UInt64, self_h: UInt64, a_symbol: UInt64, err: Int) 
     var status = OK
     try:
         fail_context()
-        var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         recv[].unfold(v_symbol)
     except f:
         status = report(f, err, s)
@@ -539,9 +539,9 @@ def jd_proof_admit(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_re
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_reason = text(a_reason_p, a_reason_n)
-        var recv = p[].t_proof.ptr(self_h)
         recv[].admit(v_name, v_reason)
     except f:
         status = report(f, err, s)
@@ -560,8 +560,8 @@ def jd_proof_refine(s: UInt64, self_h: UInt64, a_plan: UInt64, out_r0: Int, err:
     var status = OK
     try:
         fail_context()
-        var v_plan = p[].t_proof_recipe.ptr(a_plan)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_plan = p[].t_proof_recipe.ptr(a_plan)[].copy()
         p[].t_refinement.reserve(1)
         var r = recv[].refine(v_plan)
         store(out_r0, p[].put_refinement(r^))

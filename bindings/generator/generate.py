@@ -485,8 +485,11 @@ class Result:
             self.marshal = 'session'
         elif own in ('copyable', 'movable', 'data'):
             self.c = [(o, 'Int')]
-            put = f'arena_put_{snake(t)}({{v}}^)' if own == 'data' else f'p[].put_{snake(t)}({{v}}^)'
-            self.core = [f'store({o}, {put})']
+            if own == 'data':
+                s = snake(t)
+                self.core = [f'var h{i} = arena_put_{s}({{v}}^, True)', f'a_res_{s} -= 1', f'store({o}, h{i})']
+            else:
+                self.core = [f'store({o}, p[].put_{snake(t)}({{v}}^))']
             self.reserve = [(t, 1)]
             self.cdecl = [f'var {r}: UInt64 = 0']
             self.couts = [f'Int(Pointer(to={r}))']
@@ -495,8 +498,13 @@ class Result:
         elif base == 'Optional' and len(gen) == 1 and T.own(gen[0]) in ('copyable', 'data', 'movable'):
             e = gen[0]
             self.c = [(o, 'Int')]
-            put = f'arena_put_{snake(e)}' if T.own(e) == 'data' else f'p[].put_{snake(e)}'
-            self.core = [f'if {{v}}:', f'    store({o}, {put}({{v}}.take()))', 'else:', f'    store({o}, UInt64(0))']
+            if T.own(e) == 'data':
+                s = snake(e)
+                self.core = [f'if {{v}}:', f'    var h{i} = arena_put_{s}({{v}}.take(), True)', f'    a_res_{s} -= 1',
+                             f'    store({o}, h{i})', 'else:', f'    store({o}, UInt64(0))']
+            else:
+                self.core = [f'if {{v}}:', f'    store({o}, p[].put_{snake(e)}({{v}}.take()))', 'else:',
+                             f'    store({o}, UInt64(0))']
             self.reserve = [(e, 1)]
             self.cdecl = [f'var {r}: UInt64 = 0']
             self.couts = [f'Int(Pointer(to={r}))']
@@ -528,12 +536,24 @@ class Result:
         elif base == 'List' and len(gen) == 1 and T.own(gen[0]) in ('copyable', 'movable', 'data'):
             e = gen[0]
             self.c = [(f'{o}_p', 'Int'), (f'{o}_n', 'Int')]
-            put = f'arena_put_{snake(e)}' if T.own(e) == 'data' else f'p[].put_{snake(e)}'
-            if T.own(e) == 'movable':
-                self.core = [f'var w{i} = List[UInt64]()', f'{{v}}.reverse()', f'while len({{v}}):',
-                             f'    w{i}.append({put}({{v}}.pop()))', f'give_words(w{i}, {o}_p, {o}_n)']
+            s = snake(e)
+            if T.own(e) == 'data':
+                self.core = [f'var w{i} = List[UInt64]()', 'try:', f'    for x in {{v}}:',
+                             f'        var fr = a_res_{s} > 0', f'        var h = arena_put_{s}(x.copy(), fr)',
+                             f'        if fr:', f'            a_res_{s} -= 1', f'        w{i}.append(h)',
+                             'except f:', f'    for h in w{i}:', '        arena_release_handle(h)', '    raise f^',
+                             f'give_words(w{i}, {o}_p, {o}_n)']
+            elif T.own(e) == 'movable':
+                self.core = [f'var w{i} = List[UInt64]()', f'{{v}}.reverse()', 'try:', f'    while len({{v}}):',
+                             f'        w{i}.append(p[].put_{s}({{v}}.pop()))',
+                             'except f:', f'    for h in w{i}:', '        try:', '            p[].release(h)',
+                             '        except:', '            pass', '    raise f^',
+                             f'give_words(w{i}, {o}_p, {o}_n)']
             else:
-                self.core = [f'var w{i} = List[UInt64]()', f'for x in {{v}}:', f'    w{i}.append({put}(x.copy()))',
+                self.core = [f'var w{i} = List[UInt64]()', 'try:', f'    for x in {{v}}:',
+                             f'        w{i}.append(p[].put_{s}(x.copy()))',
+                             'except f:', f'    for h in w{i}:', '        try:', '            p[].release(h)',
+                             '        except:', '            pass', '    raise f^',
                              f'give_words(w{i}, {o}_p, {o}_n)']
             self.reserve = [(e, 'LIST_RESERVE')]
             self.cdecl = [f'var {r}_p = 0', f'var {r}_n = 0']
@@ -556,9 +576,11 @@ class Result:
             self.handles = T.values.handles(t)
             data_handles = T.values.data_handles(t)
             if self.handles or data_handles:
-                self.core = [f'var w{i} = Writer()', 'try:', f'    enc_{mangle(t)}(w{i}, {{v}}, pa)',
-                             'except f:', f'    rollback_writer(w{i}, pa)', '    raise f^',
-                             f'w{i}.give({o}_p, {o}_n)']
+                seed = [f'w{i}.set_data_reserve(K_{snake(h).upper()}, a_res_{snake(h)})' for h in data_handles]
+                sync = [f'a_res_{snake(h)} = w{i}.remaining_data_reserve(K_{snake(h).upper()})' for h in data_handles]
+                self.core = ([f'var w{i} = Writer()'] + seed + ['try:', f'    enc_{mangle(t)}(w{i}, {{v}}, pa)',
+                             'except f:'] + ['    ' + l for l in sync] + [f'    rollback_writer(w{i}, pa)', '    raise f^']
+                             + sync + [f'w{i}.give({o}_p, {o}_n)'])
             else:
                 self.core = [f'var w{i} = Writer()', f'enc_{mangle(t)}(w{i}, {{v}}, pa)', f'w{i}.give({o}_p, {o}_n)']
             self.reserve = [(h, 'LIST_RESERVE') for h in self.handles + data_handles]
@@ -781,13 +803,21 @@ class Binding:
         lines = ['@export', f'def {self.cname}({", ".join(f"{n}: {t}" for n, t in self.c_params())}) abi("C") -> Int32:',
                  f'    """`{self.signature()}`."""']
         body = []
-        for a in self.args:
-            body += a.core
         recv_shared = (self.recv_own == 'object' and bool(T.info[self.owner].get('shared'))
                        and self.recv.get('convention') != 'mut' and not self.exclusive_call)
         if self.recv and self.recv_own in ('copyable', 'movable'):
             body.append(f'var recv = p[].{T.table(self.owner)}.ptr(self_h)')
-        elif self.recv and self.recv_own == 'data':
+            for a in self.args:
+                if getattr(a, 'session_match', False):
+                    body += [f'if a_{a.name} != s:',
+                             f'    var chk_{a.name} = open_session(a_{a.name})',
+                             f'    if chk_{a.name} <= 0:',
+                             f'        raise Fail(Int32(-chk_{a.name}), "the argument session")',
+                             f'    leave(a_{a.name})',
+                             '    raise Fail.lib(LIB_WRONG_KERNEL, "another session\'s handle")']
+        for a in self.args:
+            body += a.core
+        if self.recv and self.recv_own == 'data':
             body.append(f'var recv = arena_get_{snake(self.owner)}(self_h)')
         elif self.recv and self.recv_own == 'object':
             claim_fn = f'obj_claim_shared_{snake(self.owner)}' if recv_shared else f'obj_claim_{snake(self.owner)}'
@@ -911,14 +941,6 @@ class Binding:
                     f'            raise Fail(Int32(-c_{a.name}), "the argument session")',
                     f'        var v_{a.name} = Pointer[Box, MutAnyOrigin](unsafe_from_address=c_{a.name})']
         out.append('        fail_context()')
-        for a in self.args:
-            if getattr(a, 'session_match', False):
-                out += [f'        if a_{a.name} != s:',
-                        f'            var chk_{a.name} = open_session(a_{a.name})',
-                        f'            if chk_{a.name} <= 0:',
-                        f'                raise Fail(Int32(-chk_{a.name}), "the argument session")',
-                        f'            leave(a_{a.name})',
-                        '            raise Fail.lib(LIB_WRONG_KERNEL, "another session\'s handle")']
         out += ['        ' + l for l in body]
         out.append('    except f:')
         if self.two_sessions:
@@ -1499,8 +1521,9 @@ def emit_core(types, names, bound, build_hash, parts_rule):
                     '    var a = arena()', '    _arena_lock(a)', '    try:', f'        var v = a[].{t}.ptr(h)[].copy()',
                     '        a[].lock.store(0)', '        return v^', '    except f:', '        a[].lock.store(0)', '        raise f^', '']
         out += ['',
-                f'def arena_put_{snake(n)}(var v: {n}) raises Fail -> UInt64:',
-                '    var a = arena()', '    _arena_lock(a)', '    try:', '        var serial = a[].serials.take()', f'        var h = a[].{t}.put(v^, serial, True)',
+                f'def arena_put_{snake(n)}(var v: {n}, from_reserve: Bool = False) raises Fail -> UInt64:',
+                '    var a = arena()', '    _arena_lock(a)', '    try:', '        var serial = a[].serials.take()',
+                f'        var h = a[].{t}.put_arena(v^, serial, from_reserve)',
                 '        a[].lock.store(0)', '        return h', '    except f:', '        a[].lock.store(0)', '        raise f^',
                 '', '',
                 f'def arena_reserve_{snake(n)}(n: Int) raises Fail:',

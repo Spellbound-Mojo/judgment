@@ -27,7 +27,9 @@ def jd_stop_signal_new(out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_stop_signal(1)
         a_res_stop_signal += 1
         var r = StopSignal()
-        store(out_r0, arena_put_stop_signal(r^))
+        var h0 = arena_put_stop_signal(r^, True)
+        a_res_stop_signal -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_stop_signal(a_res_stop_signal)

@@ -28,8 +28,8 @@ def jd_tactics_exact_step(s: UInt64, self_h: UInt64, a_fact: UInt64, out_r0: Int
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         var recv = p[].t_tactics.ptr(self_h)
+        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].exact(v_fact)
         store(out_r0, p[].put_tactic(r^))
@@ -51,8 +51,8 @@ def jd_tactics_exact_fact(s: UInt64, self_h: UInt64, a_fact: UInt64, out_r0: Int
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         var recv = p[].t_tactics.ptr(self_h)
+        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].exact(v_fact)
         store(out_r0, p[].put_tactic(r^))
@@ -74,8 +74,8 @@ def jd_tactics_exact_string(s: UInt64, self_h: UInt64, a_premise_p: Int, a_premi
     var status = OK
     try:
         fail_context()
-        var v_premise = text(a_premise_p, a_premise_n)
         var recv = p[].t_tactics.ptr(self_h)
+        var v_premise = text(a_premise_p, a_premise_n)
         p[].t_tactic.reserve(1)
         var r = recv[].exact(v_premise)
         store(out_r0, p[].put_tactic(r^))
@@ -97,6 +97,7 @@ def jd_tactics_apply_fact_list_type_expr_list_expr_list_step(s: UInt64, self_h: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_theorem = p[].t_fact.ptr(a_theorem)[].copy()
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -110,7 +111,6 @@ def jd_tactics_apply_fact_list_type_expr_list_expr_list_step(s: UInt64, self_h: 
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].apply(v_theorem, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_tactic(r^))
@@ -132,6 +132,7 @@ def jd_tactics_apply_step_list_type_expr_list_expr_list_step(s: UInt64, self_h: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_theorem = p[].t_step.ptr(a_theorem)[].copy()
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -145,7 +146,6 @@ def jd_tactics_apply_step_list_type_expr_list_expr_list_step(s: UInt64, self_h: 
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].apply(v_theorem, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_tactic(r^))
@@ -167,6 +167,7 @@ def jd_tactics_apply_string_list_type_expr_list_expr_list_step(s: UInt64, self_h
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_premise = text(a_premise_p, a_premise_n)
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -180,7 +181,6 @@ def jd_tactics_apply_string_list_type_expr_list_expr_list_step(s: UInt64, self_h
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].apply(v_premise, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_tactic(r^))
@@ -246,9 +246,9 @@ def jd_tactics_intro(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_fresh = a_fresh != 0
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].intro(v_name, v_fresh)
         store(out_r0, p[].put_tactic(r^))
@@ -358,8 +358,8 @@ def jd_tactics_rw_step(s: UInt64, self_h: UInt64, a_equality: UInt64, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_equality = p[].t_step.ptr(a_equality)[].copy()
         var recv = p[].t_tactics.ptr(self_h)
+        var v_equality = p[].t_step.ptr(a_equality)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].rw(v_equality)
         store(out_r0, p[].put_tactic(r^))
@@ -381,8 +381,8 @@ def jd_tactics_rw_fact(s: UInt64, self_h: UInt64, a_equality: UInt64, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_equality = p[].t_fact.ptr(a_equality)[].copy()
         var recv = p[].t_tactics.ptr(self_h)
+        var v_equality = p[].t_fact.ptr(a_equality)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].rw(v_equality)
         store(out_r0, p[].put_tactic(r^))
@@ -404,8 +404,8 @@ def jd_tactics_rw_string(s: UInt64, self_h: UInt64, a_premise_p: Int, a_premise_
     var status = OK
     try:
         fail_context()
-        var v_premise = text(a_premise_p, a_premise_n)
         var recv = p[].t_tactics.ptr(self_h)
+        var v_premise = text(a_premise_p, a_premise_n)
         p[].t_tactic.reserve(1)
         var r = recv[].rw(v_premise)
         store(out_r0, p[].put_tactic(r^))
@@ -427,9 +427,9 @@ def jd_tactics_intro_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_fresh = a_fresh != 0
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].intro_var(v_name, v_fresh)
         store(out_r0, p[].put_tactic(r^))
@@ -451,8 +451,8 @@ def jd_tactics_witness_expr(s: UInt64, self_h: UInt64, a_value: UInt64, out_r0: 
     var status = OK
     try:
         fail_context()
-        var v_value = p[].t_expr.ptr(a_value)[].copy()
         var recv = p[].t_tactics.ptr(self_h)
+        var v_value = p[].t_expr.ptr(a_value)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].witness(v_value)
         store(out_r0, p[].put_tactic(r^))
@@ -474,8 +474,8 @@ def jd_tactics_witness_string(s: UInt64, self_h: UInt64, a_variable_p: Int, a_va
     var status = OK
     try:
         fail_context()
-        var v_variable = text(a_variable_p, a_variable_n)
         var recv = p[].t_tactics.ptr(self_h)
+        var v_variable = text(a_variable_p, a_variable_n)
         p[].t_tactic.reserve(1)
         var r = recv[].witness(v_variable)
         store(out_r0, p[].put_tactic(r^))
@@ -497,10 +497,10 @@ def jd_tactics_cases_step_string_string(s: UInt64, self_h: UInt64, a_disjunction
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_disjunction = p[].t_step.ptr(a_disjunction)[].copy()
         var v_left_name = text(a_left_name_p, a_left_name_n)
         var v_right_name = text(a_right_name_p, a_right_name_n)
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].cases(v_disjunction, v_left_name, v_right_name)
         store(out_r0, p[].put_tactic(r^))
@@ -522,10 +522,10 @@ def jd_tactics_cases_string_string_string(s: UInt64, self_h: UInt64, a_premise_p
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_premise = text(a_premise_p, a_premise_n)
         var v_left_name = text(a_left_name_p, a_left_name_n)
         var v_right_name = text(a_right_name_p, a_right_name_n)
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].cases(v_premise, v_left_name, v_right_name)
         store(out_r0, p[].put_tactic(r^))
@@ -547,11 +547,11 @@ def jd_tactics_obtain_step_string_string_bool(s: UInt64, self_h: UInt64, a_exist
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_existence = p[].t_step.ptr(a_existence)[].copy()
         var v_name = text(a_name_p, a_name_n)
         var v_property = text(a_property_p, a_property_n)
         var v_fresh = a_fresh != 0
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].obtain(v_existence, v_name, v_property, v_fresh)
         store(out_r0, p[].put_tactic(r^))
@@ -573,11 +573,11 @@ def jd_tactics_obtain_string_string_string_bool(s: UInt64, self_h: UInt64, a_pre
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_premise = text(a_premise_p, a_premise_n)
         var v_name = text(a_name_p, a_name_n)
         var v_property = text(a_property_p, a_property_n)
         var v_fresh = a_fresh != 0
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].obtain(v_premise, v_name, v_property, v_fresh)
         store(out_r0, p[].put_tactic(r^))
@@ -599,9 +599,9 @@ def jd_tactics_have(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_p
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_proposition = p[].t_expr.ptr(a_proposition)[].copy()
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].have(v_name, v_proposition)
         store(out_r0, p[].put_tactic(r^))
@@ -623,9 +623,9 @@ def jd_tactics_define(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_body = p[].t_expr.ptr(a_body)[].copy()
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].define(v_name, v_body)
         store(out_r0, p[].put_tactic(r^))
@@ -647,12 +647,12 @@ def jd_tactics_change(s: UInt64, self_h: UInt64, a_target: UInt64, a_unfold_p: I
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_tactics.ptr(self_h)
         var v_target = p[].t_expr.ptr(a_target)[].copy()
         var l_unfold = List[Definition]()
         for h in words(a_unfold_p, max(a_unfold_n, 0)):
             l_unfold.append(p[].t_definition.ptr(h)[].copy())
         var v_unfold = l_unfold^
-        var recv = p[].t_tactics.ptr(self_h)
         p[].t_tactic.reserve(1)
         var r = recv[].change(v_target, v_unfold)
         store(out_r0, p[].put_tactic(r^))
@@ -674,8 +674,8 @@ def jd_tactics_unfold_definition(s: UInt64, self_h: UInt64, a_definition: UInt64
     var status = OK
     try:
         fail_context()
-        var v_definition = p[].t_definition.ptr(a_definition)[].copy()
         var recv = p[].t_tactics.ptr(self_h)
+        var v_definition = p[].t_definition.ptr(a_definition)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].unfold(v_definition)
         store(out_r0, p[].put_tactic(r^))
@@ -697,8 +697,8 @@ def jd_tactics_unfold_expr(s: UInt64, self_h: UInt64, a_symbol: UInt64, out_r0: 
     var status = OK
     try:
         fail_context()
-        var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         var recv = p[].t_tactics.ptr(self_h)
+        var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].unfold(v_symbol)
         store(out_r0, p[].put_tactic(r^))
@@ -720,8 +720,8 @@ def jd_tactics_refine(s: UInt64, self_h: UInt64, a_plan: UInt64, out_r0: Int, er
     var status = OK
     try:
         fail_context()
-        var v_plan = p[].t_proof_recipe.ptr(a_plan)[].copy()
         var recv = p[].t_tactics.ptr(self_h)
+        var v_plan = p[].t_proof_recipe.ptr(a_plan)[].copy()
         p[].t_tactic.reserve(1)
         var r = recv[].refine(v_plan)
         store(out_r0, p[].put_tactic(r^))
@@ -765,8 +765,8 @@ def jd_theory_snapshot_fact(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: 
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_theory_snapshot.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_fact.reserve(1)
         var r = recv[].fact(v_name)
         store(out_r0, p[].put_fact(r^))
@@ -788,8 +788,8 @@ def jd_theory_snapshot_theorem_string(s: UInt64, self_h: UInt64, a_name_p: Int, 
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_theory_snapshot.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_proof.reserve(1)
         var r = recv[].theorem(v_name)
         store(out_r0, p[].put_proof(r^))
@@ -811,9 +811,9 @@ def jd_theory_snapshot_theorem_string_expr(s: UInt64, self_h: UInt64, a_name_p: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_theory_snapshot.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_target = p[].t_expr.ptr(a_target)[].copy()
-        var recv = p[].t_theory_snapshot.ptr(self_h)
         p[].t_proof.reserve(1)
         var r = recv[].theorem(v_name, v_target)
         store(out_r0, p[].put_proof(r^))
@@ -853,6 +853,7 @@ def jd_transaction_commit(s: UInt64, self_h: UInt64, a_expressions_p: Int, a_exp
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_transaction.ptr(self_h)
         var l_expressions = List[Expr]()
         for h in words(a_expressions_p, max(a_expressions_n, 0)):
             l_expressions.append(p[].t_expr.ptr(h)[].copy())
@@ -885,7 +886,6 @@ def jd_transaction_commit(s: UInt64, self_h: UInt64, a_expressions_p: Int, a_exp
         for h in words(a_exprs_p, max(a_exprs_n, 0)):
             l_exprs.append(p[].t_expr.ptr(h)[].copy())
         var v_exprs = l_exprs^
-        var recv = p[].t_transaction.ptr(self_h)
         p[].t_retained.reserve(1)
         var r = recv[].commit(v_expressions, v_facts, v_types, v_definitions, v_subsets, v_steps, v_declarations, v_exprs)
         store(out_r0, p[].put_retained(r^))

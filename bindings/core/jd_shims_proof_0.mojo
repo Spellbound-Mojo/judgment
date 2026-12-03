@@ -28,12 +28,12 @@ def jd_proof_type_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var l_sort = List[Class]()
         for h in words(a_sort_p, max(a_sort_n, 0)):
             l_sort.append(p[].t_class.ptr(h)[].copy())
         var v_sort = l_sort^
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_type_expr.reserve(1)
         var r = recv[].type_var(v_name, v_sort)
         store(out_r0, p[].put_type_expr(r^))
@@ -55,9 +55,9 @@ def jd_proof_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_kind
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].var(v_name, v_kind)
         store(out_r0, p[].put_expr(r^))
@@ -79,9 +79,9 @@ def jd_proof_bound_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].bound_var(v_name, v_kind)
         store(out_r0, p[].put_expr(r^))
@@ -103,14 +103,22 @@ def jd_proof_vars(s: UInt64, self_h: UInt64, a_names_p: Int, a_names_n: Int, a_k
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_names = text(a_names_p, a_names_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].vars(v_names, v_kind)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -130,8 +138,8 @@ def jd_proof_prop(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, out_r
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_proof.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_expr.reserve(1)
         var r = recv[].prop(v_name)
         store(out_r0, p[].put_expr(r^))
@@ -153,13 +161,21 @@ def jd_proof_props(s: UInt64, self_h: UInt64, a_names_p: Int, a_names_n: Int, ou
     var status = OK
     try:
         fail_context()
-        var v_names = text(a_names_p, a_names_n)
         var recv = p[].t_proof.ptr(self_h)
+        var v_names = text(a_names_p, a_names_n)
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].props(v_names)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -178,8 +194,8 @@ def jd_proof_format_fact_step(s: UInt64, self_h: UInt64, a_fact: UInt64, out_r0_
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         var r = recv[].format_fact(v_fact)
         give_bytes(r, out_r0_p, out_r0_n)
     except f:
@@ -198,8 +214,8 @@ def jd_proof_format_fact_fact(s: UInt64, self_h: UInt64, a_fact: UInt64, out_r0_
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_fact = p[].t_fact.ptr(a_fact)[].copy()
         var r = recv[].format_fact(v_fact)
         give_bytes(r, out_r0_p, out_r0_n)
     except f:
@@ -219,9 +235,9 @@ def jd_proof_given(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_pr
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_proposition = p[].t_expr.ptr(a_proposition)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].given(v_name, v_proposition)
         store(out_r0, p[].put_step(r^))
@@ -242,8 +258,8 @@ def jd_proof_goal(s: UInt64, self_h: UInt64, a_target: UInt64, err: Int) abi("C"
     var status = OK
     try:
         fail_context()
-        var v_target = p[].t_expr.ptr(a_target)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_target = p[].t_expr.ptr(a_target)[].copy()
         recv[].goal(v_target)
     except f:
         status = report(f, err, s)
@@ -288,8 +304,16 @@ def jd_proof_obligations(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int
         p[].t_goal.reserve(LIST_RESERVE)
         var r = recv[].obligations()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_goal(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_goal(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -331,8 +355,8 @@ def jd_proof_select_string(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: I
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_proof.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_proof.reserve(1)
         var r = recv[].select(v_name)
         store(out_r0, p[].put_proof(r^))
@@ -354,8 +378,8 @@ def jd_proof_select_list_string(s: UInt64, self_h: UInt64, a_path_p: Int, a_path
     var status = OK
     try:
         fail_context()
-        var v_path = strings(a_path_p, a_path_n)
         var recv = p[].t_proof.ptr(self_h)
+        var v_path = strings(a_path_p, a_path_n)
         p[].t_proof.reserve(1)
         var r = recv[].select(v_path)
         store(out_r0, p[].put_proof(r^))
@@ -377,8 +401,8 @@ def jd_proof_select_goal(s: UInt64, self_h: UInt64, a_goal: UInt64, out_r0: Int,
     var status = OK
     try:
         fail_context()
-        var v_goal = p[].t_goal.ptr(a_goal)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_goal = p[].t_goal.ptr(a_goal)[].copy()
         p[].t_proof.reserve(1)
         var r = recv[].select(v_goal)
         store(out_r0, p[].put_proof(r^))
@@ -419,9 +443,9 @@ def jd_proof_intro(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_fr
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_fresh = a_fresh != 0
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].intro(v_name^, v_fresh)
         store(out_r0, p[].put_step(r^))
@@ -443,9 +467,9 @@ def jd_proof_intro_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_fresh = a_fresh != 0
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].intro_var(v_name^, v_fresh)
         store(out_r0, p[].put_expr(r^))
@@ -466,8 +490,8 @@ def jd_proof_witness(s: UInt64, self_h: UInt64, a_value: UInt64, err: Int) abi("
     var status = OK
     try:
         fail_context()
-        var v_value = p[].t_expr.ptr(a_value)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_value = p[].t_expr.ptr(a_value)[].copy()
         recv[].witness(v_value)
     except f:
         status = report(f, err, s)
@@ -491,8 +515,16 @@ def jd_proof_split(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err:
         var r = recv[].split()
         var w0 = List[UInt64]()
         r.reverse()
-        while len(r):
-            w0.append(p[].put_proof(r.pop()))
+        try:
+            while len(r):
+                w0.append(p[].put_proof(r.pop()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -548,8 +580,8 @@ def jd_proof_assume(s: UInt64, self_h: UInt64, a_proposition: UInt64, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_proposition = p[].t_expr.ptr(a_proposition)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_proposition = p[].t_expr.ptr(a_proposition)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].assume(v_proposition)
         store(out_r0, p[].put_step(r^))
@@ -571,8 +603,8 @@ def jd_proof_left(s: UInt64, self_h: UInt64, a_fact: UInt64, out_r0: Int, err: I
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].left(v_fact)
         store(out_r0, p[].put_step(r^))
@@ -594,8 +626,8 @@ def jd_proof_right(s: UInt64, self_h: UInt64, a_fact: UInt64, out_r0: Int, err: 
     var status = OK
     try:
         fail_context()
-        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_fact = p[].t_step.ptr(a_fact)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].right(v_fact)
         store(out_r0, p[].put_step(r^))
@@ -617,9 +649,9 @@ def jd_proof_conjoin(s: UInt64, self_h: UInt64, a_left: UInt64, a_right: UInt64,
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_left = p[].t_step.ptr(a_left)[].copy()
         var v_right = p[].t_step.ptr(a_right)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].conjoin(v_left, v_right)
         store(out_r0, p[].put_step(r^))

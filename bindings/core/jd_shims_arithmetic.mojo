@@ -28,11 +28,11 @@ def jd_arithmetic_integers(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: I
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_arithmetic.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_lt = p[].t_expr.ptr(a_lt)[].copy()
         var v_le = p[].t_expr.ptr(a_le)[].copy()
         var v_laws = p[].t_arithmetic_laws.ptr(a_laws)[].copy()
-        var recv = p[].t_arithmetic.ptr(self_h)
         p[].t_arithmetic.reserve(1)
         var r = recv[].integers(v_name, v_lt, v_le, v_laws)
         store(out_r0, p[].put_arithmetic(r^))
@@ -54,12 +54,12 @@ def jd_arithmetic_rationals(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_arithmetic.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_lt = p[].t_expr.ptr(a_lt)[].copy()
         var v_le = p[].t_expr.ptr(a_le)[].copy()
         var v_inv = p[].t_expr.ptr(a_inv)[].copy()
         var v_laws = p[].t_arithmetic_laws.ptr(a_laws)[].copy()
-        var recv = p[].t_arithmetic.ptr(self_h)
         p[].t_arithmetic.reserve(1)
         var r = recv[].rationals(v_name, v_lt, v_le, v_inv, v_laws)
         store(out_r0, p[].put_arithmetic(r^))
@@ -81,12 +81,12 @@ def jd_arithmetic_polynomials(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_arithmetic.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_base = p[].t_arithmetic.ptr(a_base)[].copy()
         var v_coeff = p[].t_expr.ptr(a_coeff)[].copy()
         var v_indet = p[].t_expr.ptr(a_indet)[].copy()
         var v_laws = p[].t_arithmetic_laws.ptr(a_laws)[].copy()
-        var recv = p[].t_arithmetic.ptr(self_h)
         p[].t_arithmetic.reserve(1)
         var r = recv[].polynomials(v_name, v_base, v_coeff, v_indet, v_laws)
         store(out_r0, p[].put_arithmetic(r^))
@@ -108,8 +108,8 @@ def jd_arithmetic_indeterminate(s: UInt64, self_h: UInt64, a_index: Int, out_r0:
     var status = OK
     try:
         fail_context()
-        var v_index = a_index
         var recv = p[].t_arithmetic.ptr(self_h)
+        var v_index = a_index
         p[].t_expr.reserve(1)
         var r = recv[].indeterminate(v_index)
         store(out_r0, p[].put_expr(r^))
@@ -132,11 +132,11 @@ def jd_arithmetic_polynomial(s: UInt64, self_h: UInt64, a_coefficients_p: Int, a
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_arithmetic.ptr(self_h)
         var r_coefficients = Reader(a_coefficients_p, a_coefficients_n)
         var v_coefficients = dec_List_Rational(r_coefficients, pa)
         r_coefficients.done()
         var v_variable = a_variable
-        var recv = p[].t_arithmetic.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].polynomial(v_coefficients, v_variable)
         store(out_r0, p[].put_expr(r^))
@@ -159,10 +159,10 @@ def jd_arithmetic_number_integer(s: UInt64, self_h: UInt64, a_value_p: Int, a_va
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_arithmetic.ptr(self_h)
         var r_value = Reader(a_value_p, a_value_n)
         var v_value = dec_Integer(r_value, pa)
         r_value.done()
-        var recv = p[].t_arithmetic.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].number(v_value)
         store(out_r0, p[].put_expr(r^))
@@ -184,8 +184,8 @@ def jd_arithmetic_number_string(s: UInt64, self_h: UInt64, a_text_p: Int, a_text
     var status = OK
     try:
         fail_context()
-        var v_text = text(a_text_p, a_text_n)
         var recv = p[].t_arithmetic.ptr(self_h)
+        var v_text = text(a_text_p, a_text_n)
         p[].t_expr.reserve(1)
         var r = recv[].number(v_text)
         store(out_r0, p[].put_expr(r^))
@@ -207,8 +207,8 @@ def jd_arithmetic_number_int(s: UInt64, self_h: UInt64, a_value: Int, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_value = a_value
         var recv = p[].t_arithmetic.ptr(self_h)
+        var v_value = a_value
         p[].t_expr.reserve(1)
         var r = recv[].number(v_value)
         store(out_r0, p[].put_expr(r^))
@@ -231,13 +231,13 @@ def jd_arithmetic_rational_integer_integer(s: UInt64, self_h: UInt64, a_numerato
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_arithmetic.ptr(self_h)
         var r_numerator = Reader(a_numerator_p, a_numerator_n)
         var v_numerator = dec_Integer(r_numerator, pa)
         r_numerator.done()
         var r_denominator = Reader(a_denominator_p, a_denominator_n)
         var v_denominator = dec_Integer(r_denominator, pa)
         r_denominator.done()
-        var recv = p[].t_arithmetic.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].rational(v_numerator, v_denominator)
         store(out_r0, p[].put_expr(r^))
@@ -259,9 +259,9 @@ def jd_arithmetic_rational_int_int(s: UInt64, self_h: UInt64, a_numerator: Int, 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_arithmetic.ptr(self_h)
         var v_numerator = a_numerator
         var v_denominator = a_denominator
-        var recv = p[].t_arithmetic.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].rational(v_numerator, v_denominator)
         store(out_r0, p[].put_expr(r^))
@@ -283,8 +283,8 @@ def jd_arithmetic_inverse(s: UInt64, self_h: UInt64, a_value: UInt64, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_value = p[].t_expr.ptr(a_value)[].copy()
         var recv = p[].t_arithmetic.ptr(self_h)
+        var v_value = p[].t_expr.ptr(a_value)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].inverse(v_value)
         store(out_r0, p[].put_expr(r^))
@@ -336,12 +336,12 @@ def jd_axiom_builder_type_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_axiom_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var l_sort = List[Class]()
         for h in words(a_sort_p, max(a_sort_n, 0)):
             l_sort.append(p[].t_class.ptr(h)[].copy())
         var v_sort = l_sort^
-        var recv = p[].t_axiom_builder.ptr(self_h)
         p[].t_type_expr.reserve(1)
         var r = recv[].type_var(v_name, v_sort)
         store(out_r0, p[].put_type_expr(r^))
@@ -363,9 +363,9 @@ def jd_axiom_builder_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_axiom_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_axiom_builder.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].var(v_name, v_kind)
         store(out_r0, p[].put_expr(r^))
@@ -387,14 +387,22 @@ def jd_axiom_builder_vars(s: UInt64, self_h: UInt64, a_names_p: Int, a_names_n: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_axiom_builder.ptr(self_h)
         var v_names = text(a_names_p, a_names_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_axiom_builder.ptr(self_h)
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].vars(v_names, v_kind)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -414,8 +422,8 @@ def jd_axiom_builder_prop(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: In
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_axiom_builder.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_expr.reserve(1)
         var r = recv[].prop(v_name)
         store(out_r0, p[].put_expr(r^))
@@ -437,13 +445,21 @@ def jd_axiom_builder_props(s: UInt64, self_h: UInt64, a_names_p: Int, a_names_n:
     var status = OK
     try:
         fail_context()
-        var v_names = text(a_names_p, a_names_n)
         var recv = p[].t_axiom_builder.ptr(self_h)
+        var v_names = text(a_names_p, a_names_n)
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].props(v_names)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -463,8 +479,8 @@ def jd_axiom_builder_finish(s: UInt64, self_h: UInt64, a_proposition: UInt64, ou
     var status = OK
     try:
         fail_context()
-        var v_proposition = p[].t_expr.ptr(a_proposition)[].copy()
         var recv = p[].t_axiom_builder.ptr(self_h)
+        var v_proposition = p[].t_expr.ptr(a_proposition)[].copy()
         p[].t_fact.reserve(1)
         var r = recv[].finish(v_proposition)
         store(out_r0, p[].put_fact(r^))
@@ -551,6 +567,7 @@ def jd_calculation_eq_expr_step_string_list_step(s: UInt64, self_h: UInt64, a_to
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_calculation.ptr(self_h)
         var v_to = p[].t_expr.ptr(a_to)[].copy()
         var v_using = p[].t_step.ptr(a_using)[].copy()
         var v_label = text(a_label_p, a_label_n)
@@ -558,7 +575,6 @@ def jd_calculation_eq_expr_step_string_list_step(s: UInt64, self_h: UInt64, a_to
         for h in words(a_premises_p, max(a_premises_n, 0)):
             l_premises.append(p[].t_step.ptr(h)[].copy())
         var v_premises = l_premises^
-        var recv = p[].t_calculation.ptr(self_h)
         recv[].eq(v_to, v_using, v_label, v_premises)
     except f:
         status = report(f, err, s)
@@ -576,6 +592,7 @@ def jd_calculation_eq_expr_fact_string_list_step(s: UInt64, self_h: UInt64, a_to
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_calculation.ptr(self_h)
         var v_to = p[].t_expr.ptr(a_to)[].copy()
         var v_using = p[].t_fact.ptr(a_using)[].copy()
         var v_label = text(a_label_p, a_label_n)
@@ -583,7 +600,6 @@ def jd_calculation_eq_expr_fact_string_list_step(s: UInt64, self_h: UInt64, a_to
         for h in words(a_premises_p, max(a_premises_n, 0)):
             l_premises.append(p[].t_step.ptr(h)[].copy())
         var v_premises = l_premises^
-        var recv = p[].t_calculation.ptr(self_h)
         recv[].eq(v_to, v_using, v_label, v_premises)
     except f:
         status = report(f, err, s)
@@ -601,13 +617,13 @@ def jd_calculation_change(s: UInt64, self_h: UInt64, a_to: UInt64, a_unfold_p: I
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_calculation.ptr(self_h)
         var v_to = p[].t_expr.ptr(a_to)[].copy()
         var l_unfold = List[Definition]()
         for h in words(a_unfold_p, max(a_unfold_n, 0)):
             l_unfold.append(p[].t_definition.ptr(h)[].copy())
         var v_unfold = l_unfold^
         var v_label = text(a_label_p, a_label_n)
-        var recv = p[].t_calculation.ptr(self_h)
         recv[].change(v_to, v_unfold, v_label)
     except f:
         status = report(f, err, s)
@@ -626,9 +642,9 @@ def jd_calculation_step(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int,
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_calculation.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_to = p[].t_expr.ptr(a_to)[].copy()
-        var recv = p[].t_calculation.ptr(self_h)
         p[].t_proof.reserve(1)
         var r = recv[].step(v_name, v_to)
         store(out_r0, p[].put_proof(r^))
@@ -654,8 +670,16 @@ def jd_calculation_obligations(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_
         p[].t_goal.reserve(LIST_RESERVE)
         var r = recv[].obligations()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_goal(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_goal(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -675,8 +699,8 @@ def jd_calculation_select_string(s: UInt64, self_h: UInt64, a_name_p: Int, a_nam
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_calculation.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_proof.reserve(1)
         var r = recv[].select(v_name)
         store(out_r0, p[].put_proof(r^))
@@ -698,8 +722,8 @@ def jd_calculation_select_list_string(s: UInt64, self_h: UInt64, a_path_p: Int, 
     var status = OK
     try:
         fail_context()
-        var v_path = strings(a_path_p, a_path_n)
         var recv = p[].t_calculation.ptr(self_h)
+        var v_path = strings(a_path_p, a_path_n)
         p[].t_proof.reserve(1)
         var r = recv[].select(v_path)
         store(out_r0, p[].put_proof(r^))
@@ -721,8 +745,8 @@ def jd_calculation_select_goal(s: UInt64, self_h: UInt64, a_goal: UInt64, out_r0
     var status = OK
     try:
         fail_context()
-        var v_goal = p[].t_goal.ptr(a_goal)[].copy()
         var recv = p[].t_calculation.ptr(self_h)
+        var v_goal = p[].t_goal.ptr(a_goal)[].copy()
         p[].t_proof.reserve(1)
         var r = recv[].select(v_goal)
         store(out_r0, p[].put_proof(r^))
@@ -809,7 +833,9 @@ def jd_candidate_new(a_path_p: Int, a_path_n: Int, a_revision: UInt64, a_tactic:
         arena_reserve_candidate(1)
         a_res_candidate += 1
         var r = Candidate(v_path, v_revision, v_tactic)
-        store(out_r0, arena_put_candidate(r^))
+        var h0 = arena_put_candidate(r^, True)
+        a_res_candidate -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_candidate(a_res_candidate)
@@ -855,7 +881,9 @@ def jd_candidate_tactic(self_h: UInt64, out_r0: Int, err: Int) abi("C") -> Int32
         arena_reserve_tactic_data(1)
         a_res_tactic_data += 1
         var r = recv.tactic()
-        store(out_r0, arena_put_tactic_data(r^))
+        var h0 = arena_put_tactic_data(r^, True)
+        a_res_tactic_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_tactic_data(a_res_tactic_data)

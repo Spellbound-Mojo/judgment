@@ -224,7 +224,10 @@ class Values:
             elif self.own(t) == 'copyable':
                 body = [f'w.note_session(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_{snake(t)}(v.copy()))']
             elif self.own(t) == 'data':
-                body = [f'w.note_data(arena_put_{snake(t)}(v.copy()))']
+                s = snake(t)
+                k = f'K_{s.upper()}'
+                body = [f'var _fr = w.has_data_reserve({k})', f'var _h = arena_put_{s}(v.copy(), _fr)',
+                        f'if _fr:', f'    w.consume_data_reserve({k})', 'w.note_data(_h)']
             elif base == 'Optional':
                 body = ['if v:', '    w.bool(True)', f'    enc_{mangle(gen[0])}(w, v.value(), p)', 'else:',
                         '    w.bool(False)']

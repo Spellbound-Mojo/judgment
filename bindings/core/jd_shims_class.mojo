@@ -47,8 +47,8 @@ def jd_class_membership(s: UInt64, self_h: UInt64, a_kind: UInt64, out_r0: Int, 
     var status = OK
     try:
         fail_context()
-        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
         var recv = p[].t_class.ptr(self_h)
+        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].membership(v_kind)
         store(out_r0, p[].put_expr(r^))
@@ -70,8 +70,8 @@ def jd_class_token(s: UInt64, self_h: UInt64, a_kind: UInt64, out_r0: Int, err: 
     var status = OK
     try:
         fail_context()
-        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
         var recv = p[].t_class.ptr(self_h)
+        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
         p[].t_expr.reserve(1)
         var r = recv[].token(v_kind)
         store(out_r0, p[].put_expr(r^))
@@ -137,8 +137,8 @@ def jd_class_definition_at(s: UInt64, self_h: UInt64, a_kind: UInt64, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
         var recv = p[].t_class.ptr(self_h)
+        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].definition_at(v_kind)
         store(out_r0, p[].put_step(r^))
@@ -204,8 +204,8 @@ def jd_class_builder_type_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_class_builder.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_type_expr.reserve(1)
         var r = recv[].type_var(v_name)
         store(out_r0, p[].put_type_expr(r^))
@@ -227,9 +227,9 @@ def jd_class_builder_bound_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_class_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_class_builder.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].bound_var(v_name, v_kind)
         store(out_r0, p[].put_expr(r^))
@@ -250,8 +250,8 @@ def jd_class_builder_superclass(s: UInt64, self_h: UInt64, a_class_: UInt64, err
     var status = OK
     try:
         fail_context()
-        var v_class_ = p[].t_class.ptr(a_class_)[].copy()
         var recv = p[].t_class_builder.ptr(self_h)
+        var v_class_ = p[].t_class.ptr(a_class_)[].copy()
         recv[].superclass(v_class_)
     except f:
         status = report(f, err, s)
@@ -270,9 +270,9 @@ def jd_class_builder_parameter(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_class_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
-        var recv = p[].t_class_builder.ptr(self_h)
         p[].t_constant.reserve(1)
         var r = recv[].parameter(v_name, v_kind)
         store(out_r0, p[].put_constant(r^))
@@ -294,8 +294,8 @@ def jd_class_builder_finish(s: UInt64, self_h: UInt64, a_axiom: UInt64, out_r0: 
     var status = OK
     try:
         fail_context()
-        var v_axiom = p[].t_expr.ptr(a_axiom)[].copy()
         var recv = p[].t_class_builder.ptr(self_h)
+        var v_axiom = p[].t_expr.ptr(a_axiom)[].copy()
         p[].t_class.reserve(1)
         var r = recv[].finish(v_axiom)
         store(out_r0, p[].put_class(r^))
@@ -317,11 +317,11 @@ def jd_constant_symbol(s: UInt64, self_h: UInt64, a_type_args_p: Int, a_type_arg
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_constant.ptr(self_h)
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
             l_type_args.append(p[].t_type_expr.ptr(h)[].copy())
         var v_type_args = l_type_args^
-        var recv = p[].t_constant.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].symbol(v_type_args)
         store(out_r0, p[].put_expr(r^))
@@ -362,12 +362,12 @@ def jd_constant_builder_type_var(s: UInt64, self_h: UInt64, a_name_p: Int, a_nam
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_constant_builder.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var l_sort = List[Class]()
         for h in words(a_sort_p, max(a_sort_n, 0)):
             l_sort.append(p[].t_class.ptr(h)[].copy())
         var v_sort = l_sort^
-        var recv = p[].t_constant_builder.ptr(self_h)
         p[].t_type_expr.reserve(1)
         var r = recv[].type_var(v_name, v_sort)
         store(out_r0, p[].put_type_expr(r^))
@@ -389,8 +389,8 @@ def jd_constant_builder_finish(s: UInt64, self_h: UInt64, a_kind: UInt64, out_r0
     var status = OK
     try:
         fail_context()
-        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
         var recv = p[].t_constant_builder.ptr(self_h)
+        var v_kind = p[].t_type_expr.ptr(a_kind)[].copy()
         p[].t_constant.reserve(1)
         var r = recv[].finish(v_kind)
         store(out_r0, p[].put_constant(r^))

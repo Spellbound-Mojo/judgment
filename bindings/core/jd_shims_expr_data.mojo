@@ -28,7 +28,9 @@ def jd_expr_data_name(a_name_p: Int, a_name_n: Int, out_r0: Int, err: Int) abi("
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.name(v_name)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -50,7 +52,9 @@ def jd_expr_data_app(a_function: UInt64, a_args_p: Int, a_args_n: Int, out_r0: I
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.app(v_function, v_args)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -70,7 +74,9 @@ def jd_expr_data_forall(a_variable_p: Int, a_variable_n: Int, a_type: UInt64, a_
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.forall(v_variable, v_type, v_body)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -90,7 +96,9 @@ def jd_expr_data_exists(a_variable_p: Int, a_variable_n: Int, a_type: UInt64, a_
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.exists(v_variable, v_type, v_body)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -110,7 +118,9 @@ def jd_expr_data_lambda(a_variable_p: Int, a_variable_n: Int, a_type: UInt64, a_
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.lambda_(v_variable, v_type, v_body)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -130,7 +140,9 @@ def jd_expr_data_infix(a_symbol_p: Int, a_symbol_n: Int, a_left: UInt64, a_right
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.infix(v_symbol, v_left, v_right)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -149,7 +161,9 @@ def jd_expr_data_prefix(a_symbol_p: Int, a_symbol_n: Int, a_operand: UInt64, out
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.prefix(v_symbol, v_operand)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -167,7 +181,9 @@ def jd_expr_data_integer(a_value: Int, out_r0: Int, err: Int) abi("C") -> Int32:
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.integer(v_value)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -186,7 +202,9 @@ def jd_expr_data_rational(a_numerator: Int, a_denominator: Int, out_r0: Int, err
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.rational(v_numerator, v_denominator)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -205,7 +223,9 @@ def jd_expr_data_power(a_base: UInt64, a_exponent: Int, out_r0: Int, err: Int) a
         arena_reserve_expr_data(1)
         a_res_expr_data += 1
         var r = ExprData.power(v_base, v_exponent)
-        store(out_r0, arena_put_expr_data(r^))
+        var h0 = arena_put_expr_data(r^, True)
+        a_res_expr_data -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     arena_unreserve_expr_data(a_res_expr_data)
@@ -323,8 +343,16 @@ def jd_fact_type_params(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int,
         p[].t_type_expr.reserve(LIST_RESERVE)
         var r = recv[].type_params()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_type_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_type_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -349,8 +377,17 @@ def jd_fact_dependencies(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n: Int
         a_res_dependency += LIST_RESERVE
         var r = recv[].dependencies()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(arena_put_dependency(x.copy()))
+        try:
+            for x in r:
+                var fr = a_res_dependency > 0
+                var h = arena_put_dependency(x.copy(), fr)
+                if fr:
+                    a_res_dependency -= 1
+                w0.append(h)
+        except f:
+            for h in w0:
+                arena_release_handle(h)
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -489,8 +526,8 @@ def jd_fact_format(s: UInt64, self_h: UInt64, a_details: UInt8, out_r0_p: Int, o
     var status = OK
     try:
         fail_context()
-        var v_details = a_details != 0
         var recv = p[].t_fact.ptr(self_h)
+        var v_details = a_details != 0
         var r = recv[].format(v_details)
         give_bytes(r, out_r0_p, out_r0_n)
     except f:
@@ -548,8 +585,8 @@ def jd_focus_under(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, out_
     var status = OK
     try:
         fail_context()
-        var v_name = text(a_name_p, a_name_n)
         var recv = p[].t_focus.ptr(self_h)
+        var v_name = text(a_name_p, a_name_n)
         p[].t_binder_focus.reserve(1)
         var r = recv[].under(v_name)
         store(out_r0, p[].put_binder_focus(r^))
@@ -571,9 +608,9 @@ def jd_focus_at(s: UInt64, self_h: UInt64, a_expression: UInt64, a_occurrence: I
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_focus.ptr(self_h)
         var v_expression = p[].t_expr.ptr(a_expression)[].copy()
         var v_occurrence = a_occurrence
-        var recv = p[].t_focus.ptr(self_h)
         p[].t_focus.reserve(1)
         var r = recv[].at(v_expression, v_occurrence)
         store(out_r0, p[].put_focus(r^))
@@ -595,13 +632,13 @@ def jd_focus_to_expr_step_list_step(s: UInt64, self_h: UInt64, a_replacement: UI
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_focus.ptr(self_h)
         var v_replacement = p[].t_expr.ptr(a_replacement)[].copy()
         var v_using = p[].t_step.ptr(a_using)[].copy()
         var l_premises = List[Step]()
         for h in words(a_premises_p, max(a_premises_n, 0)):
             l_premises.append(p[].t_step.ptr(h)[].copy())
         var v_premises = l_premises^
-        var recv = p[].t_focus.ptr(self_h)
         p[].t_focus.reserve(1)
         var r = recv[].to(v_replacement, v_using, v_premises)
         store(out_r0, p[].put_focus(r^))
@@ -623,13 +660,13 @@ def jd_focus_to_expr_fact_list_step(s: UInt64, self_h: UInt64, a_replacement: UI
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_focus.ptr(self_h)
         var v_replacement = p[].t_expr.ptr(a_replacement)[].copy()
         var v_using = p[].t_fact.ptr(a_using)[].copy()
         var l_premises = List[Step]()
         for h in words(a_premises_p, max(a_premises_n, 0)):
             l_premises.append(p[].t_step.ptr(h)[].copy())
         var v_premises = l_premises^
-        var recv = p[].t_focus.ptr(self_h)
         p[].t_focus.reserve(1)
         var r = recv[].to(v_replacement, v_using, v_premises)
         store(out_r0, p[].put_focus(r^))
@@ -651,6 +688,7 @@ def jd_focus_rw_step_bool_list_type_expr_list_expr_list_step(s: UInt64, self_h: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_focus.ptr(self_h)
         var v_rule = p[].t_step.ptr(a_rule)[].copy()
         var v_reverse = a_reverse != 0
         var l_type_args = List[TypeExpr]()
@@ -665,7 +703,6 @@ def jd_focus_rw_step_bool_list_type_expr_list_expr_list_step(s: UInt64, self_h: 
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_focus.ptr(self_h)
         p[].t_focus.reserve(1)
         var r = recv[].rw(v_rule, v_reverse, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_focus(r^))
@@ -687,6 +724,7 @@ def jd_focus_rw_fact_bool_list_type_expr_list_expr_list_step(s: UInt64, self_h: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_focus.ptr(self_h)
         var v_rule = p[].t_fact.ptr(a_rule)[].copy()
         var v_reverse = a_reverse != 0
         var l_type_args = List[TypeExpr]()
@@ -701,7 +739,6 @@ def jd_focus_rw_fact_bool_list_type_expr_list_expr_list_step(s: UInt64, self_h: 
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_focus.ptr(self_h)
         p[].t_focus.reserve(1)
         var r = recv[].rw(v_rule, v_reverse, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_focus(r^))
@@ -723,12 +760,12 @@ def jd_focus_change(s: UInt64, self_h: UInt64, a_replacement: UInt64, a_unfold_p
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_focus.ptr(self_h)
         var v_replacement = p[].t_expr.ptr(a_replacement)[].copy()
         var l_unfold = List[Definition]()
         for h in words(a_unfold_p, max(a_unfold_n, 0)):
             l_unfold.append(p[].t_definition.ptr(h)[].copy())
         var v_unfold = l_unfold^
-        var recv = p[].t_focus.ptr(self_h)
         p[].t_focus.reserve(1)
         var r = recv[].change(v_replacement, v_unfold)
         store(out_r0, p[].put_focus(r^))
@@ -750,9 +787,9 @@ def jd_focus_fold(s: UInt64, self_h: UInt64, a_symbol: UInt64, a_all: UInt8, out
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_focus.ptr(self_h)
         var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         var v_all = a_all != 0
-        var recv = p[].t_focus.ptr(self_h)
         p[].t_focus.reserve(1)
         var r = recv[].fold(v_symbol, v_all)
         store(out_r0, p[].put_focus(r^))
@@ -774,8 +811,8 @@ def jd_focus_unfold_expr(s: UInt64, self_h: UInt64, a_symbol: UInt64, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         var recv = p[].t_focus.ptr(self_h)
+        var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         p[].t_focus.reserve(1)
         var r = recv[].unfold(v_symbol)
         store(out_r0, p[].put_focus(r^))
@@ -797,8 +834,8 @@ def jd_focus_unfold_definition(s: UInt64, self_h: UInt64, a_definition: UInt64, 
     var status = OK
     try:
         fail_context()
-        var v_definition = p[].t_definition.ptr(a_definition)[].copy()
         var recv = p[].t_focus.ptr(self_h)
+        var v_definition = p[].t_definition.ptr(a_definition)[].copy()
         p[].t_focus.reserve(1)
         var r = recv[].unfold(v_definition)
         store(out_r0, p[].put_focus(r^))

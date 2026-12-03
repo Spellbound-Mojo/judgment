@@ -428,13 +428,28 @@ class AdversarialRegressions(unittest.TestCase):
             self.assertIn('a_session: UInt64', body, fn)
             self.assertIn('if a_session != s:', body, fn)
             self.assertIn('LIB_WRONG_KERNEL', body, fn)
+            # Receiver handle must be validated before the session match check (BAD_HANDLE precedes WRONG_KERNEL).
+            self.assertLess(body.index('p[].t_claim_table.ptr(self_h)'), body.index('if a_session != s:'), fn)
 
-    def test_value_handle_encoding_rolls_back_on_error(self):
+    def test_value_and_list_handle_encoding_rolls_back_on_error(self):
         inspect_shims = (ROOT / 'bindings' / 'core' / 'jd_shims_inspect.mojo').read_text()
         idx = inspect_shims.index('def jd_inspect_dag(')
         nxt = inspect_shims.find('\n@export\n', idx)
         body = inspect_shims[idx:nxt if nxt != -1 else len(inspect_shims)]
         self.assertIn('rollback_writer(w0, pa)', body)
+
+        step_shims = next(
+            p.read_text() for p in sorted((ROOT / 'bindings' / 'core').glob('jd_shims_*.mojo'))
+            if 'def jd_step_dependencies(' in p.read_text()
+        )
+        idx = step_shims.index('def jd_step_dependencies(')
+        nxt = step_shims.find('\n@export\n', idx)
+        body = step_shims[idx:nxt if nxt != -1 else len(step_shims)]
+        self.assertIn('arena_release_handle(h)', body)
+        self.assertIn('a_res_dependency -= 1', body)
+
+        core_types = (ROOT / 'bindings' / 'core' / 'jd_core_types.mojo').read_text()
+        self.assertIn('put_arena(v^, serial, from_reserve)', core_types)
 
 
 if __name__ == '__main__':

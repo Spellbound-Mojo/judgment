@@ -28,9 +28,9 @@ def jd_proof_have(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_pro
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_proposition = p[].t_expr.ptr(a_proposition)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_proof.reserve(1)
         var r = recv[].have(v_name, v_proposition)
         store(out_r0, p[].put_proof(r^))
@@ -52,10 +52,10 @@ def jd_proof_rewrite(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_at = p[].t_focus.ptr(a_at)[].copy()
         var v_to = p[].t_expr.ptr(a_to)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_proof.reserve(1)
         var r = recv[].rewrite(v_name, v_at, v_to)
         store(out_r0, p[].put_proof(r^))
@@ -77,9 +77,9 @@ def jd_proof_define(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, a_b
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_name = text(a_name_p, a_name_n)
         var v_body = p[].t_expr.ptr(a_body)[].copy()
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_expr.reserve(1)
         var r = recv[].define(v_name, v_body)
         store(out_r0, p[].put_expr(r^))
@@ -101,8 +101,8 @@ def jd_proof_defining_eq(s: UInt64, self_h: UInt64, a_symbol: UInt64, out_r0: In
     var status = OK
     try:
         fail_context()
-        var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_symbol = p[].t_expr.ptr(a_symbol)[].copy()
         p[].t_step.reserve(1)
         var r = recv[].defining_eq(v_symbol)
         store(out_r0, p[].put_step(r^))
@@ -124,16 +124,24 @@ def jd_proof_cases_step_string_string(s: UInt64, self_h: UInt64, a_disjunction: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_disjunction = p[].t_step.ptr(a_disjunction)[].copy()
         var v_left_name = text(a_left_name_p, a_left_name_n)
         var v_right_name = text(a_right_name_p, a_right_name_n)
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_proof.reserve(LIST_RESERVE)
         var r = recv[].cases(v_disjunction, v_left_name, v_right_name)
         var w0 = List[UInt64]()
         r.reverse()
-        while len(r):
-            w0.append(p[].put_proof(r.pop()))
+        try:
+            while len(r):
+                w0.append(p[].put_proof(r.pop()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -153,16 +161,24 @@ def jd_proof_cases_fact_string_string(s: UInt64, self_h: UInt64, a_disjunction: 
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_disjunction = p[].t_fact.ptr(a_disjunction)[].copy()
         var v_left_name = text(a_left_name_p, a_left_name_n)
         var v_right_name = text(a_right_name_p, a_right_name_n)
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_proof.reserve(LIST_RESERVE)
         var r = recv[].cases(v_disjunction, v_left_name, v_right_name)
         var w0 = List[UInt64]()
         r.reverse()
-        while len(r):
-            w0.append(p[].put_proof(r.pop()))
+        try:
+            while len(r):
+                w0.append(p[].put_proof(r.pop()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -183,11 +199,11 @@ def jd_proof_obtain_step_string_string_bool(s: UInt64, self_h: UInt64, a_existen
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_existence = p[].t_step.ptr(a_existence)[].copy()
         var v_name = text(a_name_p, a_name_n)
         var v_property = text(a_property_p, a_property_n)
         var v_fresh = a_fresh != 0
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_expr.reserve(1)
         p[].t_step.reserve(1)
         var r = recv[].obtain(v_existence, v_name^, v_property^, v_fresh)
@@ -215,11 +231,11 @@ def jd_proof_obtain_fact_string_string_bool(s: UInt64, self_h: UInt64, a_existen
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_existence = p[].t_fact.ptr(a_existence)[].copy()
         var v_name = text(a_name_p, a_name_n)
         var v_property = text(a_property_p, a_property_n)
         var v_fresh = a_fresh != 0
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_expr.reserve(1)
         p[].t_step.reserve(1)
         var r = recv[].obtain(v_existence, v_name^, v_property^, v_fresh)
@@ -246,6 +262,7 @@ def jd_proof_use_step_list_type_expr_list_expr_list_step(s: UInt64, self_h: UInt
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_theorem = p[].t_step.ptr(a_theorem)[].copy()
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -259,7 +276,6 @@ def jd_proof_use_step_list_type_expr_list_expr_list_step(s: UInt64, self_h: UInt
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].use(v_theorem, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_step(r^))
@@ -281,6 +297,7 @@ def jd_proof_use_fact_list_type_expr_list_expr_list_step(s: UInt64, self_h: UInt
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_theorem = p[].t_fact.ptr(a_theorem)[].copy()
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -294,7 +311,6 @@ def jd_proof_use_fact_list_type_expr_list_expr_list_step(s: UInt64, self_h: UInt
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_step.reserve(1)
         var r = recv[].use(v_theorem, v_type_args, v_terms, v_using)
         store(out_r0, p[].put_step(r^))
@@ -316,14 +332,22 @@ def jd_proof_suggest(s: UInt64, self_h: UInt64, a_prefix_p: Int, a_prefix_n: Int
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_prefix = text(a_prefix_p, a_prefix_n)
         var v_limit = a_limit
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_suggestion.reserve(LIST_RESERVE)
         var r = recv[].suggest(v_prefix, v_limit)
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_suggestion(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_suggestion(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -343,14 +367,22 @@ def jd_proof_apply_suggestion(s: UInt64, self_h: UInt64, a_suggestion: UInt64, o
     var status = OK
     try:
         fail_context()
-        var v_suggestion = p[].t_suggestion.ptr(a_suggestion)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_suggestion = p[].t_suggestion.ptr(a_suggestion)[].copy()
         p[].t_proof.reserve(LIST_RESERVE)
         var r = recv[].apply(v_suggestion)
         var w0 = List[UInt64]()
         r.reverse()
-        while len(r):
-            w0.append(p[].put_proof(r.pop()))
+        try:
+            while len(r):
+                w0.append(p[].put_proof(r.pop()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -370,6 +402,7 @@ def jd_proof_apply_fact_list_type_expr_list_expr_list_step(s: UInt64, self_h: UI
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_theorem = p[].t_fact.ptr(a_theorem)[].copy()
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -383,13 +416,20 @@ def jd_proof_apply_fact_list_type_expr_list_expr_list_step(s: UInt64, self_h: UI
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_proof.reserve(LIST_RESERVE)
         var r = recv[].apply(v_theorem, v_type_args, v_terms, v_using)
         var w0 = List[UInt64]()
         r.reverse()
-        while len(r):
-            w0.append(p[].put_proof(r.pop()))
+        try:
+            while len(r):
+                w0.append(p[].put_proof(r.pop()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -409,6 +449,7 @@ def jd_proof_apply_step_list_type_expr_list_expr_list_step(s: UInt64, self_h: UI
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_theorem = p[].t_step.ptr(a_theorem)[].copy()
         var l_type_args = List[TypeExpr]()
         for h in words(a_type_args_p, max(a_type_args_n, 0)):
@@ -422,13 +463,20 @@ def jd_proof_apply_step_list_type_expr_list_expr_list_step(s: UInt64, self_h: UI
         for h in words(a_using_p, max(a_using_n, 0)):
             l_using.append(p[].t_step.ptr(h)[].copy())
         var v_using = l_using^
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_proof.reserve(LIST_RESERVE)
         var r = recv[].apply(v_theorem, v_type_args, v_terms, v_using)
         var w0 = List[UInt64]()
         r.reverse()
-        while len(r):
-            w0.append(p[].put_proof(r.pop()))
+        try:
+            while len(r):
+                w0.append(p[].put_proof(r.pop()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -470,12 +518,14 @@ def jd_proof_by_tactic(s: UInt64, self_h: UInt64, a_tactic: UInt64, out_r0: Int,
     var status = OK
     try:
         fail_context()
-        var v_tactic = p[].t_tactic.ptr(a_tactic)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_tactic = p[].t_tactic.ptr(a_tactic)[].copy()
         arena_reserve_tactic_report(1)
         a_res_tactic_report += 1
         var r = recv[].by(v_tactic)
-        store(out_r0, arena_put_tactic_report(r^))
+        var h0 = arena_put_tactic_report(r^, True)
+        a_res_tactic_report -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err, s)
     arena_unreserve_tactic_report(a_res_tactic_report)
@@ -494,13 +544,15 @@ def jd_proof_by_tactic_uint64(s: UInt64, self_h: UInt64, a_tactic: UInt64, a_wor
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_tactic = p[].t_tactic.ptr(a_tactic)[].copy()
         var v_work = a_work
-        var recv = p[].t_proof.ptr(self_h)
         arena_reserve_tactic_report(1)
         a_res_tactic_report += 1
         var r = recv[].by(v_tactic, v_work)
-        store(out_r0, arena_put_tactic_report(r^))
+        var h0 = arena_put_tactic_report(r^, True)
+        a_res_tactic_report -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err, s)
     arena_unreserve_tactic_report(a_res_tactic_report)
@@ -519,12 +571,14 @@ def jd_proof_by_candidate(s: UInt64, self_h: UInt64, a_candidate: UInt64, out_r0
     var status = OK
     try:
         fail_context()
-        var v_candidate = arena_get_candidate(a_candidate)
         var recv = p[].t_proof.ptr(self_h)
+        var v_candidate = arena_get_candidate(a_candidate)
         arena_reserve_tactic_report(1)
         a_res_tactic_report += 1
         var r = recv[].by(v_candidate)
-        store(out_r0, arena_put_tactic_report(r^))
+        var h0 = arena_put_tactic_report(r^, True)
+        a_res_tactic_report -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err, s)
     arena_unreserve_tactic_report(a_res_tactic_report)
@@ -543,12 +597,14 @@ def jd_proof_trial(s: UInt64, self_h: UInt64, a_tactic: UInt64, out_r0: Int, err
     var status = OK
     try:
         fail_context()
-        var v_tactic = p[].t_tactic.ptr(a_tactic)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_tactic = p[].t_tactic.ptr(a_tactic)[].copy()
         arena_reserve_tactic_report(1)
         a_res_tactic_report += 1
         var r = recv[].trial(v_tactic)
-        store(out_r0, arena_put_tactic_report(r^))
+        var h0 = arena_put_tactic_report(r^, True)
+        a_res_tactic_report -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err, s)
     arena_unreserve_tactic_report(a_res_tactic_report)
@@ -567,8 +623,8 @@ def jd_proof_compile(s: UInt64, self_h: UInt64, a_data: UInt64, out_r0: Int, err
     var status = OK
     try:
         fail_context()
-        var v_data = arena_get_tactic_data(a_data)
         var recv = p[].t_proof.ptr(self_h)
+        var v_data = arena_get_tactic_data(a_data)
         p[].t_tactic.reserve(1)
         var r = recv[].compile(v_data)
         store(out_r0, p[].put_tactic(r^))
@@ -590,8 +646,8 @@ def jd_proof_resolve(s: UInt64, self_h: UInt64, a_data: UInt64, out_r0: Int, err
     var status = OK
     try:
         fail_context()
-        var v_data = arena_get_expr_data(a_data)
         var recv = p[].t_proof.ptr(self_h)
+        var v_data = arena_get_expr_data(a_data)
         p[].t_expr.reserve(1)
         var r = recv[].resolve(v_data)
         store(out_r0, p[].put_expr(r^))
@@ -613,11 +669,11 @@ def jd_proof_fork(s: UInt64, self_h: UInt64, a_work: UInt64, a_stop: UInt64, out
     var status = OK
     try:
         fail_context()
+        var recv = p[].t_proof.ptr(self_h)
         var v_work = a_work
         var v_stop = Optional[StopSignal](None)
         if a_stop != 0:
             v_stop = Optional(arena_get_stop_signal(a_stop))
-        var recv = p[].t_proof.ptr(self_h)
         p[].t_proof.reserve(1)
         var r = recv[].fork(v_work, v_stop)
         store(out_r0, p[].put_proof(r^))
@@ -676,8 +732,8 @@ def jd_proof_spend(s: UInt64, self_h: UInt64, a_amount: UInt64, err: Int) abi("C
     var status = OK
     try:
         fail_context()
-        var v_amount = a_amount
         var recv = p[].t_proof.ptr(self_h)
+        var v_amount = a_amount
         recv[].spend(v_amount)
     except f:
         status = report(f, err, s)
@@ -717,8 +773,8 @@ def jd_proof_restore(s: UInt64, self_h: UInt64, a_checkpoint: UInt64, err: Int) 
     var status = OK
     try:
         fail_context()
-        var v_checkpoint = p[].t_checkpoint.ptr(a_checkpoint)[].copy()
         var recv = p[].t_proof.ptr(self_h)
+        var v_checkpoint = p[].t_checkpoint.ptr(a_checkpoint)[].copy()
         recv[].restore(v_checkpoint)
     except f:
         status = report(f, err, s)

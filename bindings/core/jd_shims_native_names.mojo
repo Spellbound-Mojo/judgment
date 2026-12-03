@@ -252,7 +252,9 @@ def jd_poly_theory_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi("C
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = recv[].sealed_snapshot()
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if c_self:
@@ -390,7 +392,9 @@ def jd_scalar_library_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = recv[].sealed_snapshot()
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if c_self:
@@ -645,7 +649,9 @@ def jd_scalar_profile_sealed_snapshot(self_h: UInt64, out_r0: Int, err: Int) abi
         arena_reserve_snapshot(1)
         a_res_snapshot += 1
         var r = recv[].sealed_snapshot()
-        store(out_r0, arena_put_snapshot(r^))
+        var h0 = arena_put_snapshot(r^, True)
+        a_res_snapshot -= 1
+        store(out_r0, h0)
     except f:
         status = report(f, err)
     if c_self:
@@ -691,8 +697,16 @@ def jd_transfer_result_guard(s: UInt64, self_h: UInt64, out_r0_p: Int, out_r0_n:
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].guard()
         var w0 = List[UInt64]()
-        for x in r:
-            w0.append(p[].put_expr(x.copy()))
+        try:
+            for x in r:
+                w0.append(p[].put_expr(x.copy()))
+        except f:
+            for h in w0:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
         give_words(w0, out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

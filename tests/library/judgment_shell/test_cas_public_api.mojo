@@ -398,5 +398,109 @@ def test_adversarial_restore_stale_reused_frame_and_closed_acu() raises:
     assert_true(closed_kind == LibErrorKind.SHAPE, "acu_operators on a closed session must raise SHAPE")
 
 
+def test_adversarial_round3_export_claims_label_expr_type_and_compare() raises:
+    var s = Session(work=50_000_000)
+    var s2 = Session(work=50_000_000)
+    var budget = Budget(5_000_000)
+    var T = s.declare_type("T")
+    var a = s.symbol("a", T)
+    var P = s.prop("P")
+    var Q = s.prop("Q")
+    var table = ClaimTable(s)
+    var table2 = ClaimTable(s2)
+
+    # 1. expr_type formats non-empty and rejects foreign/stale handle even with Budget(0).
+    var ty_a = expr_type(s, a, budget)
+    assert_equal(ty_a.format(), "T")
+    var T2 = s2.declare_type("T")
+    var a2 = s2.symbol("a", T2)
+    var zero = Budget(0)
+    var et_kind = LibErrorKind.LIMIT
+    try:
+        _ = expr_type(s, a2, zero)
+    except e:
+        et_kind = e.kind
+    assert_true(et_kind == LibErrorKind.WRONG_KERNEL, "foreign expr_type with Budget(0) must raise WRONG_KERNEL")
+
+    # 2. export_claims with stale rolled-back fix frame must raise KERNEL (never OOB on st.syntax).
+    var hc = assume_claim(s, table, s.base(), Q, "(assert (not Q))", "cvc5", "1.4.1.1", budget)
+    var st_q = s.hypothesis(hc)
+    var tx = s.transaction()
+    var fx = s.fix(s.base(), "v", T)
+    tx.discard()
+    var stale_fix_kind = LibErrorKind.SHAPE
+    try:
+        _ = export_claims(s, table, st_q, [fx[0], hc], budget)
+    except e:
+        stale_fix_kind = e.kind
+    assert_true(stale_fix_kind == LibErrorKind.KERNEL, "stale fix frame in export_claims must raise KERNEL")
+
+    # 3. export_claims with foreign fix frame must raise WRONG_KERNEL (never OOB on st.syntax).
+    var fx2 = s2.fix(s2.base(), "v2", T2)
+    var foreign_fix_kind = LibErrorKind.SHAPE
+    try:
+        _ = export_claims(s, table, st_q, [fx2[0], hc], budget)
+    except e:
+        foreign_fix_kind = e.kind
+    assert_true(foreign_fix_kind == LibErrorKind.WRONG_KERNEL, "foreign fix frame in export_claims must raise WRONG_KERNEL")
+
+    # 4. export_claims tight budget sweep raises LIMIT cleanly and stays G9-atomic.
+    for b_amt in range(0, 12):
+        var tb = Budget(UInt64(b_amt))
+        var non_limit = False
+        var ok = False
+        try:
+            _ = export_claims(s, table, st_q, [hc], tb)
+            ok = True
+        except e:
+            if e.kind != LibErrorKind.LIMIT:
+                non_limit = True
+        assert_true(not non_limit, "export_claims budget sweep must only raise LIMIT")
+        if ok:
+            break
+
+    # 5. label with foreign step raises WRONG_KERNEL even with Budget(0), without spending s2's budget.
+    var Q2 = s2.prop("Q")
+    var hc2 = assume_claim(s2, table2, s2.base(), Q2, "(assert (not Q))", "cvc5", "1.4.1.1", budget)
+    var st2 = s2.hypothesis(hc2)
+    var s2_work_before = s2.work_remaining()
+    var lbl_kind = LibErrorKind.LIMIT
+    var zero2 = Budget(0)
+    try:
+        _ = label(s, table, st2, zero2)
+    except e:
+        lbl_kind = e.kind
+    assert_true(lbl_kind == LibErrorKind.WRONG_KERNEL, "label with foreign step must raise WRONG_KERNEL")
+    assert_equal(s2.work_remaining(), s2_work_before, "label with foreign step must not spend foreign session work")
+
+    # 6. ClaimTable.restore rejects foreign ClaimAttachment with WRONG_KERNEL even when open length differs.
+    var snap2 = table2.inspect(s2, st2, budget)
+    var st_p = s.imp_intro(s.assume(s.base(), P), s.hypothesis(s.assume(s.base(), P)))
+    var rst_kind = LibErrorKind.SHAPE
+    try:
+        table.restore(s, st_p, ClaimSnapshot(st_p.statement(), snap2.context.copy(), List[ClaimAttachment]()), budget)
+    except e:
+        rst_kind = e.kind
+    assert_true(rst_kind == LibErrorKind.WRONG_KERNEL, "restore with foreign context attachment must raise WRONG_KERNEL")
+
+    # 7. compare bounds Scratch.steps by st.budget.remaining and maps exhaustion to LIMIT.
+    var tiny = Session(work=100_000)
+    var TT = tiny.declare_type("TT")
+    var ta = tiny.symbol("a", TT)
+    var tb = tiny.symbol("b", TT)
+    var tf = tiny.symbol("f", arrow(TT, arrow(TT, TT)))
+    var lhs = tf(tf(ta, tb), tf(ta, tb))
+    var rhs = tf(tf(ta, tb), tf(tb, ta))
+    var rem = tiny.work_remaining()
+    if rem > 0:
+        tiny.spend(rem)
+    var cmp_kind = LibErrorKind.KERNEL
+    try:
+        _ = compare(tiny, lhs, rhs)
+    except e:
+        cmp_kind = e.kind
+    assert_true(cmp_kind == LibErrorKind.LIMIT, "compare with tiny session work must raise LIMIT")
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()

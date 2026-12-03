@@ -451,6 +451,12 @@ class AdversarialRegressions(unittest.TestCase):
         core_types = (ROOT / 'bindings' / 'core' / 'jd_core_types.mojo').read_text()
         self.assertIn('put_arena(v^, serial, from_reserve)', core_types)
 
+        idx = inspect_shims.index('def jd_open_binder(')
+        nxt = inspect_shims.find('\n@export\n', idx)
+        body = inspect_shims[idx:nxt if nxt != -1 else len(inspect_shims)]
+        self.assertIn('var _th = List[UInt64]()', body)
+        self.assertIn('p[].release(h)', body)
+
 
 if __name__ == '__main__':
     unittest.main()

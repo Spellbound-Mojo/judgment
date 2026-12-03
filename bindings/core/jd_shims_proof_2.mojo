@@ -207,10 +207,21 @@ def jd_proof_obtain_step_string_string_bool(s: UInt64, self_h: UInt64, a_existen
         p[].t_expr.reserve(1)
         p[].t_step.reserve(1)
         var r = recv[].obtain(v_existence, v_name^, v_property^, v_fresh)
-        var r_0 = r[0].copy()
-        store(out_r0, p[].put_expr(r_0^))
-        var r_1 = r[1].copy()
-        store(out_r1, p[].put_step(r_1^))
+        var _th = List[UInt64]()
+        try:
+            var r_0 = r[0].copy()
+            _th.append(p[].put_expr(r_0^))
+            var r_1 = r[1].copy()
+            _th.append(p[].put_step(r_1^))
+        except f:
+            for h in _th:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
+        store(out_r0, _th[0])
+        store(out_r1, _th[1])
     except f:
         status = report(f, err, s)
     p[].t_expr.reserved = res_expr
@@ -239,10 +250,21 @@ def jd_proof_obtain_fact_string_string_bool(s: UInt64, self_h: UInt64, a_existen
         p[].t_expr.reserve(1)
         p[].t_step.reserve(1)
         var r = recv[].obtain(v_existence, v_name^, v_property^, v_fresh)
-        var r_0 = r[0].copy()
-        store(out_r0, p[].put_expr(r_0^))
-        var r_1 = r[1].copy()
-        store(out_r1, p[].put_step(r_1^))
+        var _th = List[UInt64]()
+        try:
+            var r_0 = r[0].copy()
+            _th.append(p[].put_expr(r_0^))
+            var r_1 = r[1].copy()
+            _th.append(p[].put_step(r_1^))
+        except f:
+            for h in _th:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
+        store(out_r0, _th[0])
+        store(out_r1, _th[1])
     except f:
         status = report(f, err, s)
     p[].t_expr.reserved = res_expr

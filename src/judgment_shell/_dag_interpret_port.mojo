@@ -72,9 +72,9 @@ def expr_type(session: Session, expression: Expr, mut budget: Budget) raises Lib
     Raises:
         LibError: On invalid handle or exhaustion.
     """
-    _charge(budget, 1)
     _same(session._state, expression._state)
     _ = expression.node()
+    _charge(budget, 1)
     return expr_type_unchecked(session, expression)
 
 

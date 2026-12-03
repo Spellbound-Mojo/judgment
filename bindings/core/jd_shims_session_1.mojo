@@ -220,10 +220,21 @@ def jd_session_fix(s: UInt64, a_frame: UInt64, a_name_p: Int, a_name_n: Int, a_k
         p[].t_frame.reserve(1)
         p[].t_expr.reserve(1)
         var r = p[].session.fix(v_frame, v_name, v_kind)
-        var r_0 = r[0].copy()
-        store(out_r0, p[].put_frame(r_0^))
-        var r_1 = r[1].copy()
-        store(out_r1, p[].put_expr(r_1^))
+        var _th = List[UInt64]()
+        try:
+            var r_0 = r[0].copy()
+            _th.append(p[].put_frame(r_0^))
+            var r_1 = r[1].copy()
+            _th.append(p[].put_expr(r_1^))
+        except f:
+            for h in _th:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
+        store(out_r0, _th[0])
+        store(out_r1, _th[1])
     except f:
         status = report(f, err, s)
     p[].t_expr.reserved = res_expr

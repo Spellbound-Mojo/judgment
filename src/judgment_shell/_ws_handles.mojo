@@ -1347,10 +1347,16 @@ def compare(session: Session, a: Expr, b: Expr) raises LibError -> Int:
     ref st = session._state[]
     var view = st.engine.producing_view()
     var s = Scratch(ScratchLimits(1 << 12, 1 << 24))
+    s.steps = st.budget.remaining
     var c: Int
     try:
         c = compare_refs(view, s, UInt64(x), UInt64(y))
     except e:
+        var spent = min(s.charged, st.budget.remaining)
+        st.budget.remaining -= spent
+        var le = LibError(e)
+        if le._is_limit():
+            raise _classified_error(le, LibErrorKind.LIMIT, String("comparing terms: ", e))
         raise _kernel_error("comparing terms: ", e)
     st.fmt_charge(s.charged)
     return c
@@ -1413,6 +1419,8 @@ def _frames_used(session: Session, step: Step, frames: List[Frame]) raises LibEr
         raise _kernel_error("reading the bank: ", e)
     var result = List[Bool]()
     for f in frames:
+        _same(session._state, f._state)
+        f._check()
         var hit = False
         if f._kind == _FRAME_ASSUME:
             hit = Int((DEP_HYP << 32) | UInt64(f._context)) in used

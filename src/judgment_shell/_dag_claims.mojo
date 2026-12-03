@@ -208,13 +208,18 @@ struct ClaimTable(Movable):
         _same(self._state, snapshot.statement._state)
         if step.statement().node() != snapshot.statement.node():
             raise LibError(LibErrorKind.SHAPE, "the claim snapshot differs from the step's statement")
+        # Validate provenance and liveness of all snapshot attachments before length/shape comparisons (G6).
+        for i in range(len(snapshot.context)):
+            _same(self._state, snapshot.context[i].proposition._state)
+            snapshot.context[i]._check()
+        for i in range(len(snapshot.guards)):
+            _same(self._state, snapshot.guards[i].proposition._state)
+            snapshot.guards[i]._check()
         var open = step._claims(budget)
         if len(open) != len(snapshot.context):
             raise LibError(LibErrorKind.SHAPE, "the snapshot's open claims differ from the step's")
         for i in range(len(open)):
             _charge(budget)
-            _same(self._state, snapshot.context[i].proposition._state)
-            snapshot.context[i]._check()
             if open[i].frame != snapshot.context[i].frame or open[i].position != snapshot.context[i].position:
                 raise LibError(LibErrorKind.SHAPE, "the snapshot's open claims differ from the step's")
             self._check_attachment(open[i], snapshot.context[i], budget)
@@ -224,8 +229,6 @@ struct ClaimTable(Movable):
         while at < len(snapshot.guards):
             _charge(budget)
             ref item = snapshot.guards[at]
-            _same(self._state, item.proposition._state)
-            item._check()
             if item.position <= previous:
                 raise LibError(LibErrorKind.FORMAT, "claim positions must be distinct and increasing")
             previous = item.position
@@ -237,8 +240,6 @@ struct ClaimTable(Movable):
             for k in range(len(known)):
                 _charge(budget)
                 ref occurrence = snapshot.guards[at + k]
-                _same(self._state, occurrence.proposition._state)
-                occurrence._check()
                 if occurrence.frame != item.frame or occurrence.position != item.position:
                     raise LibError(LibErrorKind.FORMAT, "the snapshot misses a claim of a guard's frame")
                 self._check_attachment(known[k], occurrence, budget)
@@ -344,8 +345,8 @@ def export_claims(session: Session, mut table: ClaimTable, step: Step, frames: L
         _charge(budget)
         claimed[attachment.frame] = True
     # The frames the step uses, as `discharge` reads them: each becomes a binder of the prefix.
+    # Compute and budget all guards before mutating the session with `session.discharge` (G9).
     var used = _frames_used(session, step, frames)
-    var result = session.discharge(step, frames)
     var guards = List[_DagGuard]()
     var depth = 0
     for i in range(len(frames) - 1, -1, -1):
@@ -358,6 +359,7 @@ def export_claims(session: Session, mut table: ClaimTable, step: Step, frames: L
         depth += 1
     for guard in table._carry(session, step, depth, 0, budget):
         guards.append(guard)
+    var result = session.discharge(step, frames)
     table._publish(result, guards^)
     return result
 

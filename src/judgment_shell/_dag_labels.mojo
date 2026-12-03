@@ -69,6 +69,8 @@ def label(session: Session, claims: ClaimTable, step: Step, mut budget: Budget) 
         LibError: `WRONG_KERNEL` for another session's table; `KERNEL` for a stale step; `LIMIT`.
     """
     _same(claims._state, session._state)
+    _same(session._state, step._state)
+    step._check()
     _charge(budget)
     var declarations = step.dependencies()
     var flags = List[Bool](length=DEPENDENCY_CLASS_COUNT, fill=False)

@@ -323,12 +323,24 @@ def jd_open_binder(s: UInt64, a_frame: UInt64, a_e: UInt64, a_name_p: Int, a_nam
         p[].t_expr.reserve(1)
         p[].t_expr.reserve(1)
         var r = open_binder(p[].session, v_frame, v_e, v_name, v_budget, v_internal)
-        var r_0 = r[0].copy()
-        store(out_r0, p[].put_frame(r_0^))
-        var r_1 = r[1].copy()
-        store(out_r1, p[].put_expr(r_1^))
-        var r_2 = r[2].copy()
-        store(out_r2, p[].put_expr(r_2^))
+        var _th = List[UInt64]()
+        try:
+            var r_0 = r[0].copy()
+            _th.append(p[].put_frame(r_0^))
+            var r_1 = r[1].copy()
+            _th.append(p[].put_expr(r_1^))
+            var r_2 = r[2].copy()
+            _th.append(p[].put_expr(r_2^))
+        except f:
+            for h in _th:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
+        store(out_r0, _th[0])
+        store(out_r1, _th[1])
+        store(out_r2, _th[2])
     except f:
         status = report(f, err, s)
     if g_budget:
@@ -363,12 +375,24 @@ def jd_open_binder_at(s: UInt64, a_frame: UInt64, a_e: UInt64, a_name_p: Int, a_
         p[].t_expr.reserve(1)
         p[].t_expr.reserve(1)
         var r = open_binder_at(p[].session, v_frame, v_e, v_name, v_budget, v_internal)
-        var r_0 = r[0].copy()
-        store(out_r0, p[].put_frame(r_0^))
-        var r_1 = r[1].copy()
-        store(out_r1, p[].put_expr(r_1^))
-        var r_2 = r[2].copy()
-        store(out_r2, p[].put_expr(r_2^))
+        var _th = List[UInt64]()
+        try:
+            var r_0 = r[0].copy()
+            _th.append(p[].put_frame(r_0^))
+            var r_1 = r[1].copy()
+            _th.append(p[].put_expr(r_1^))
+            var r_2 = r[2].copy()
+            _th.append(p[].put_expr(r_2^))
+        except f:
+            for h in _th:
+                try:
+                    p[].release(h)
+                except:
+                    pass
+            raise f^
+        store(out_r0, _th[0])
+        store(out_r1, _th[1])
+        store(out_r2, _th[2])
     except f:
         status = report(f, err, s)
     if g_budget:

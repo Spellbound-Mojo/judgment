@@ -922,6 +922,8 @@ def build_library(profile: ScalarProfile, mut budget: Budget,
         raise LibError(LibErrorKind.UNSUPPORTED, "the library requires the ELEMENTARY_FUNCTIONS profile")
     var d = _escrow(poly.value().snapshot, budget) if poly else _escrow(profile.snapshot, budget)
     var has_poly = Bool(poly)
+    var start_work = d.work_remaining()
+    var helper_budget = Budget(start_work)
     try:
         var live: _DagProfile
         if poly:
@@ -930,13 +932,19 @@ def build_library(profile: ScalarProfile, mut budget: Budget,
             live = _reopen_template(d, poly.value()._template)
         else:
             live = _reopen_template(d, profile._template)
-        var built = _dag_build_library(d, live^, budget)
+        var built = _dag_build_library(d, live^, helper_budget)
+        var helper_spent = start_work - helper_budget.remaining
+        if helper_spent > 0:
+            d.spend(helper_spent)
+            start_work = helper_budget.remaining
         var catalog = _snapshot_catalog(d)
         var template = _capture_template(built)
         var sealed = d.seal()
         return ScalarLibrary(sealed^, catalog^, template^, has_poly)
     finally:
-        budget.remaining = d.work_remaining()
+        var unbilled = start_work - helper_budget.remaining
+        var rem = d.work_remaining()
+        budget.remaining = rem - unbilled if rem > unbilled else UInt64(0)
 
 
 @fieldwise_init
@@ -1035,11 +1043,17 @@ def build_model(base: Snapshot, natives: _DagNatives, roots: Dict[String, String
         LibError: On missing native entities/roots, refusal, or exhaustion.
     """
     var d = _escrow(base, budget)
+    var start_work = d.work_remaining()
+    var helper_budget = Budget(start_work)
     try:
-        var carrier = _carrier(d, natives, budget)
+        var carrier = _carrier(d, natives, helper_budget)
         var profile = _DagProfile()
         _model_definitions_into(d, natives, carrier, profile)
-        var admitted = _dag_admit_model_proofs(d, carrier, profile, roots, budget)
+        var admitted = _dag_admit_model_proofs(d, carrier, profile, roots, helper_budget)
+        var helper_spent = start_work - helper_budget.remaining
+        if helper_spent > 0:
+            d.spend(helper_spent)
+            start_work = helper_budget.remaining
         for pair in admitted:
             profile.record(String("proved.", pair[0]), String("scalar.model.proved.", pair[0]), pair[1])
         var ops = List[String]()
@@ -1051,7 +1065,9 @@ def build_model(base: Snapshot, natives: _DagNatives, roots: Dict[String, String
         var sealed = d.seal()
         return ModelTheory(sealed^, catalog^, template^, natives.copy(), ops^)
     finally:
-        budget.remaining = d.work_remaining()
+        var unbilled = start_work - helper_budget.remaining
+        var rem = d.work_remaining()
+        budget.remaining = rem - unbilled if rem > unbilled else UInt64(0)
 
 
 def build_bridges(model: ModelTheory, roots: Dict[String, String],
@@ -1070,13 +1086,21 @@ def build_bridges(model: ModelTheory, roots: Dict[String, String],
         LibError: On missing bridge roots, refusal, or exhaustion.
     """
     var d = _escrow(model.snapshot, budget)
+    var start_work = d.work_remaining()
+    var helper_budget = Budget(start_work)
     try:
-        var carrier = _carrier(d, model._natives, budget)
+        var carrier = _carrier(d, model._natives, helper_budget)
         var profile = _reopen_template(d, model._template)
-        _ = _dag_admit_bridge_proofs(d, carrier, profile, model._natives, roots, budget)
+        _ = _dag_admit_bridge_proofs(d, carrier, profile, model._natives, roots, helper_budget)
+        var helper_spent = start_work - helper_budget.remaining
+        if helper_spent > 0:
+            d.spend(helper_spent)
+            start_work = helper_budget.remaining
         return d.seal()
     finally:
-        budget.remaining = d.work_remaining()
+        var unbilled = start_work - helper_budget.remaining
+        var rem = d.work_remaining()
+        budget.remaining = rem - unbilled if rem > unbilled else UInt64(0)
 
 
 def build_classes(model: ModelTheory, mut budget: Budget) raises LibError -> Snapshot:
@@ -1093,17 +1117,25 @@ def build_classes(model: ModelTheory, mut budget: Budget) raises LibError -> Sna
         LibError: On missing G proofs, circular instance dependency, or exhaustion.
     """
     var d = _escrow(model.snapshot, budget)
+    var start_work = d.work_remaining()
+    var helper_budget = Budget(start_work)
     try:
-        var carrier = _carrier(d, model._natives, budget)
+        var carrier = _carrier(d, model._natives, helper_budget)
         var profile = _reopen_template(d, model._template)
         var g_names: List[String] = ["G1", "G2", "G3", "G4", "G5", "G6a", "G7", "G6b"]
         var model_g = List[Tuple[String, DagFact]](capacity=8)
         for name in g_names:
             model_g.append((name.copy(), d.snapshot_fact(String("scalar.model.proved.", name))))
-        _ = _dag_admit_model_classes(d, carrier, profile, model._natives, model_g, budget)
+        _ = _dag_admit_model_classes(d, carrier, profile, model._natives, model_g, helper_budget)
+        var helper_spent = start_work - helper_budget.remaining
+        if helper_spent > 0:
+            d.spend(helper_spent)
+            start_work = helper_budget.remaining
         return d.seal()
     finally:
-        budget.remaining = d.work_remaining()
+        var unbilled = start_work - helper_budget.remaining
+        var rem = d.work_remaining()
+        budget.remaining = rem - unbilled if rem > unbilled else UInt64(0)
 
 
 def build_analysis(model: ModelTheory, roots: Dict[String, String],
@@ -1122,13 +1154,21 @@ def build_analysis(model: ModelTheory, roots: Dict[String, String],
         LibError: On missing analysis roots, refusal, or exhaustion.
     """
     var d = _escrow(model.snapshot, budget)
+    var start_work = d.work_remaining()
+    var helper_budget = Budget(start_work)
     try:
-        var carrier = _carrier(d, model._natives, budget)
+        var carrier = _carrier(d, model._natives, helper_budget)
         var profile = _reopen_template(d, model._template)
-        _ = _dag_admit_analysis_proofs(d, carrier, profile, roots, budget)
+        _ = _dag_admit_analysis_proofs(d, carrier, profile, roots, helper_budget)
+        var helper_spent = start_work - helper_budget.remaining
+        if helper_spent > 0:
+            d.spend(helper_spent)
+            start_work = helper_budget.remaining
         return d.seal()
     finally:
-        budget.remaining = d.work_remaining()
+        var unbilled = start_work - helper_budget.remaining
+        var rem = d.work_remaining()
+        budget.remaining = rem - unbilled if rem > unbilled else UInt64(0)
 
 
 def transfer(session: DagSession, profile: ScalarProfile, frame: DagFrame, lhs: DagExpr, rhs: DagExpr,

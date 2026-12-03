@@ -876,9 +876,26 @@ class Binding:
             body.append(f'{call}')
         elif self.tuple:
             body.append(f'var r = {call}')
-            for i, r in enumerate(self.results):
-                body.append(f'var r_{i} = r[{i}].copy()')
-                body += [l.replace('{v}', f'r_{i}') for l in r.core]
+            if all(r.marshal.startswith('handle:') and T.own(r.t) in ('copyable', 'movable') for r in self.results):
+                box = 'p_target' if self.two_sessions else 'p'
+                body.append('var _th = List[UInt64]()')
+                body.append('try:')
+                for i, r in enumerate(self.results):
+                    body.append(f'    var r_{i} = r[{i}].copy()')
+                    body.append(f'    _th.append({box}[].put_{snake(r.t)}(r_{i}^))')
+                body.append('except f:')
+                body.append('    for h in _th:')
+                body.append('        try:')
+                body.append(f'            {box}[].release(h)')
+                body.append('        except:')
+                body.append('            pass')
+                body.append('    raise f^')
+                for i in range(len(self.results)):
+                    body.append(f'store(out_r{i}, _th[{i}])')
+            else:
+                for i, r in enumerate(self.results):
+                    body.append(f'var r_{i} = r[{i}].copy()')
+                    body += [l.replace('{v}', f'r_{i}') for l in r.core]
         else:
             body.append(f'var r = {call}')
             body += [l.replace('{v}', 'r') for l in self.results[0].core]

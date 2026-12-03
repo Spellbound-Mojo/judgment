@@ -13,8 +13,9 @@ from std.collections import Dict
 from termbank import Budget
 
 from .errors import LibError, LibErrorKind, _kernel_error
-from ._ws_state import _DagTypeSyntax, _OP_APPLY, _rollback, _start
+from ._ws_state import _DagTypeSyntax, _OP_APPLY, _failed, _rollback, _start
 from ._ws_rows import TypeExpr, _node_type, _settle
+from ._dag_views import _child_type, _rollback_if_dirty
 from ._ws_handles import Expr, Frame, Step, _run_expr
 from .ws_session import Session
 from ._dag_derived import _fresh_fix, _frame_of, fresh_name, _instance
@@ -64,15 +65,16 @@ def expr_type_unchecked(session: Session, e: Expr) raises LibError -> TypeExpr:
     var node = e.node()
     ref st = session._state[]
     var marks = _start(st)
-    var ty: UInt32
+    var types = len(st.types)
+    var row: Int
     try:
-        ty = _node_type(st, node)
+        var ty = _node_type(st, node)
         _settle(st)
+        row = _child_type(st, st.ws[][].view(), ty)
     except e2:
-        _rollback(st, marks)
-        raise _kernel_error("typing an endpoint: ", e2)
-    st.types.append(_DagTypeSyntax(ty, String(), -1, -1, List[Int]()))
-    return TypeExpr(session._state, st.epoch, len(st.types) - 1)
+        _rollback_if_dirty(st, marks, types, len(st.syntax))
+        raise _failed(st, e2, String("typing an endpoint: ", e2))
+    return TypeExpr(session._state, st.epoch, row)
 
 
 def _is(d: Session, q: Equality, truth: Bool) raises LibError -> Bool:

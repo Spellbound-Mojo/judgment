@@ -455,7 +455,7 @@ struct Declaration(ImplicitlyCopyable):
         if pid.index == NONE:
             st.fmt_charge(1)
             return String()
-        st.fmt_charge(UInt64(length) + 1)
+        st.fmt_charge(9 * UInt64(length) + 1)
         try:
             return _pool_string(st.ws[][].verified_view(), pid)
         except e:
@@ -1209,7 +1209,7 @@ def dag_arrow(domain: TypeExpr, codomain: TypeExpr) raises LibError -> TypeExpr:
 
 
 def acu_constants(session: Session, mut budget: Budget) raises LibError -> Dict[UInt32, Bool]:
-    """Return the set of registered ACU operator head ids visible in `session`.
+    """Return the set of registered ACU operator declaration ids visible in `session`.
 
     A client keys its matching on declarations; this answers which are ACU without reading storage. An operator is
     declared at some instance `c[ρ̄]` (the row's operands 1.. give which); a constant made ACU at one instance is
@@ -1220,24 +1220,28 @@ def acu_constants(session: Session, mut budget: Budget) raises LibError -> Dict[
         budget: Work allowance.
 
     Returns:
-        Map of ACU operator node/head ids.
+        Map of ACU operator declaration ids.
 
     Raises:
-        LibError: `KERNEL` when the bank cannot be read; `LIMIT` on exhaustion.
+        LibError: `KERNEL` when the session is closed or the bank cannot be read; `LIMIT` on exhaustion.
     """
+    ref st = session._state[]
+    _alive(st)
     var result = Dict[UInt32, Bool]()
     var count: Int
     try:
-        var view = session._state[].ws[][].view()
-        count = Int(view.counts_at(view.top())[T_DECL])
+        var view = st.ws[][].verified_view()
+        count = Int(view.counts_at(view.watermark())[T_DECL])
     except e:
         raise _kernel_error("reading the declarations: ", e)
+    var charge = UInt64(count) + 1
     try:
-        budget.charge(UInt64(count) + 1)
+        budget.charge(charge)
     except e:
         raise LibError(LibErrorKind.LIMIT, String("ACU constants: ", e))
+    st.fmt_charge(charge)
     try:
-        var view = session._state[].ws[][].view()
+        var view = st.ws[][].verified_view()
         for d in range(count):
             if view.decl_kind(DeclId(UInt32(d))) == DECL_ACU_OPERATOR:
                 result[view.decl_operand(DeclId(UInt32(d)), 0)] = True
@@ -1259,19 +1263,59 @@ def acu_operators(session: Session, mut budget: Budget) raises LibError -> List[
         Distinct ACU operator declaration ids in ascending order.
 
     Raises:
-        LibError: `KERNEL` when the bank cannot be read; `LIMIT` on exhaustion.
+        LibError: `KERNEL` when the session is closed or the bank cannot be read; `LIMIT` on exhaustion.
     """
     var found = acu_constants(session, budget)
-    var out = List[UInt32](capacity=len(found))
+    var n = len(found)
+    ref st = session._state[]
+    var copy_charge = UInt64(n) + 1
+    try:
+        budget.charge(copy_charge)
+    except e:
+        raise LibError(LibErrorKind.LIMIT, String("ACU operators: ", e))
+    st.fmt_charge(copy_charge)
+    var out = List[UInt32](capacity=n)
     for entry in found.items():
         out.append(entry.key)
-    for i in range(1, len(out)):
-        var key = out[i]
-        var j = i - 1
-        while j >= 0 and out[j] > key:
-            out[j + 1] = out[j]
-            j -= 1
-        out[j + 1] = key
+    if n <= 1:
+        return out^
+    # Iterative O(n log n) merge sort with explicit per-pass budget accounting.
+    var tmp = List[UInt32](length=n, fill=UInt32(0))
+    var width = 1
+    while width < n:
+        var pass_charge = UInt64(n)
+        try:
+            budget.charge(pass_charge)
+        except e:
+            raise LibError(LibErrorKind.LIMIT, String("ACU operators sort: ", e))
+        st.fmt_charge(pass_charge)
+        var left = 0
+        while left < n:
+            var mid = min(left + width, n)
+            var right = min(left + 2 * width, n)
+            var i = left
+            var j = mid
+            var k = left
+            while i < mid and j < right:
+                if out[i] <= out[j]:
+                    tmp[k] = out[i]
+                    i += 1
+                else:
+                    tmp[k] = out[j]
+                    j += 1
+                k += 1
+            while i < mid:
+                tmp[k] = out[i]
+                i += 1
+                k += 1
+            while j < right:
+                tmp[k] = out[j]
+                j += 1
+                k += 1
+            for m in range(left, right):
+                out[m] = tmp[m]
+            left += 2 * width
+        width *= 2
     return out^
 
 
@@ -2647,52 +2691,80 @@ struct ClaimAttachment(Copyable, Movable):
     var version: String
     """The procedure's version."""
 
-    def frame_context(self) -> UInt32:
+    def _check(self) raises LibError:
+        _live_row(self.proposition._state, self._frame_generation, T_CONTEXT, self.frame)
+        self.proposition._check()
+
+    def frame_context(self) raises LibError -> UInt32:
         """The assume frame's context row (`CONTEXT`).
 
         Returns:
             The assume frame context id.
+
+        Raises:
+            LibError: `KERNEL` if the claimed frame or proposition is stale.
         """
+        self._check()
         return self.frame
 
-    def hypothesis_position(self) -> Int:
+    def hypothesis_position(self) raises LibError -> Int:
         """This claim's index among the step's hypotheses or exported guard prefix.
 
         Returns:
             Zero-based position.
+
+        Raises:
+            LibError: `KERNEL` if the claimed frame or proposition is stale.
         """
+        self._check()
         return self.position
 
-    def claimed_proposition(self) -> Expr:
+    def claimed_proposition(self) raises LibError -> Expr:
         """The claimed assumption as authored.
 
         Returns:
             The proposition expression.
+
+        Raises:
+            LibError: `KERNEL` if the claimed frame or proposition is stale.
         """
+        self._check()
         return self.proposition
 
-    def query_text(self) -> String:
+    def query_text(self) raises LibError -> String:
         """The query text sent to the external procedure.
 
         Returns:
             The query string.
+
+        Raises:
+            LibError: `KERNEL` if the claimed frame or proposition is stale.
         """
+        self._check()
         return self.query.copy()
 
-    def decider_name(self) -> String:
+    def decider_name(self) raises LibError -> String:
         """The external decider's identifier.
 
         Returns:
             The decider name.
+
+        Raises:
+            LibError: `KERNEL` if the claimed frame or proposition is stale.
         """
+        self._check()
         return self.decider.copy()
 
-    def decider_version(self) -> String:
+    def decider_version(self) raises LibError -> String:
         """The external decider's version string.
 
         Returns:
             The decider version.
+
+        Raises:
+            LibError: `KERNEL` if the claimed frame or proposition is stale.
         """
+        self._check()
         return self.version.copy()
 
 
@@ -2935,10 +3007,14 @@ struct Step(ImplicitlyCopyable, Writable):
         return self._proof
 
     def context(self) raises LibError -> UInt32:
-        """The step's context row (`CONTEXT`), matching `Frame.context`.
+        """The step's kernel context row (`PROOF.context`).
+
+        For natural-deduction steps (`Session.assume`, `hypothesis`, `imp_intro`, `eq_refl`, etc.), this equals
+        `Frame.context()` of the step's site frame. For sequent steps (`refl`, `sequent_assume`) and `Session.cite`,
+        it is the kernel construction context recorded on the proof row.
 
         Returns:
-            The context row.
+            The context row id.
 
         Raises:
             LibError: `KERNEL` for a stale handle or when the bank cannot be read.

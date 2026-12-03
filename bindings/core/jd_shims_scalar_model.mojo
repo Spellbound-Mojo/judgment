@@ -28,7 +28,7 @@ def jd_build_analysis(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget:
     var status = OK
     try:
         fail_context()
-        var o_model = obj_claim_shared_model_theory(a_model)
+        var o_model = obj_claim_model_theory(a_model)
         c_model = True
         var r_roots = Reader(a_roots_p, a_roots_n)
         var v_roots = dec_Dict_String_String(r_roots, pa)
@@ -42,7 +42,7 @@ def jd_build_analysis(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget:
     except f:
         status = report(f, err)
     if c_model:
-        obj_release_shared_model_theory(a_model)
+        obj_release_model_theory(a_model)
     if g_budget:
         budget_out(a_budget, v_budget.remaining)
     arena_unreserve_snapshot(a_res_snapshot)
@@ -60,7 +60,7 @@ def jd_build_bridges(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget: 
     var status = OK
     try:
         fail_context()
-        var o_model = obj_claim_shared_model_theory(a_model)
+        var o_model = obj_claim_model_theory(a_model)
         c_model = True
         var r_roots = Reader(a_roots_p, a_roots_n)
         var v_roots = dec_Dict_String_String(r_roots, pa)
@@ -74,7 +74,7 @@ def jd_build_bridges(a_model: UInt64, a_roots_p: Int, a_roots_n: Int, a_budget: 
     except f:
         status = report(f, err)
     if c_model:
-        obj_release_shared_model_theory(a_model)
+        obj_release_model_theory(a_model)
     if g_budget:
         budget_out(a_budget, v_budget.remaining)
     arena_unreserve_snapshot(a_res_snapshot)
@@ -91,7 +91,7 @@ def jd_build_classes(a_model: UInt64, a_budget: Int, out_r0: Int, err: Int) abi(
     var status = OK
     try:
         fail_context()
-        var o_model = obj_claim_shared_model_theory(a_model)
+        var o_model = obj_claim_model_theory(a_model)
         c_model = True
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
@@ -102,7 +102,7 @@ def jd_build_classes(a_model: UInt64, a_budget: Int, out_r0: Int, err: Int) abi(
     except f:
         status = report(f, err)
     if c_model:
-        obj_release_shared_model_theory(a_model)
+        obj_release_model_theory(a_model)
     if g_budget:
         budget_out(a_budget, v_budget.remaining)
     arena_unreserve_snapshot(a_res_snapshot)

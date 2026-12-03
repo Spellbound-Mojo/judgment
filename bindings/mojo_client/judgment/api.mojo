@@ -2114,7 +2114,7 @@ struct Step(ImplicitlyCopyable, Writable, _FromHandle):
         return r0
 
     def context(self) raises LibError -> UInt32:
-        """The step's context row (`CONTEXT`), matching `Frame.context`.
+        """The step's kernel context row (`PROOF.context`).
 
         Mirrors `def context(self) -> UInt32`; one call of `jd_step_context`.
         """
@@ -6810,49 +6810,40 @@ struct ClaimAttachment(ImplicitlyCopyable, _FromHandle):
         """
         self._h = ArcPointer(_Handle(_session, _handle))
 
-    def frame_context(self) -> UInt32:
+    def frame_context(self) raises LibError -> UInt32:
         """The assume frame's context row (`CONTEXT`).
 
         Mirrors `def frame_context(self) -> UInt32`; one call of `jd_claim_attachment_frame_context`.
         """
         var err = 0
         var r0: UInt32 = 0
-        var status = _sym_or_abort["jd_claim_attachment_frame_context", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
-        while status == BUSY_STATUS:
-            _ = external_call["sched_yield", Int32]()
-            status = _sym_or_abort["jd_claim_attachment_frame_context", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
-        _check_or_abort(status, err)
+        var status = _sym["jd_claim_attachment_frame_context", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check(status, err)
         return r0
 
-    def hypothesis_position(self) -> Int:
+    def hypothesis_position(self) raises LibError -> Int:
         """This claim's index among the step's hypotheses or exported guard prefix.
 
         Mirrors `def hypothesis_position(self) -> Int`; one call of `jd_claim_attachment_hypothesis_position`.
         """
         var err = 0
         var r0: Int = 0
-        var status = _sym_or_abort["jd_claim_attachment_hypothesis_position", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
-        while status == BUSY_STATUS:
-            _ = external_call["sched_yield", Int32]()
-            status = _sym_or_abort["jd_claim_attachment_hypothesis_position", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
-        _check_or_abort(status, err)
+        var status = _sym["jd_claim_attachment_hypothesis_position", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check(status, err)
         return r0
 
-    def claimed_proposition(self) -> Expr:
+    def claimed_proposition(self) raises LibError -> Expr:
         """The claimed assumption as authored.
 
         Mirrors `def claimed_proposition(self) -> Expr`; one call of `jd_claim_attachment_claimed_proposition`.
         """
         var err = 0
         var r0: UInt64 = 0
-        var status = _sym_or_abort["jd_claim_attachment_claimed_proposition", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
-        while status == BUSY_STATUS:
-            _ = external_call["sched_yield", Int32]()
-            status = _sym_or_abort["jd_claim_attachment_claimed_proposition", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
-        _check_or_abort(status, err)
+        var status = _sym["jd_claim_attachment_claimed_proposition", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0)), Int(Pointer(to=err)))
+        _check(status, err)
         return Expr(_session=self._h[].session, _handle=r0)
 
-    def query_text(self) -> String:
+    def query_text(self) raises LibError -> String:
         """The query text sent to the external procedure.
 
         Mirrors `def query_text(self) -> String`; one call of `jd_claim_attachment_query_text`.
@@ -6860,14 +6851,11 @@ struct ClaimAttachment(ImplicitlyCopyable, _FromHandle):
         var err = 0
         var r0_p = 0
         var r0_n = 0
-        var status = _sym_or_abort["jd_claim_attachment_query_text", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
-        while status == BUSY_STATUS:
-            _ = external_call["sched_yield", Int32]()
-            status = _sym_or_abort["jd_claim_attachment_query_text", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
-        _check_or_abort(status, err)
+        var status = _sym["jd_claim_attachment_query_text", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check(status, err)
         return _take_string(r0_p, r0_n)
 
-    def decider_name(self) -> String:
+    def decider_name(self) raises LibError -> String:
         """The external decider's identifier.
 
         Mirrors `def decider_name(self) -> String`; one call of `jd_claim_attachment_decider_name`.
@@ -6875,14 +6863,11 @@ struct ClaimAttachment(ImplicitlyCopyable, _FromHandle):
         var err = 0
         var r0_p = 0
         var r0_n = 0
-        var status = _sym_or_abort["jd_claim_attachment_decider_name", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
-        while status == BUSY_STATUS:
-            _ = external_call["sched_yield", Int32]()
-            status = _sym_or_abort["jd_claim_attachment_decider_name", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
-        _check_or_abort(status, err)
+        var status = _sym["jd_claim_attachment_decider_name", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check(status, err)
         return _take_string(r0_p, r0_n)
 
-    def decider_version(self) -> String:
+    def decider_version(self) raises LibError -> String:
         """The external decider's version string.
 
         Mirrors `def decider_version(self) -> String`; one call of `jd_claim_attachment_decider_version`.
@@ -6890,11 +6875,8 @@ struct ClaimAttachment(ImplicitlyCopyable, _FromHandle):
         var err = 0
         var r0_p = 0
         var r0_n = 0
-        var status = _sym_or_abort["jd_claim_attachment_decider_version", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
-        while status == BUSY_STATUS:
-            _ = external_call["sched_yield", Int32]()
-            status = _sym_or_abort["jd_claim_attachment_decider_version", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
-        _check_or_abort(status, err)
+        var status = _sym["jd_claim_attachment_decider_version", Int32]()(self._h[].session[].id, self._h[].h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check(status, err)
         return _take_string(r0_p, r0_n)
 
 struct Dependency(ImplicitlyCopyable, _FromDataHandle):
@@ -7236,7 +7218,7 @@ struct PolyTheory(Movable):
         return Declaration(_session=session._s, _handle=r0)
 
     def theorems(self) -> List[String]:
-        """Proven polynomial and profile theorem names in declaration order.
+        """Proven profile theorem names in declaration order.
 
         Mirrors `def theorems(self) -> List[String]`; one call of `jd_poly_theory_theorems`.
         """
@@ -7247,6 +7229,21 @@ struct PolyTheory(Movable):
         while status == BUSY_STATUS:
             _ = external_call["sched_yield", Int32]()
             status = _sym_or_abort["jd_poly_theory_theorems", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        _check_or_abort(status, err)
+        return _decode_strings(r0_p, r0_n)
+
+    def polynomial_laws(self) -> List[String]:
+        """Formal polynomial extension law names in declaration order.
+
+        Mirrors `def polynomial_laws(self) -> List[String]`; one call of `jd_poly_theory_polynomial_laws`.
+        """
+        var err = 0
+        var r0_p = 0
+        var r0_n = 0
+        var status = _sym_or_abort["jd_poly_theory_polynomial_laws", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        while status == BUSY_STATUS:
+            _ = external_call["sched_yield", Int32]()
+            status = _sym_or_abort["jd_poly_theory_polynomial_laws", Int32]()(self._h, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
         _check_or_abort(status, err)
         return _decode_strings(r0_p, r0_n)
 
@@ -8565,7 +8562,7 @@ struct ClaimTable(Movable, _FromHandle):
         Mirrors `def register(self, session: Session, frame: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget)`; one call of `jd_claim_table_register`.
         """
         var err = 0
-        var status = _sym["jd_claim_table_register", Int32]()(self._h.session[].id, self._h.h, frame._h[].h, proposition._h[].h, Int(query.unsafe_ptr()), query.byte_length(), Int(decider.unsafe_ptr()), decider.byte_length(), Int(version.unsafe_ptr()), version.byte_length(), Int(Pointer(to=budget.remaining)), Int(Pointer(to=err)))
+        var status = _sym["jd_claim_table_register", Int32]()(self._h.session[].id, self._h.h, session._s[].id, frame._h[].h, proposition._h[].h, Int(query.unsafe_ptr()), query.byte_length(), Int(decider.unsafe_ptr()), decider.byte_length(), Int(version.unsafe_ptr()), version.byte_length(), Int(Pointer(to=budget.remaining)), Int(Pointer(to=err)))
         _check(status, err)
 
     def inspect(self, session: Session, step: Step, mut budget: Budget) raises LibError -> ClaimSnapshot:
@@ -8576,7 +8573,7 @@ struct ClaimTable(Movable, _FromHandle):
         var err = 0
         var r0_p = 0
         var r0_n = 0
-        var status = _sym["jd_claim_table_inspect", Int32]()(self._h.session[].id, self._h.h, step._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+        var status = _sym["jd_claim_table_inspect", Int32]()(self._h.session[].id, self._h.h, session._s[].id, step._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
         _check(status, err)
         return _take_ClaimSnapshot(r0_p, r0_n, Optional[ArcPointer[_SessionRef]](self._h.session))
 
@@ -8588,7 +8585,7 @@ struct ClaimTable(Movable, _FromHandle):
         var err = 0
         var w_snapshot = _Writer()
         _enc_ClaimSnapshot(w_snapshot, snapshot)
-        var status = _sym["jd_claim_table_restore", Int32]()(self._h.session[].id, self._h.h, step._h[].h, w_snapshot.address(), len(w_snapshot.buf), Int(Pointer(to=budget.remaining)), Int(Pointer(to=err)))
+        var status = _sym["jd_claim_table_restore", Int32]()(self._h.session[].id, self._h.h, session._s[].id, step._h[].h, w_snapshot.address(), len(w_snapshot.buf), Int(Pointer(to=budget.remaining)), Int(Pointer(to=err)))
         _ = w_snapshot^
         _check(status, err)
 

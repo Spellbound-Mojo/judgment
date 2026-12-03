@@ -387,5 +387,55 @@ class RuntimeAbi(unittest.TestCase):
             self.assertEqual(loaded, [store_lib])
 
 
+class AdversarialRegressions(unittest.TestCase):
+    """Regression checks for adversarial audit findings on generated shims and Python client."""
+
+    def test_python_data_handle_decoder_uses_wrap_data(self):
+        py_api = (ROOT / 'bindings' / 'python' / 'judgment' / '_api.py').read_text()
+        self.assertIn('def _dec_Dependency(r, s):\n    return _wrap_data(Dependency, r.u64())', py_api)
+        self.assertNotIn('_wrap(Dependency, None', py_api)
+
+    def test_sealing_builders_use_exclusive_object_claims(self):
+        build_shims = (ROOT / 'bindings' / 'core' / 'jd_shims_scalar_build.mojo').read_text()
+        model_shims = (ROOT / 'bindings' / 'core' / 'jd_shims_scalar_model.mojo').read_text()
+        for src, fn, claim in (
+            (build_shims, 'def jd_build_scalar_poly(', 'obj_claim_scalar_profile('),
+            (build_shims, 'def jd_build_library(', 'obj_claim_scalar_profile('),
+            (model_shims, 'def jd_build_bridges(', 'obj_claim_model_theory('),
+            (model_shims, 'def jd_build_classes(', 'obj_claim_model_theory('),
+            (model_shims, 'def jd_build_analysis(', 'obj_claim_model_theory('),
+        ):
+            idx = src.index(fn)
+            nxt = src.find('\n@export\n', idx)
+            body = src[idx:nxt if nxt != -1 else len(src)]
+            self.assertIn(claim, body, fn)
+            self.assertNotIn('obj_claim_shared_', body, fn)
+        # Read-only scalar session builder stays shared-read.
+        idx = build_shims.index('def jd_scalar_session(')
+        nxt = build_shims.find('\n@export\n', idx)
+        self.assertIn('obj_claim_shared_scalar_profile(', build_shims[idx:nxt if nxt != -1 else len(build_shims)])
+        # Distinct object types must not emit a false-positive alias check.
+        idx = build_shims.index('def jd_build_library(')
+        nxt = build_shims.find('\n@export\n', idx)
+        self.assertNotIn('a_profile == a_poly', build_shims[idx:nxt if nxt != -1 else len(build_shims)])
+
+    def test_movable_receiver_session_argument_is_verified(self):
+        claims = (ROOT / 'bindings' / 'core' / 'jd_shims_claims.mojo').read_text()
+        for fn in ('def jd_claim_table_register(', 'def jd_claim_table_inspect(', 'def jd_claim_table_restore('):
+            idx = claims.index(fn)
+            nxt = claims.find('\n@export\n', idx)
+            body = claims[idx:nxt if nxt != -1 else len(claims)]
+            self.assertIn('a_session: UInt64', body, fn)
+            self.assertIn('if a_session != s:', body, fn)
+            self.assertIn('LIB_WRONG_KERNEL', body, fn)
+
+    def test_value_handle_encoding_rolls_back_on_error(self):
+        inspect_shims = (ROOT / 'bindings' / 'core' / 'jd_shims_inspect.mojo').read_text()
+        idx = inspect_shims.index('def jd_inspect_dag(')
+        nxt = inspect_shims.find('\n@export\n', idx)
+        body = inspect_shims[idx:nxt if nxt != -1 else len(inspect_shims)]
+        self.assertIn('rollback_writer(w0, pa)', body)
+
+
 if __name__ == '__main__':
     unittest.main()

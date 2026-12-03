@@ -151,8 +151,8 @@ def jd_expr_type(s: UInt64, a_expression: UInt64, a_budget: Int, out_r0: Int, er
 
 
 @export
-def jd_inspect_dag(s: UInt64, a_e: UInt64, a_budget: Int, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
-    """`def inspect_dag(session: Session, e: Expr, mut budget: Budget) -> List[DagNode]`."""
+def jd_inspect_dag(s: UInt64, a_e: UInt64, a_budget: Int, a_max_nodes: Int, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+    """`def inspect_dag(session: Session, e: Expr, mut budget: Budget, max_nodes: Int = Int(0)) -> List[DagNode]`."""
     var b = open_session(s)
     if b <= 0:
         return Int32(-b)
@@ -169,12 +169,17 @@ def jd_inspect_dag(s: UInt64, a_e: UInt64, a_budget: Int, out_r0_p: Int, out_r0_
         var v_e = p[].t_expr.ptr(a_e)[].copy()
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
+        var v_max_nodes = a_max_nodes
         p[].t_declaration.reserve(LIST_RESERVE)
         p[].t_expr.reserve(LIST_RESERVE)
         p[].t_type_expr.reserve(LIST_RESERVE)
-        var r = inspect_dag(p[].session, v_e, v_budget)
+        var r = inspect_dag(p[].session, v_e, v_budget, v_max_nodes)
         var w0 = Writer()
-        enc_List_DagNode(w0, r, pa)
+        try:
+            enc_List_DagNode(w0, r, pa)
+        except f:
+            rollback_writer(w0, pa)
+            raise f^
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -211,7 +216,11 @@ def jd_inspect_expr(s: UInt64, a_e: UInt64, a_budget: Int, out_r0_p: Int, out_r0
         p[].t_type_expr.reserve(LIST_RESERVE)
         var r = inspect_expr(p[].session, v_e, v_budget)
         var w0 = Writer()
-        enc_ExprView(w0, r, pa)
+        try:
+            enc_ExprView(w0, r, pa)
+        except f:
+            rollback_writer(w0, pa)
+            raise f^
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -246,7 +255,11 @@ def jd_inspect_type(s: UInt64, a_t: UInt64, a_budget: Int, out_r0_p: Int, out_r0
         p[].t_type_expr.reserve(LIST_RESERVE)
         var r = inspect_type(p[].session, v_t, v_budget)
         var w0 = Writer()
-        enc_TypeExprView(w0, r, pa)
+        try:
+            enc_TypeExprView(w0, r, pa)
+        except f:
+            rollback_writer(w0, pa)
+            raise f^
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

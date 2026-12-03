@@ -222,9 +222,9 @@ class Values:
             elif T.info.get(t, {}).get('custom') or t in APN:
                 body = [f'enc_{snake(t)}(w, v)']
             elif self.own(t) == 'copyable':
-                body = [f'w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_{snake(t)}(v.copy()))']
+                body = [f'w.note_session(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_{snake(t)}(v.copy()))']
             elif self.own(t) == 'data':
-                body = [f'w.u64(arena_put_{snake(t)}(v.copy()))']
+                body = [f'w.note_data(arena_put_{snake(t)}(v.copy()))']
             elif base == 'Optional':
                 body = ['if v:', '    w.bool(True)', f'    enc_{mangle(gen[0])}(w, v.value(), p)', 'else:',
                         '    w.bool(False)']
@@ -327,7 +327,7 @@ class Values:
             elif self.own(t) == 'copyable':
                 body = [f'return _wrap({t}, s, r.u64())']
             elif self.own(t) == 'data':
-                body = [f'return _wrap({t}, None, r.u64())']
+                body = [f'return _wrap_data({t}, r.u64())']
             elif base == 'Optional':
                 body = [f'return _dec_{mangle(gen[0])}(r, s) if r.bool() else None']
             elif base == 'List':

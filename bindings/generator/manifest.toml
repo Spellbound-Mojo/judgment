@@ -182,6 +182,11 @@ store_interpret = ["prepare_interpretation", "PreparedInterpretation.type_", "Pr
                    "PreparedInterpretation.scoped_term", "PreparedInterpretation.bind_literal",
                    "transport_type", "transport_term", "transport_scoped_term", "reuse"]
 
+# Functions whose object arguments must be claimed exclusively (not shared), e.g. because they
+# seal a child session onto the object's underlying bank (`Session.seal` is single-writer per bank).
+[exclusive]
+functions = ["build_scalar_poly", "build_library", "build_bridges", "build_classes", "build_analysis"]
+
 # C names for overloads, replacing the generated suffix of argument types. Key: the overload key the generator
 # prints (`Type.method(argument types)`).
 [names]

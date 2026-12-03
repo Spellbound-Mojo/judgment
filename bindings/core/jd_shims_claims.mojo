@@ -156,7 +156,7 @@ def jd_claim_table_new(s: UInt64, out_r0: Int, err: Int) abi("C") -> Int32:
 
 
 @export
-def jd_claim_table_register(s: UInt64, self_h: UInt64, a_frame: UInt64, a_proposition: UInt64, a_query_p: Int, a_query_n: Int, a_decider_p: Int, a_decider_n: Int, a_version_p: Int, a_version_n: Int, a_budget: Int, err: Int) abi("C") -> Int32:
+def jd_claim_table_register(s: UInt64, self_h: UInt64, a_session: UInt64, a_frame: UInt64, a_proposition: UInt64, a_query_p: Int, a_query_n: Int, a_decider_p: Int, a_decider_n: Int, a_version_p: Int, a_version_n: Int, a_budget: Int, err: Int) abi("C") -> Int32:
     """`def register(self, session: Session, frame: Frame, proposition: Expr, query: String, decider: String, version: String, mut budget: Budget)`."""
     var b = open_session(s)
     if b <= 0:
@@ -167,6 +167,12 @@ def jd_claim_table_register(s: UInt64, self_h: UInt64, a_frame: UInt64, a_propos
     var status = OK
     try:
         fail_context()
+        if a_session != s:
+            var chk_session = open_session(a_session)
+            if chk_session <= 0:
+                raise Fail(Int32(-chk_session), "the argument session")
+            leave(a_session)
+            raise Fail.lib(LIB_WRONG_KERNEL, "another session's handle")
         var v_frame = p[].t_frame.ptr(a_frame)[].copy()
         var v_proposition = p[].t_expr.ptr(a_proposition)[].copy()
         var v_query = text(a_query_p, a_query_n)
@@ -185,7 +191,7 @@ def jd_claim_table_register(s: UInt64, self_h: UInt64, a_frame: UInt64, a_propos
 
 
 @export
-def jd_claim_table_inspect(s: UInt64, self_h: UInt64, a_step: UInt64, a_budget: Int, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+def jd_claim_table_inspect(s: UInt64, self_h: UInt64, a_session: UInt64, a_step: UInt64, a_budget: Int, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
     """`def inspect(self, session: Session, step: Step, mut budget: Budget) -> ClaimSnapshot`."""
     var b = open_session(s)
     if b <= 0:
@@ -199,6 +205,12 @@ def jd_claim_table_inspect(s: UInt64, self_h: UInt64, a_step: UInt64, a_budget: 
     var status = OK
     try:
         fail_context()
+        if a_session != s:
+            var chk_session = open_session(a_session)
+            if chk_session <= 0:
+                raise Fail(Int32(-chk_session), "the argument session")
+            leave(a_session)
+            raise Fail.lib(LIB_WRONG_KERNEL, "another session's handle")
         var v_step = p[].t_step.ptr(a_step)[].copy()
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
@@ -207,7 +219,11 @@ def jd_claim_table_inspect(s: UInt64, self_h: UInt64, a_step: UInt64, a_budget: 
         p[].t_expr.reserve(LIST_RESERVE)
         var r = recv[].inspect(p[].session, v_step, v_budget)
         var w0 = Writer()
-        enc_ClaimSnapshot(w0, r, pa)
+        try:
+            enc_ClaimSnapshot(w0, r, pa)
+        except f:
+            rollback_writer(w0, pa)
+            raise f^
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -220,7 +236,7 @@ def jd_claim_table_inspect(s: UInt64, self_h: UInt64, a_step: UInt64, a_budget: 
 
 
 @export
-def jd_claim_table_restore(s: UInt64, self_h: UInt64, a_step: UInt64, a_snapshot_p: Int, a_snapshot_n: Int, a_budget: Int, err: Int) abi("C") -> Int32:
+def jd_claim_table_restore(s: UInt64, self_h: UInt64, a_session: UInt64, a_step: UInt64, a_snapshot_p: Int, a_snapshot_n: Int, a_budget: Int, err: Int) abi("C") -> Int32:
     """`def restore(mut self, session: Session, step: Step, snapshot: ClaimSnapshot, mut budget: Budget)`."""
     var b = open_session(s)
     if b <= 0:
@@ -232,6 +248,12 @@ def jd_claim_table_restore(s: UInt64, self_h: UInt64, a_step: UInt64, a_snapshot
     var status = OK
     try:
         fail_context()
+        if a_session != s:
+            var chk_session = open_session(a_session)
+            if chk_session <= 0:
+                raise Fail(Int32(-chk_session), "the argument session")
+            leave(a_session)
+            raise Fail.lib(LIB_WRONG_KERNEL, "another session's handle")
         var v_step = p[].t_step.ptr(a_step)[].copy()
         var r_snapshot = Reader(a_snapshot_p, a_snapshot_n)
         var v_snapshot = dec_ClaimSnapshot(r_snapshot, pa)
@@ -413,7 +435,11 @@ def jd_label(s: UInt64, a_claims: UInt64, a_step: UInt64, a_budget: Int, out_r0_
         a_res_dependency += LIST_RESERVE
         var r = label(p[].session, v_claims[], v_step, v_budget)
         var w0 = Writer()
-        enc_EvidenceLabel(w0, r, pa)
+        try:
+            enc_EvidenceLabel(w0, r, pa)
+        except f:
+            rollback_writer(w0, pa)
+            raise f^
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

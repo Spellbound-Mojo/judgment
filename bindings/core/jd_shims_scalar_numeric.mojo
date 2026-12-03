@@ -111,7 +111,11 @@ def jd_refute(s: UInt64, a_profile: UInt64, a_lhs: UInt64, a_rhs: UInt64, a_guar
         p[].t_expr.reserve(LIST_RESERVE)
         var r = refute(p[].session, o_profile[], v_lhs, v_rhs, v_guard, v_variables, v_config)
         var w0 = Writer()
-        enc_FilterVerdict(w0, r, pa)
+        try:
+            enc_FilterVerdict(w0, r, pa)
+        except f:
+            rollback_writer(w0, pa)
+            raise f^
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

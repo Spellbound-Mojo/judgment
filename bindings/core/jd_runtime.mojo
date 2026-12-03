@@ -793,7 +793,7 @@ struct Objects[T: Movable & Deinitable](Movable):
         """Claim the object exclusively for one call: `BAD_HANDLE` for freed/foreign, `BUSY` while claimed."""
         self._lock()
         var i = self._slot(h)
-        if i < 0:
+        if i < 0 or self.doomed[i]:
             self._unlock()
             raise Fail(BAD_HANDLE, "a freed, stale or foreign object handle")
         if self.claims[i] != 0:
@@ -840,7 +840,7 @@ struct Objects[T: Movable & Deinitable](Movable):
         self._lock()
         var i = self._slot(h)
         var a = 0
-        if i >= 0:
+        if i >= 0 and self.claims[i] == -1:
             self.claims[i] = 0
             if self.doomed[i]:
                 a = self._remove(i)
@@ -865,7 +865,7 @@ struct Objects[T: Movable & Deinitable](Movable):
         """Move the object out of the table (a consumed argument)."""
         self._lock()
         var i = self._slot(h)
-        if i < 0:
+        if i < 0 or self.doomed[i]:
             self._unlock()
             raise Fail(BAD_HANDLE, "a freed, stale or foreign object handle")
         if self.claims[i] != 0:
@@ -882,7 +882,7 @@ struct Objects[T: Movable & Deinitable](Movable):
         """Free the object, or mark it to be freed when all active claims end."""
         self._lock()
         var i = self._slot(h)
-        if i < 0:
+        if i < 0 or self.doomed[i]:
             self._unlock()
             return BAD_HANDLE
         if self.claims[i] != 0:
@@ -986,12 +986,26 @@ struct Reader(Movable):
 
 
 struct Writer(Movable):
-    """Builds one result's value buffer."""
+    """Builds one result's value buffer, recording any handles minted during encoding for rollback on failure."""
 
     var buf: List[UInt8]
+    var session_handles: List[UInt64]
+    var data_handles: List[UInt64]
 
     def __init__(out self):
         self.buf = List[UInt8]()
+        self.session_handles = List[UInt64]()
+        self.data_handles = List[UInt64]()
+
+    def note_session(mut self, h: UInt64):
+        """Record a session-owned handle minted during encoding and write it to the buffer."""
+        self.session_handles.append(h)
+        self.u64(h)
+
+    def note_data(mut self, h: UInt64):
+        """Record a data-arena handle minted during encoding and write it to the buffer."""
+        self.data_handles.append(h)
+        self.u64(h)
 
     def u8(mut self, v: UInt8):
         self.buf.append(v)

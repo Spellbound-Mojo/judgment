@@ -150,6 +150,7 @@ def split_generic(t):
 class Types:
     def __init__(self, manifest, aliases):
         self.info = manifest['types']
+        self.exclusive = set(manifest.get('exclusive', {}).get('functions', []))
         self.packages = {n: (pk, info.get('variant', 'default'))
                          for pk, info in manifest.get('source', {}).get('packages', {}).items()
                          for n in info.get('names', [])}
@@ -206,6 +207,7 @@ class Arg:
         self.cpost = []      # client statements after the call
         self.variadic = False
         self.session_ref = None   # client expression of the owning session (ArcPointer), for session scope
+        self.session_match = False
         self.scoped = False
         self.marshal = ''
         self.obj_claim = False   # an object argument the call claims
@@ -551,9 +553,15 @@ class Result:
             self.marshal = f'object:{t}'
         elif T.values.encodable(t):
             self.c = [(f'{o}_p', 'Int'), (f'{o}_n', 'Int')]
-            self.core = [f'var w{i} = Writer()', f'enc_{mangle(t)}(w{i}, {{v}}, pa)', f'w{i}.give({o}_p, {o}_n)']
             self.handles = T.values.handles(t)
-            self.reserve = [(h, 'LIST_RESERVE') for h in self.handles + T.values.data_handles(t)]
+            data_handles = T.values.data_handles(t)
+            if self.handles or data_handles:
+                self.core = [f'var w{i} = Writer()', 'try:', f'    enc_{mangle(t)}(w{i}, {{v}}, pa)',
+                             'except f:', f'    rollback_writer(w{i}, pa)', '    raise f^',
+                             f'w{i}.give({o}_p, {o}_n)']
+            else:
+                self.core = [f'var w{i} = Writer()', f'enc_{mangle(t)}(w{i}, {{v}}, pa)', f'w{i}.give({o}_p, {o}_n)']
+            self.reserve = [(h, 'LIST_RESERVE') for h in self.handles + data_handles]
             self.cdecl = [f'var {r}_p = 0', f'var {r}_n = 0']
             self.couts = [f'Int(Pointer(to={r}_p))', f'Int(Pointer(to={r}_n))']
             self.cvalue = f'_take_{mangle(t)}({r}_p, {r}_n, {{optsession}})'
@@ -639,15 +647,21 @@ class Binding:
                 r.core = [line.replace('p[].', 'p_target[].') for line in r.core]
         elif sessions and self.recv_own != 'session':
             # A session argument of a function or of another type's method is the call's session.
+            # When the receiver is already session-owned (`copyable`/`movable`), keep the session
+            # argument in the C signature and verify it matches the receiver's session (G6).
             if len(sessions) > 1:
                 raise Unbindable('two session arguments outside a session method')
             a = sessions[0]
             a.session_claim = False
-            a.session_main = True
-            a.c, a.cargs, a.use = [], [], 'p[].session'
-            a.session_ref = f'{a.name}._s'
-            a.marshal = 'scope:session'
+            a.use = 'p[].session'
             a.scoped = True
+            if self.recv_own in ('copyable', 'movable'):
+                a.session_match = True
+            else:
+                a.session_main = True
+                a.c, a.cargs = [], []
+                a.session_ref = f'{a.name}._s'
+                a.marshal = 'scope:session'
         self.scoped = (not self.two_sessions) and (
             self.recv_own in ('session', 'copyable', 'movable') or any(a.scoped for a in self.args))
         if any(r.marshal.startswith('value:') and getattr(r, 'handles', None) for r in self.results) and not (
@@ -688,16 +702,35 @@ class Binding:
             if not (self.scoped or self.two_sessions) and types.own(
                     split_generic(r.t)[1][0] if split_generic(r.t)[1] else r.t) in ('copyable', 'movable'):
                 raise Unbindable('a session-owned result without a session-owned input')
+        self.exclusive_call = (f'{owner}.{fname}' if owner else fname) in types.exclusive or fname in types.exclusive
+        if self.exclusive_call:
+            for a in self.args:
+                if a.obj_claim:
+                    a.obj_shared = False
         movables = [a for a in self.args if types.own(a.t) == 'movable']
         self.alias_checks = []
         if self.recv_own == 'movable':
             self.alias_checks += [a for a in movables if a.t == owner]
-        objs = [a for a in self.args if a.obj_claim or a.marshal.startswith(('consume:', 'optional:consume:'))
-                and types.own(split_generic(a.t)[1][0] if a.t.startswith('Optional[') else a.t) == 'object']
-        self.object_pairs = [(x, y) for i, x in enumerate(objs) for y in objs[i + 1:]
-                             if split_generic(x.t)[-1] == split_generic(y.t)[-1] or x.t == y.t]
+
+        def _obj_base(t):
+            b, g = split_generic(t)
+            return g[0] if b == 'Optional' and len(g) == 1 else t
+
+        objs = [a for a in self.args if a.obj_claim or (
+                a.marshal.startswith(('consume:', 'optional:consume:', 'optional:object:'))
+                and types.own(_obj_base(a.t)) == 'object')]
+        self.object_pairs = [
+            (x, y) for i, x in enumerate(objs) for y in objs[i + 1:]
+            if _obj_base(x.t) == _obj_base(y.t)
+            and not (getattr(x, 'obj_shared', False) and getattr(y, 'obj_shared', False))
+        ]
         if self.recv_own == 'object':
-            self.object_pairs += [('self', a) for a in objs if a.t.replace('Optional[', '').rstrip(']') == owner]
+            recv_is_shared = (bool(types.info[owner].get('shared')) and self.recv.get('convention') != 'mut'
+                              and not self.exclusive_call)
+            self.object_pairs += [
+                ('self', a) for a in objs
+                if _obj_base(a.t) == owner and not (recv_is_shared and getattr(a, 'obj_shared', False))
+            ]
         named = [owner] if owner else []
         named += [a.t for a in self.args] + [r.t for r in self.results]
         self.variant = ('store' if any(types.store(x) for x in named)
@@ -751,7 +784,7 @@ class Binding:
         for a in self.args:
             body += a.core
         recv_shared = (self.recv_own == 'object' and bool(T.info[self.owner].get('shared'))
-                       and self.recv.get('convention') != 'mut')
+                       and self.recv.get('convention') != 'mut' and not self.exclusive_call)
         if self.recv and self.recv_own in ('copyable', 'movable'):
             body.append(f'var recv = p[].{T.table(self.owner)}.ptr(self_h)')
         elif self.recv and self.recv_own == 'data':
@@ -878,6 +911,14 @@ class Binding:
                     f'            raise Fail(Int32(-c_{a.name}), "the argument session")',
                     f'        var v_{a.name} = Pointer[Box, MutAnyOrigin](unsafe_from_address=c_{a.name})']
         out.append('        fail_context()')
+        for a in self.args:
+            if getattr(a, 'session_match', False):
+                out += [f'        if a_{a.name} != s:',
+                        f'            var chk_{a.name} = open_session(a_{a.name})',
+                        f'            if chk_{a.name} <= 0:',
+                        f'                raise Fail(Int32(-chk_{a.name}), "the argument session")',
+                        f'            leave(a_{a.name})',
+                        '            raise Fail.lib(LIB_WRONG_KERNEL, "another session\'s handle")']
         out += ['        ' + l for l in body]
         out.append('    except f:')
         if self.two_sessions:
@@ -1468,6 +1509,28 @@ def emit_core(types, names, bound, build_hash, parts_rule):
                 '', '',
                 f'def arena_unreserve_{snake(n)}(n: Int):',
                 '    var a = arena()', '    _arena_lock(a)', f'    a[].{t}.unreserve(n)', '    a[].lock.store(0)', '']
+    out += ['',
+            'def arena_release_handle(h: UInt64):',
+            '    """Release a data handle during encoding rollback; ignores already-gone handles."""',
+            '    var a = arena()',
+            '    _arena_lock(a)',
+            '    var k = handle_kind(h)',
+            '    try:']
+    for i, n in enumerate(data_types):
+        out.append(f'        {"if" if i == 0 else "elif"} k == K_{snake(n).upper()}:')
+        out.append(f'            a[].{T.table(n)}.release(h)')
+    out += ['    except:', '        pass', '    a[].lock.store(0)', '', '',
+            'def rollback_writer(w: Writer, pa: Int):',
+            '    """Release every handle minted during a failed value encoding."""',
+            '    if pa != 0:',
+            '        var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=pa)',
+            '        for h in w.session_handles:',
+            '            try:',
+            '                p[].release(h)',
+            '            except:',
+            '                pass',
+            '    for h in w.data_handles:',
+            '        arena_release_handle(h)', '']
     default_objects = [n for n in object_types if T.info[n].get('variant') != 'store']
     store_objects = [n for n in object_types if T.info[n].get('variant') == 'store']
     for n in default_objects:

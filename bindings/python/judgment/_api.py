@@ -19,7 +19,7 @@ from ._core import (
 )
 
 ABI_VERSION = 6
-GENERATOR_HASH = '63b43b1fb0982d82'
+GENERATOR_HASH = '34d28a355f8901b9'
 
 _verify_core(ABI_VERSION, GENERATOR_HASH)
 _set_kernel_kinds({'ILL_TYPED': 1, 'NOT_A_PROP': 2, 'BAD_HANDLE': 3, 'WRONG_KERNEL': 4, 'SCOPE': 5, 'SIDE_CONDITION': 6, 'MISMATCH': 7, 'DECLARATION': 8, 'NAME_CLASH': 9, 'ENCODING': 10, 'LIMIT': 11, 'CAPACITY': 12, 'UNSUPPORTED': 13, 'INTERNAL': 14, 'STORAGE': 15})
@@ -5082,10 +5082,6 @@ def _ClaimAttachment_frame_context_impl(self):
     s_ = self._s
     r0 = c_uint32(0)
     st = _F_jd_claim_attachment_frame_context(s_._id, self._h, byref(r0), byref(err))
-    k_ = 0
-    while st == _BUSY:
-        k_ = _backoff(k_)
-        st = _F_jd_claim_attachment_frame_context(s_._id, self._h, byref(r0), byref(err))
     _check(st, err)
     return r0.value
 _F_jd_claim_attachment_hypothesis_position = _fn('jd_claim_attachment_hypothesis_position', [c_uint64, c_uint64, c_void_p, c_void_p])
@@ -5095,10 +5091,6 @@ def _ClaimAttachment_hypothesis_position_impl(self):
     s_ = self._s
     r0 = c_int64(0)
     st = _F_jd_claim_attachment_hypothesis_position(s_._id, self._h, byref(r0), byref(err))
-    k_ = 0
-    while st == _BUSY:
-        k_ = _backoff(k_)
-        st = _F_jd_claim_attachment_hypothesis_position(s_._id, self._h, byref(r0), byref(err))
     _check(st, err)
     return r0.value
 _F_jd_claim_attachment_claimed_proposition = _fn('jd_claim_attachment_claimed_proposition', [c_uint64, c_uint64, c_void_p, c_void_p])
@@ -5108,10 +5100,6 @@ def _ClaimAttachment_claimed_proposition_impl(self):
     s_ = self._s
     r0 = c_uint64(0)
     st = _F_jd_claim_attachment_claimed_proposition(s_._id, self._h, byref(r0), byref(err))
-    k_ = 0
-    while st == _BUSY:
-        k_ = _backoff(k_)
-        st = _F_jd_claim_attachment_claimed_proposition(s_._id, self._h, byref(r0), byref(err))
     _check(st, err)
     return _wrap(Expr, s_, r0.value)
 _F_jd_claim_attachment_query_text = _fn('jd_claim_attachment_query_text', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
@@ -5122,10 +5110,6 @@ def _ClaimAttachment_query_text_impl(self):
     r0_p = c_int64(0)
     r0_n = c_int64(0)
     st = _F_jd_claim_attachment_query_text(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
-    k_ = 0
-    while st == _BUSY:
-        k_ = _backoff(k_)
-        st = _F_jd_claim_attachment_query_text(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
     _check(st, err)
     return _take_text(r0_p.value, r0_n.value)
 _F_jd_claim_attachment_decider_name = _fn('jd_claim_attachment_decider_name', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
@@ -5136,10 +5120,6 @@ def _ClaimAttachment_decider_name_impl(self):
     r0_p = c_int64(0)
     r0_n = c_int64(0)
     st = _F_jd_claim_attachment_decider_name(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
-    k_ = 0
-    while st == _BUSY:
-        k_ = _backoff(k_)
-        st = _F_jd_claim_attachment_decider_name(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
     _check(st, err)
     return _take_text(r0_p.value, r0_n.value)
 _F_jd_claim_attachment_decider_version = _fn('jd_claim_attachment_decider_version', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p])
@@ -5150,10 +5130,6 @@ def _ClaimAttachment_decider_version_impl(self):
     r0_p = c_int64(0)
     r0_n = c_int64(0)
     st = _F_jd_claim_attachment_decider_version(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
-    k_ = 0
-    while st == _BUSY:
-        k_ = _backoff(k_)
-        st = _F_jd_claim_attachment_decider_version(s_._id, self._h, byref(r0_p), byref(r0_n), byref(err))
     _check(st, err)
     return _take_text(r0_p.value, r0_n.value)
 _F_jd_dependency_declaration_id = _fn('jd_dependency_declaration_id', [c_uint64, c_void_p, c_void_p])
@@ -5377,6 +5353,19 @@ def _PolyTheory_theorems_impl(self):
     while st == _BUSY:
         k_ = _backoff(k_)
         st = _F_jd_poly_theory_theorems(self._h, byref(r0_p), byref(r0_n), byref(err))
+    _check(st, err)
+    return _take_strings(r0_p.value, r0_n.value)
+_F_jd_poly_theory_polynomial_laws = _fn('jd_poly_theory_polynomial_laws', [c_uint64, c_void_p, c_void_p, c_void_p])
+
+def _PolyTheory_polynomial_laws_impl(self):
+    err = c_int64(0)
+    r0_p = c_int64(0)
+    r0_n = c_int64(0)
+    st = _F_jd_poly_theory_polynomial_laws(self._h, byref(r0_p), byref(r0_n), byref(err))
+    k_ = 0
+    while st == _BUSY:
+        k_ = _backoff(k_)
+        st = _F_jd_poly_theory_polynomial_laws(self._h, byref(r0_p), byref(r0_n), byref(err))
     _check(st, err)
     return _take_strings(r0_p.value, r0_n.value)
 _FREE_ScalarLibrary = _fn('jd_scalar_library_free', [c_uint64])
@@ -5974,49 +5963,46 @@ def _ClaimTable_init_impl(self, session):
         st = _F_jd_claim_table_new(s_._id, byref(r0), byref(err))
     _check(st, err)
     _init_handle(self, s_, r0.value)
-_F_jd_claim_table_register = _fn('jd_claim_table_register', [c_uint64, c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_char_p, c_int64, c_char_p, c_int64, c_void_p, c_void_p])
+_F_jd_claim_table_register = _fn('jd_claim_table_register', [c_uint64, c_uint64, c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_char_p, c_int64, c_char_p, c_int64, c_void_p, c_void_p])
 
 def _ClaimTable_register_impl(self, session, frame, proposition, query, decider, version, budget):
     err = c_int64(0)
     s_ = self._s
-    _session_id(session)
     a_query = _text(query)
     a_decider = _text(decider)
     a_version = _text(version)
     _need_budget(budget, 'budget')
     a_budget = _budget_take(budget, 'budget')
     try:
-        st = _F_jd_claim_table_register(s_._id, self._h, _h(frame, Frame), _h(proposition, Expr), a_query, len(a_query), a_decider, len(a_decider), a_version, len(a_version), byref(a_budget), byref(err))
+        st = _F_jd_claim_table_register(s_._id, self._h, _session_id(session), _h(frame, Frame), _h(proposition, Expr), a_query, len(a_query), a_decider, len(a_decider), a_version, len(a_version), byref(a_budget), byref(err))
     finally:
         _budget_give(budget, a_budget)
     _check(st, err)
-_F_jd_claim_table_inspect = _fn('jd_claim_table_inspect', [c_uint64, c_uint64, c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
+_F_jd_claim_table_inspect = _fn('jd_claim_table_inspect', [c_uint64, c_uint64, c_uint64, c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
 
 def _ClaimTable_inspect_impl(self, session, step, budget):
     err = c_int64(0)
     s_ = self._s
-    _session_id(session)
     _need_budget(budget, 'budget')
     r0_p = c_int64(0)
     r0_n = c_int64(0)
     a_budget = _budget_take(budget, 'budget')
     try:
-        st = _F_jd_claim_table_inspect(s_._id, self._h, _h(step, Step), byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
+        st = _F_jd_claim_table_inspect(s_._id, self._h, _session_id(session), _h(step, Step), byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
     finally:
         _budget_give(budget, a_budget)
     _check(st, err)
     return _take_value(r0_p.value, r0_n.value, s_, _dec_ClaimSnapshot)
-_F_jd_claim_table_restore = _fn('jd_claim_table_restore', [c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_void_p, c_void_p])
+_F_jd_claim_table_restore = _fn('jd_claim_table_restore', [c_uint64, c_uint64, c_uint64, c_uint64, c_char_p, c_int64, c_void_p, c_void_p])
 
 def _ClaimTable_restore_impl(self, session, step, snapshot, budget):
     err = c_int64(0)
     s_ = self._s
-    _session_id(session)
     a_snapshot = _encode(_enc_ClaimSnapshot, snapshot, 'snapshot')
     _need_budget(budget, 'budget')
     a_budget = _budget_take(budget, 'budget')
     try:
-        st = _F_jd_claim_table_restore(s_._id, self._h, _h(step, Step), a_snapshot, len(a_snapshot), byref(a_budget), byref(err))
+        st = _F_jd_claim_table_restore(s_._id, self._h, _session_id(session), _h(step, Step), a_snapshot, len(a_snapshot), byref(a_budget), byref(err))
     finally:
         _budget_give(budget, a_budget)
     _check(st, err)
@@ -6176,18 +6162,19 @@ def _fn_implies_impl(left, right):
     st = _F_jd_implies(s_._id, _h(left, Expr), _h(right, Expr), byref(r0), byref(err))
     _check(st, err)
     return _wrap(Expr, s_, r0.value)
-_F_jd_inspect_dag = _fn('jd_inspect_dag', [c_uint64, c_uint64, c_void_p, c_void_p, c_void_p, c_void_p])
+_F_jd_inspect_dag = _fn('jd_inspect_dag', [c_uint64, c_uint64, c_void_p, c_int64, c_void_p, c_void_p, c_void_p])
 
-def _fn_inspect_dag_impl(session, e, budget):
+def _fn_inspect_dag_impl(session, e, budget, max_nodes):
     err = c_int64(0)
     s_ = _scope(session)
     _session_id(session)
     _need_budget(budget, 'budget')
+    max_nodes = _need_int(max_nodes, 'max_nodes', 'int')
     r0_p = c_int64(0)
     r0_n = c_int64(0)
     a_budget = _budget_take(budget, 'budget')
     try:
-        st = _F_jd_inspect_dag(s_._id, _h(e, Expr), byref(a_budget), byref(r0_p), byref(r0_n), byref(err))
+        st = _F_jd_inspect_dag(s_._id, _h(e, Expr), byref(a_budget), max_nodes, byref(r0_p), byref(r0_n), byref(err))
     finally:
         _budget_give(budget, a_budget)
     _check(st, err)
@@ -8982,6 +8969,10 @@ class PolyTheory(_Object):
         """Mirrors `def theorems(self) -> List[String]`; one call of `jd_poly_theory_theorems`."""
         return _PolyTheory_theorems_impl(self)
 
+    def polynomial_laws(self):
+        """Mirrors `def polynomial_laws(self) -> List[String]`; one call of `jd_poly_theory_polynomial_laws`."""
+        return _PolyTheory_polynomial_laws_impl(self)
+
 
 class ScalarLibrary(_Object):
     """`ScalarLibrary`: the facade type (object)."""
@@ -9823,9 +9814,9 @@ def implies(left, right):
 
 
 
-def inspect_dag(session, e, budget):
-    """Mirrors `def inspect_dag(session: Session, e: Expr, mut budget: Budget) -> List[DagNode]`; one call of `jd_inspect_dag`."""
-    return _fn_inspect_dag_impl(session, e, budget)
+def inspect_dag(session, e, budget, max_nodes=0):
+    """Mirrors `def inspect_dag(session: Session, e: Expr, mut budget: Budget, max_nodes: Int = Int(0)) -> List[DagNode]`; one call of `jd_inspect_dag`."""
+    return _fn_inspect_dag_impl(session, e, budget, max_nodes)
 
 
 
@@ -10340,7 +10331,7 @@ def _dec_List_DependencyClass(r, s):
 
 
 def _dec_Dependency(r, s):
-    return _wrap(Dependency, None, r.u64())
+    return _wrap_data(Dependency, r.u64())
 
 
 def _dec_List_Dependency(r, s):

@@ -39,7 +39,11 @@ def jd_class_split(s: UInt64, a_profile: UInt64, a_frame: UInt64, a_x: UInt64, o
         p[].t_frame.reserve(LIST_RESERVE)
         var r = class_split(p[].session, o_profile[], v_frame, v_x)
         var w0 = Writer()
-        enc_List_ClassCase(w0, r, pa)
+        try:
+            enc_List_ClassCase(w0, r, pa)
+        except f:
+            rollback_writer(w0, pa)
+            raise f^
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)
@@ -178,7 +182,11 @@ def jd_reify(s: UInt64, a_poly: UInt64, a_frame: UInt64, a_expression: UInt64, a
         p[].t_step.reserve(LIST_RESERVE)
         var r = reify(p[].session, o_poly[], v_frame, v_expression, v_budget)
         var w0 = Writer()
-        enc_Reified(w0, r, pa)
+        try:
+            enc_Reified(w0, r, pa)
+        except f:
+            rollback_writer(w0, pa)
+            raise f^
         w0.give(out_r0_p, out_r0_n)
     except f:
         status = report(f, err, s)

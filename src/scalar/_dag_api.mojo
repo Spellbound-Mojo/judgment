@@ -703,7 +703,9 @@ struct PolyTheory(Movable):
         return session.literal_kind_named("scalar.poly.polynomials")
 
     def theorems(self) -> List[String]:
-        """Proven polynomial and profile theorem names in declaration order.
+        """Proven profile theorem names in declaration order.
+
+        Formal polynomial extension laws are declared as profile axioms; call `PolyTheory.polynomial_laws` to list them.
 
         Returns:
             Short names accepted by `PolyTheory.fact` (`scalar.` prefix stripped).
@@ -711,6 +713,18 @@ struct PolyTheory(Movable):
         var out = List[String]()
         for entry in self._declarations:
             if entry.kind == DECL_PROVEN and entry.name.startswith("scalar."):
+                out.append(String(entry.name[byte=7:]))
+        return out^
+
+    def polynomial_laws(self) -> List[String]:
+        """Formal polynomial extension law names in declaration order.
+
+        Returns:
+            Short names accepted by `PolyTheory.fact` (`scalar.` prefix stripped, e.g. `poly.padd_comm`).
+        """
+        var out = List[String]()
+        for entry in self._declarations:
+            if entry.kind == DECL_AXIOM and entry.name.startswith("scalar.poly."):
                 out.append(String(entry.name[byte=7:]))
         return out^
 
@@ -861,7 +875,7 @@ struct ScalarLibrary(Movable):
             var short = String(entry.name[byte=7:])
             var idx: Int
             if short.startswith("poly."):
-                idx = 8
+                idx = _library_group(String(short[byte=5:]))
             elif short.startswith("library."):
                 idx = _library_group(String(short[byte=8:]))
             else:
@@ -911,6 +925,8 @@ def build_library(profile: ScalarProfile, mut budget: Budget,
     try:
         var live: _DagProfile
         if poly:
+            var check = Budget(1)
+            _ = dag_shared_base(d, d, profile.snapshot, check)
             live = _reopen_template(d, poly.value()._template)
         else:
             live = _reopen_template(d, profile._template)

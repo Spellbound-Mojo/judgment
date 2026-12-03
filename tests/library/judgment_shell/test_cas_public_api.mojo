@@ -11,10 +11,11 @@ Verifies:
 from std.testing import TestSuite, assert_equal, assert_true
 
 from termbank import Budget
+from judgment_shell import LibErrorKind
 from judgment import (
     ClaimAttachment, ClaimTable, Dependency, DependencyClass, EvidenceLabel, EvidenceLevel, ExprView,
-    Session, TypeExprView, acu_operators, arrow, assume_claim, compare, discharge, export_claims,
-    expr_type, forall, inspect_dag, inspect_expr, inspect_type, label, lambda_, open_binder,
+    Session, TypeExprView, acu_operators, arrow, assume_claim, compare, discharge,
+    export_claims, expr_type, forall, inspect_dag, inspect_expr, inspect_type, label, lambda_, open_binder,
     open_binder_at,
 )
 
@@ -192,6 +193,177 @@ def test_claims_provenance_and_transaction_commit() raises:
     var unchk = EvidenceLabel(EvidenceLevel.UNCHECKED, List[DependencyClass](), List[Dependency](), List[ClaimAttachment]())
     assert_true(unchk.level == EvidenceLevel.UNCHECKED)
     assert_equal(len(unchk.claims), 0)
+
+
+def test_adversarial_claim_attachment_stale_after_discard() raises:
+    var s = Session(work=50_000_000)
+    var budget = Budget(5_000_000)
+    var Q = s.prop("Q")
+    var table = ClaimTable(s)
+    var tx = s.transaction()
+    var hc = assume_claim(s, table, s.base(), Q, "(assert (not Q))", "cvc5", "1.4.1.1", budget)
+    var step = s.hypothesis(hc)
+    var claims = step.claims()
+    assert_equal(len(claims), 1)
+    var att = claims[0].copy()
+    tx.discard()
+
+    # After transaction discard, every ClaimAttachment accessor must fail with KERNEL (stale frame/proposition).
+    for which in range(6):
+        var got_kernel = False
+        try:
+            if which == 0:
+                _ = att.frame_context()
+            elif which == 1:
+                _ = att.hypothesis_position()
+            elif which == 2:
+                _ = att.claimed_proposition()
+            elif which == 3:
+                _ = att.query_text()
+            elif which == 4:
+                _ = att.decider_name()
+            else:
+                _ = att.decider_version()
+        except e:
+            got_kernel = e.kind == LibErrorKind.KERNEL
+        assert_true(got_kernel, String("stale ClaimAttachment accessor ", which, " must raise KERNEL"))
+
+
+def test_adversarial_inspect_atomicity_and_errors() raises:
+    var s = Session(work=50_000_000)
+    var budget = Budget(5_000_000)
+    var T = s.declare_type("T")
+    var K = s.type_constructor("LongConstructorName", 1)
+    var KT = K.apply([T])
+    var a = s.symbol("long_constant_name_alpha", T)
+    var z = s.symbol("z", T)
+    var pair = s.symbol("pair", arrow(T, arrow(T, T)))
+    var left = pair(a, z)
+    var top = pair(left, left)
+
+    # 1. Stale Expr with Budget(0) must raise KERNEL, NOT LIMIT.
+    var snap = s.snapshot()
+    var ephemeral = s.symbol("ephemeral", T)
+    s.rollback(snap)
+    var zero_budget = Budget(0)
+    var stale_kind = LibErrorKind.SHAPE
+    try:
+        _ = inspect_dag(s, ephemeral, zero_budget)
+    except e:
+        stale_kind = e.kind
+    assert_true(stale_kind == LibErrorKind.KERNEL, "stale Expr with Budget(0) must raise KERNEL")
+
+    # 2. Negative max_nodes raises SHAPE; tight max_nodes raises LIMIT.
+    var neg_kind = LibErrorKind.KERNEL
+    try:
+        _ = inspect_dag(s, top, budget, max_nodes=-1)
+    except e:
+        neg_kind = e.kind
+    assert_true(neg_kind == LibErrorKind.SHAPE)
+
+    var cap_kind = LibErrorKind.KERNEL
+    try:
+        _ = inspect_dag(s, top, budget, max_nodes=2)
+    except e:
+        cap_kind = e.kind
+    assert_true(cap_kind == LibErrorKind.LIMIT)
+
+    # 3. Tight budget sweep on inspect_dag, inspect_expr, and inspect_type:
+    #    every exhaustion must raise LIMIT (never KERNEL) and leave the session usable (G9).
+    var dag_ok = False
+    for b_amt in range(0, 120):
+        var tb = Budget(UInt64(b_amt))
+        var got_len = -1
+        var failed_non_limit = False
+        try:
+            var dag = inspect_dag(s, top, tb)
+            got_len = len(dag)
+        except e:
+            if e.kind != LibErrorKind.LIMIT:
+                failed_non_limit = True
+        assert_true(not failed_non_limit, String("inspect_dag budget=", b_amt, " raised non-LIMIT"))
+        if got_len >= 0:
+            assert_equal(got_len, 5)
+            dag_ok = True
+            break
+    assert_true(dag_ok, "inspect_dag should succeed within budget sweep")
+
+    var expr_ok = False
+    for b_amt in range(0, 60):
+        var tb = Budget(UInt64(b_amt))
+        var got_name = String()
+        var succeeded = False
+        var failed_non_limit = False
+        try:
+            var v = inspect_expr(s, a, tb)
+            got_name = v.name.copy()
+            succeeded = True
+        except e:
+            if e.kind != LibErrorKind.LIMIT:
+                failed_non_limit = True
+        assert_true(not failed_non_limit, String("inspect_expr budget=", b_amt, " raised non-LIMIT"))
+        if succeeded:
+            assert_equal(got_name, "long_constant_name_alpha")
+            expr_ok = True
+            break
+    assert_true(expr_ok, "inspect_expr should succeed within budget sweep")
+
+    var type_ok = False
+    for b_amt in range(0, 60):
+        var tb = Budget(UInt64(b_amt))
+        var got_name = String()
+        var succeeded = False
+        var failed_non_limit = False
+        try:
+            var tv = inspect_type(s, KT, tb)
+            got_name = tv.name.copy()
+            succeeded = True
+        except e:
+            if e.kind != LibErrorKind.LIMIT:
+                failed_non_limit = True
+        assert_true(not failed_non_limit, String("inspect_type budget=", b_amt, " raised non-LIMIT"))
+        if succeeded:
+            assert_equal(got_name, "LongConstructorName")
+            type_ok = True
+            break
+    assert_true(type_ok, "inspect_type should succeed within budget sweep")
+
+    # Session remains completely intact after all failed inspections.
+    var final_dag = inspect_dag(s, top, budget)
+    assert_equal(len(final_dag), 5)
+
+
+def test_adversarial_acu_operators_multi_and_budget() raises:
+    var s = Session(work=50_000_000)
+    var budget = Budget(5_000_000)
+    var T = s.declare_type("M")
+    var x = s.bound_var("x", T)
+    var y = s.bound_var("y", T)
+    var z = s.bound_var("z", T)
+    var expected = List[UInt32]()
+    for i in range(3):
+        var e = s.symbol(String("e", i), T)
+        var op = s.symbol(String("op", i), arrow(T, arrow(T, T)))
+        var assoc = s.axiom(String("assoc", i), forall(x, forall(y, forall(z, op(op(x, y), z) == op(x, op(y, z))))))
+        var comm = s.axiom(String("comm", i), forall(x, forall(y, op(x, y) == op(y, x))))
+        var unit = s.axiom(String("unit", i), forall(x, op(e, x) == x))
+        _ = s.acu_operator(op, e, assoc, comm, unit)
+        expected.append(inspect_expr(s, op, budget).declaration.value().declaration())
+
+    var zero = Budget(0)
+    var got_limit = False
+    try:
+        _ = acu_operators(s, zero)
+    except e:
+        got_limit = e.kind == LibErrorKind.LIMIT
+    assert_true(got_limit, "acu_operators with Budget(0) must raise LIMIT")
+
+    var ops = acu_operators(s, budget)
+    assert_equal(len(ops), 3)
+    for i in range(3):
+        assert_equal(ops[i], expected[i])
+        if i > 0:
+            assert_true(ops[i - 1] < ops[i])
 
 
 def main() raises:

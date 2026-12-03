@@ -29,7 +29,7 @@ def jd_build_library(a_profile: UInt64, a_budget: Int, a_poly: UInt64, out_r0: I
     var status = OK
     try:
         fail_context()
-        var o_profile = obj_claim_shared_scalar_profile(a_profile)
+        var o_profile = obj_claim_scalar_profile(a_profile)
         c_profile = True
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
@@ -43,7 +43,7 @@ def jd_build_library(a_profile: UInt64, a_budget: Int, a_poly: UInt64, out_r0: I
     except f:
         status = report(f, err)
     if c_profile:
-        obj_release_shared_scalar_profile(a_profile)
+        obj_release_scalar_profile(a_profile)
     if g_budget:
         budget_out(a_budget, v_budget.remaining)
     if o_poly != 0:
@@ -90,7 +90,7 @@ def jd_build_scalar_poly(a_profile: UInt64, a_budget: Int, out_r0: Int, err: Int
     var status = OK
     try:
         fail_context()
-        var o_profile = obj_claim_shared_scalar_profile(a_profile)
+        var o_profile = obj_claim_scalar_profile(a_profile)
         c_profile = True
         v_budget = Budget(budget_in(a_budget))
         g_budget = True
@@ -101,7 +101,7 @@ def jd_build_scalar_poly(a_profile: UInt64, a_budget: Int, out_r0: Int, err: Int
     except f:
         status = report(f, err)
     if c_profile:
-        obj_release_shared_scalar_profile(a_profile)
+        obj_release_scalar_profile(a_profile)
     if g_budget:
         budget_out(a_budget, v_budget.remaining)
     obj_unreserve_poly_theory(o_res_poly_theory)

@@ -32,7 +32,7 @@ from judgment_core import LiteralValue
 from .errors import LibError, LibErrorKind, _case, _kernel_error
 from .errors import _charge
 from ._dag_theory import DagTheory
-from ._ws_state import _DagState, _DagTypeSyntax, _pool_string, _rollback, _start, _failed
+from ._ws_state import _alive, _DagState, _DagTypeSyntax, _pool_string, _rollback, _start, _failed
 from ._ws_rows import TypeExpr, _DagNodeGraphView, _record, _refuse_reserved, _variant_r, _payload_local, _atom_row, _pool, _same, _settle
 from ._ws_terms import _live_row
 from ._ws_handles import Declaration, Expr, Frame, _FRAME_FIX
@@ -1266,38 +1266,44 @@ struct DagNode(Copyable):
 
 def _decl_name_budget(state: ArcPointer[_DagState], decl: UInt32, mut budget: Budget) raises LibError -> String:
     _charge(budget)
+    ref st = state[]
     var pid: PoolId
     var length: Int
     try:
-        var v = state[].ws[][].verified_view()
+        var v = st.ws[][].verified_view()
         pid = v.decl(DeclId(decl)).name
         length = Int(v.pool_length(pid)) if pid.index != NONE else 0
     except err:
         raise _kernel_error("reading the declaration's name: ", err)
     if pid.index == NONE:
         return String()
-    _charge(budget, UInt64(length))
+    var cost = UInt64(length)
+    _charge(budget, cost)
+    st.fmt_charge(cost)
     try:
-        return _pool_string(state[].ws[][].verified_view(), pid)
+        return _pool_string(st.ws[][].verified_view(), pid)
     except err:
         raise _kernel_error("reading the declaration's name: ", err)
 
 
 def _local_name_budget(state: ArcPointer[_DagState], local_id: UInt32, mut budget: Budget) raises LibError -> String:
     _charge(budget)
+    ref st = state[]
     var pid: PoolId
     var length: Int
     try:
-        var v = state[].ws[][].verified_view()
+        var v = st.ws[][].verified_view()
         pid = v.local(LocalId(local_id)).name
         length = Int(v.pool_length(pid)) if pid.index != NONE else 0
     except err:
         raise _kernel_error("reading the local's name: ", err)
     if pid.index == NONE:
         return String()
-    _charge(budget, UInt64(length))
+    var cost = UInt64(length)
+    _charge(budget, cost)
+    st.fmt_charge(cost)
     try:
-        return _pool_string(state[].ws[][].verified_view(), pid)
+        return _pool_string(st.ws[][].verified_view(), pid)
     except err:
         raise _kernel_error("reading the local's name: ", err)
 
@@ -1314,52 +1320,63 @@ def inspect_expr(session: Session, e: Expr, mut budget: Budget) raises LibError 
         An `ExprView` describing the top-level structure of `e`.
 
     Raises:
-        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal.
+        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal. Failure leaves the session unchanged.
     """
-    var v = dag_view(session, e, budget)
-    var k = v.kind()
-    if k == TermView.CONSTANT:
-        var name = v.constant_name(budget)
-        var head = v.constant()[0]
-        var decl = head.declaration(session)
-        var targs = v.constant()[1].copy()
+    _same(session._state, e._state)
+    ref st = session._state[]
+    _alive(st)
+    var marks = _start(st)
+    var types = len(st.types)
+    var terms = len(st.syntax)
+    try:
+        var v = dag_view(session, e, budget)
+        var k = v.kind()
+        if k == TermView.CONSTANT:
+            var name = v.constant_name(budget)
+            var head = v.constant()[0]
+            var decl = head.declaration(session)
+            var targs = v.constant()[1].copy()
+            return ExprView(
+                ExprView.CONSTANT, name^, Optional(decl), head._head,
+                None, List[Expr](), targs^, None, None,
+            )
+        if k == TermView.APPLY:
+            var fn_expr = v.apply()[0]
+            var args = v.apply()[1].copy()
+            return ExprView(
+                ExprView.APPLY, String(), None, UInt32(0),
+                Optional(fn_expr), args^, List[TypeExpr](), None, None,
+            )
+        if k == TermView.LAMBDA:
+            var btype = v.lambda_()[0]
+            var hint = v.lambda_()[1].copy()
+            return ExprView(
+                ExprView.LAMBDA, hint^, None, UInt32(0),
+                None, List[Expr](), List[TypeExpr](), Optional(btype), None,
+            )
+        if k == TermView.LET:
+            var ltype = v.let_()
+            return ExprView(
+                ExprView.LET, String(), None, UInt32(0),
+                None, List[Expr](), List[TypeExpr](), Optional(ltype), None,
+            )
+        if k == TermView.LOCAL:
+            var loc = v.local()
+            var lname = _local_name_budget(session._state, loc._local, budget)
+            return ExprView(
+                ExprView.LOCAL, lname^, None, loc._local,
+                None, List[Expr](), List[TypeExpr](), None, None,
+            )
+        var lit_decl = v.literal()[0]
+        var lit_val = v.literal()[1].copy()
         return ExprView(
-            ExprView.CONSTANT, name^, Optional(decl), head._head,
-            None, List[Expr](), targs^, None, None,
+            ExprView.LITERAL, String(), Optional(lit_decl), UInt32(0),
+            None, List[Expr](), List[TypeExpr](), None, lit_val^,
         )
-    if k == TermView.APPLY:
-        var fn_expr = v.apply()[0]
-        var args = v.apply()[1].copy()
-        return ExprView(
-            ExprView.APPLY, String(), None, UInt32(0),
-            Optional(fn_expr), args^, List[TypeExpr](), None, None,
-        )
-    if k == TermView.LAMBDA:
-        var btype = v.lambda_()[0]
-        var hint = v.lambda_()[1].copy()
-        return ExprView(
-            ExprView.LAMBDA, hint^, None, UInt32(0),
-            None, List[Expr](), List[TypeExpr](), Optional(btype), None,
-        )
-    if k == TermView.LET:
-        var ltype = v.let_()
-        return ExprView(
-            ExprView.LET, String(), None, UInt32(0),
-            None, List[Expr](), List[TypeExpr](), Optional(ltype), None,
-        )
-    if k == TermView.LOCAL:
-        var loc = v.local()
-        var lname = _local_name_budget(session._state, loc._local, budget)
-        return ExprView(
-            ExprView.LOCAL, lname^, None, loc._local,
-            None, List[Expr](), List[TypeExpr](), None, None,
-        )
-    var lit_decl = v.literal()[0]
-    var lit_val = v.literal()[1].copy()
-    return ExprView(
-        ExprView.LITERAL, String(), Optional(lit_decl), UInt32(0),
-        None, List[Expr](), List[TypeExpr](), None, lit_val^,
-    )
+    except err:
+        _rollback(st, marks)
+        _discard_view_children(st, types, terms)
+        raise err^
 
 
 def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) raises LibError -> TypeExprView:
@@ -1374,24 +1391,35 @@ def inspect_type(session: Session, t: TypeExpr, mut budget: Budget) raises LibEr
         A `TypeExprView` describing the top-level structure of `t`.
 
     Raises:
-        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal.
+        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal. Failure leaves the session unchanged.
     """
-    var v = dag_type_view(session, t, budget)
-    var k = v.kind()
-    if k == TypeView.VARIABLE:
-        var vname = v.variable()[0].copy()
-        var classes = v.variable()[1].copy()
-        return TypeExprView(TypeExprView.VARIABLE, vname^, None, UInt32(0), classes^, List[TypeExpr]())
-    if k == TypeView.ARROW:
-        var args = List[TypeExpr](capacity=2)
-        args.append(v.arrow()[0])
-        args.append(v.arrow()[1])
-        return TypeExprView(TypeExprView.ARROW, String(), None, UInt32(0), List[Declaration](), args^)
-    var head = v.constructor()[0]
-    var decl = head.declaration(session)
-    var cname = _decl_name_budget(session._state, head._decl, budget)
-    var cargs = v.constructor()[1].copy()
-    return TypeExprView(TypeExprView.CONSTRUCTOR, cname^, Optional(decl), head._head, List[Declaration](), cargs^)
+    _same(session._state, t._state)
+    ref st = session._state[]
+    _alive(st)
+    var marks = _start(st)
+    var types = len(st.types)
+    var terms = len(st.syntax)
+    try:
+        var v = dag_type_view(session, t, budget)
+        var k = v.kind()
+        if k == TypeView.VARIABLE:
+            var vname = v.variable()[0].copy()
+            var classes = v.variable()[1].copy()
+            return TypeExprView(TypeExprView.VARIABLE, vname^, None, UInt32(0), classes^, List[TypeExpr]())
+        if k == TypeView.ARROW:
+            var args = List[TypeExpr](capacity=2)
+            args.append(v.arrow()[0])
+            args.append(v.arrow()[1])
+            return TypeExprView(TypeExprView.ARROW, String(), None, UInt32(0), List[Declaration](), args^)
+        var head = v.constructor()[0]
+        var decl = head.declaration(session)
+        var cname = _decl_name_budget(session._state, head._decl, budget)
+        var cargs = v.constructor()[1].copy()
+        return TypeExprView(TypeExprView.CONSTRUCTOR, cname^, Optional(decl), head._head, List[Declaration](), cargs^)
+    except err:
+        _rollback(st, marks)
+        _discard_view_children(st, types, terms)
+        raise err^
 
 
 @fieldwise_init
@@ -1400,7 +1428,7 @@ struct _DagInspectFrame(Copyable):
     var view: Optional[ExprView]
 
 
-def inspect_dag(session: Session, e: Expr, mut budget: Budget) raises LibError -> List[DagNode]:
+def inspect_dag(session: Session, e: Expr, mut budget: Budget, max_nodes: Int = 0) raises LibError -> List[DagNode]:
     """Iteratively inspect the reachable binder-free DAG of `e` in deterministic postorder.
 
     Shared subexpressions (equal `Expr.node()`) are visited and emitted once. Traversal descends through `APPLY`
@@ -1411,53 +1439,74 @@ def inspect_dag(session: Session, e: Expr, mut budget: Budget) raises LibError -
         session: Owning session.
         e: Root expression to inspect.
         budget: Work allowance charged per node and edge.
+        max_nodes: Optional maximum number of unique DAG nodes to emit (`0` means bounded only by `budget`).
 
     Returns:
         Deduplicated postorder list of `DagNode`s ending with `e`.
 
     Raises:
-        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal.
+        LibError: Ownership, stale-handle, shape, or `LIMIT` refusal. Failure leaves the session unchanged.
     """
+    if max_nodes < 0:
+        raise LibError(LibErrorKind.SHAPE, "max_nodes must be non-negative")
     _same(session._state, e._state)
-    var nodes = List[DagNode]()
-    var index_of = Dict[UInt32, Int]()
-    var stack = List[_DagInspectFrame]()
-    stack.append(_DagInspectFrame(e, None))
-    while len(stack) > 0:
-        _charge(budget)
-        var frame = stack.pop()
-        var nid = frame.term.node()
-        if nid in index_of:
-            continue
-        if not frame.view:
-            var v = inspect_expr(session, frame.term, budget)
-            if v.kind == ExprView.APPLY:
-                var fn_expr = v.function.value()
-                var arg_count = len(v.args)
-                var args_copy = v.args.copy()
-                stack.append(_DagInspectFrame(frame.term, Optional(v^)))
-                var i = arg_count - 1
-                while i >= 0:
+    ref st = session._state[]
+    _alive(st)
+    _ = e.node()
+    var marks = _start(st)
+    var types = len(st.types)
+    var terms = len(st.syntax)
+    try:
+        var nodes = List[DagNode]()
+        var index_of = Dict[UInt32, Int]()
+        var stack = List[_DagInspectFrame]()
+        stack.append(_DagInspectFrame(e, None))
+        while len(stack) > 0:
+            _charge(budget)
+            var frame = stack.pop()
+            var nid = frame.term.node()
+            if nid in index_of:
+                continue
+            if not frame.view:
+                var v = inspect_expr(session, frame.term, budget)
+                if v.kind == ExprView.APPLY:
+                    var fn_expr = v.function.value()
+                    var arg_count = len(v.args)
+                    var args_copy = v.args.copy()
+                    stack.append(_DagInspectFrame(frame.term, Optional(v^)))
+                    var i = arg_count - 1
+                    while i >= 0:
+                        _charge(budget)
+                        stack.append(_DagInspectFrame(args_copy[i], None))
+                        i -= 1
                     _charge(budget)
-                    stack.append(_DagInspectFrame(args_copy[i], None))
-                    i -= 1
-                _charge(budget)
-                stack.append(_DagInspectFrame(fn_expr, None))
+                    stack.append(_DagInspectFrame(fn_expr, None))
+                else:
+                    if max_nodes > 0 and len(nodes) >= max_nodes:
+                        raise LibError(LibErrorKind.LIMIT, "inspected DAG node limit exceeded")
+                    var idx = len(nodes)
+                    index_of[nid] = idx
+                    nodes.append(DagNode(frame.term, v^, List[Int]()))
             else:
-                var idx = len(nodes)
-                index_of[nid] = idx
-                nodes.append(DagNode(frame.term, v^, List[Int]()))
-        else:
-            var v = frame.view.take()
-            var children = List[Int](capacity=1 + len(v.args))
-            try:
-                children.append(index_of[v.function.value().node()])
+                var v = frame.view.take()
+                var children = List[Int](capacity=1 + len(v.args))
+                var fn_idx = index_of.get(v.function.value().node())
+                if not fn_idx:
+                    raise LibError(LibErrorKind.KERNEL, "missing inspected function node")
+                children.append(fn_idx.value())
                 for arg in v.args:
                     _charge(budget)
-                    children.append(index_of[arg.node()])
-            except:
-                raise LibError(LibErrorKind.KERNEL, "missing inspected child node")
-            var idx = len(nodes)
-            index_of[nid] = idx
-            nodes.append(DagNode(frame.term, v^, children^))
-    return nodes^
+                    var arg_idx = index_of.get(arg.node())
+                    if not arg_idx:
+                        raise LibError(LibErrorKind.KERNEL, "missing inspected child node")
+                    children.append(arg_idx.value())
+                if max_nodes > 0 and len(nodes) >= max_nodes:
+                    raise LibError(LibErrorKind.LIMIT, "inspected DAG node limit exceeded")
+                var idx = len(nodes)
+                index_of[nid] = idx
+                nodes.append(DagNode(frame.term, v^, children^))
+        return nodes^
+    except err:
+        _rollback(st, marks)
+        _discard_view_children(st, types, terms)
+        raise err^

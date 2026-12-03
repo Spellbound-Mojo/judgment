@@ -306,6 +306,24 @@ def jd_poly_theory_theorems(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err: I
 
 
 @export
+def jd_poly_theory_polynomial_laws(self_h: UInt64, out_r0_p: Int, out_r0_n: Int, err: Int) abi("C") -> Int32:
+    """`def polynomial_laws(self) -> List[String]`."""
+    var c_self = False
+    var status = OK
+    try:
+        fail_context()
+        var recv = obj_claim_shared_poly_theory(self_h)
+        c_self = True
+        var r = recv[].polynomial_laws()
+        give_strings(r, out_r0_p, out_r0_n)
+    except f:
+        status = report(f, err)
+    if c_self:
+        obj_release_shared_poly_theory(self_h)
+    return status
+
+
+@export
 def jd_scalar_library_constant(s: UInt64, self_h: UInt64, a_name_p: Int, a_name_n: Int, out_r0: Int, err: Int) abi("C") -> Int32:
     """`def constant(self, session: Session, name: String) -> Expr`."""
     var b = open_session(s)

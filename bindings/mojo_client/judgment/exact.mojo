@@ -299,15 +299,15 @@ def literal(session: Session, kind: Declaration, value: LiteralValue) raises Lib
     return Expr(_session=session._s, _handle=r0)
 
 
-def inspect_dag(session: Session, e: Expr, mut budget: Budget) raises LibError -> List[DagNode]:
+def inspect_dag(session: Session, e: Expr, mut budget: Budget, max_nodes: Int = Int(0)) raises LibError -> List[DagNode]:
     """Iteratively inspect the reachable binder-free DAG of `e` in deterministic postorder.
 
-    Mirrors `def inspect_dag(session: Session, e: Expr, mut budget: Budget) -> List[DagNode]`; one call of `jd_inspect_dag`.
+    Mirrors `def inspect_dag(session: Session, e: Expr, mut budget: Budget, max_nodes: Int = Int(0)) -> List[DagNode]`; one call of `jd_inspect_dag`.
     """
     var err = 0
     var r0_p = 0
     var r0_n = 0
-    var status = _sym["jd_inspect_dag", Int32]()(session._s[].id, e._h[].h, Int(Pointer(to=budget.remaining)), Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
+    var status = _sym["jd_inspect_dag", Int32]()(session._s[].id, e._h[].h, Int(Pointer(to=budget.remaining)), max_nodes, Int(Pointer(to=r0_p)), Int(Pointer(to=r0_n)), Int(Pointer(to=err)))
     _check(status, err)
     return _take_List_DagNode(r0_p, r0_n, Optional[ArcPointer[_SessionRef]](session._s))
 

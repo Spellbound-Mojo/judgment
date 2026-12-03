@@ -14,6 +14,8 @@ from judgment import (
     EvidenceLabel,
     EvidenceLevel,
     ExprView,
+    LibError,
+    LibErrorKind,
     LiteralValue,
     ProfileLevel,
     Session,
@@ -138,6 +140,12 @@ class InspectionAndProvenance(unittest.TestCase):
         discharged = discharge(s, table, exported, s.cite(ax_q), b)
         self.assertEqual(len(label(s, table, discharged, b).claims), 0)
 
+        # Foreign session passed to ClaimTable method must raise WRONG_KERNEL (G6).
+        s2 = Session(work=1_000_000)
+        with self.assertRaises(LibError) as ctx:
+            table.inspect(s2, exported, b)
+        self.assertEqual(ctx.exception.kind, LibErrorKind.WRONG_KERNEL)
+
         unchk = EvidenceLabel(EvidenceLevel.UNCHECKED, [], [], [])
         self.assertEqual(unchk.level, EvidenceLevel.UNCHECKED)
 
@@ -149,6 +157,7 @@ class SharedReadObjects(unittest.TestCase):
         sp = Session.open(poly.sealed_snapshot(), work=50_000_000)
         self.assertEqual(poly.literal_kind(sp).name(), 'scalar.poly.polynomials')
         self.assertEqual(len(poly.theorems()), len(profile.theorems()))
+        self.assertEqual(len(poly.polynomial_laws()), 20)
         self.assertGreater(poly.fact(sp, 'poly.eval_add').declaration(), 0)
 
         base = session(profile, ['x'], work=50_000_000)

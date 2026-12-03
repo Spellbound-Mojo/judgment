@@ -1,6 +1,6 @@
 {
  "abi_version": 6,
- "generator_hash": "63b43b1fb0982d82",
+ "generator_hash": "34d28a355f8901b9",
  "statuses": {
   "OK": 0,
   "ERROR": 1,
@@ -3990,7 +3990,7 @@
     }
    ],
    "tuple": false,
-   "raises": false,
+   "raises": true,
    "signature": "def frame_context(self) -> UInt32",
    "session_from": {
     "from": "self"
@@ -4030,7 +4030,7 @@
     }
    ],
    "tuple": false,
-   "raises": false,
+   "raises": true,
    "signature": "def hypothesis_position(self) -> Int",
    "session_from": {
     "from": "self"
@@ -4070,7 +4070,7 @@
     }
    ],
    "tuple": false,
-   "raises": false,
+   "raises": true,
    "signature": "def claimed_proposition(self) -> Expr",
    "session_from": {
     "from": "self"
@@ -4114,7 +4114,7 @@
     }
    ],
    "tuple": false,
-   "raises": false,
+   "raises": true,
    "signature": "def query_text(self) -> String",
    "session_from": {
     "from": "self"
@@ -4158,7 +4158,7 @@
     }
    ],
    "tuple": false,
-   "raises": false,
+   "raises": true,
    "signature": "def decider_name(self) -> String",
    "session_from": {
     "from": "self"
@@ -4202,7 +4202,7 @@
     }
    ],
    "tuple": false,
-   "raises": false,
+   "raises": true,
    "signature": "def decider_version(self) -> String",
    "session_from": {
     "from": "self"
@@ -4278,11 +4278,16 @@
      "name": "session",
      "role": "argument",
      "type": "Session",
-     "marshal": "scope:session",
+     "marshal": "session",
      "convention": "imm",
      "default": null,
      "keyword_only": false,
-     "c": []
+     "c": [
+      [
+       "a_session",
+       "UInt64"
+      ]
+     ]
     },
     {
      "name": "frame",
@@ -4419,11 +4424,16 @@
      "name": "session",
      "role": "argument",
      "type": "Session",
-     "marshal": "scope:session",
+     "marshal": "session",
      "convention": "imm",
      "default": null,
      "keyword_only": false,
-     "c": []
+     "c": [
+      [
+       "a_session",
+       "UInt64"
+      ]
+     ]
     },
     {
      "name": "step",
@@ -4503,11 +4513,16 @@
      "name": "session",
      "role": "argument",
      "type": "Session",
-     "marshal": "scope:session",
+     "marshal": "session",
      "convention": "imm",
      "default": null,
      "keyword_only": false,
-     "c": []
+     "c": [
+      [
+       "a_session",
+       "UInt64"
+      ]
+     ]
     },
     {
      "name": "step",
@@ -32394,7 +32409,7 @@
   },
   {
    "c_name": "jd_inspect_dag",
-   "key": "inspect_dag(Session, Expr, Budget)",
+   "key": "inspect_dag(Session, Expr, Budget, Int)",
    "owner": null,
    "method": "inspect_dag",
    "static": false,
@@ -32445,6 +32460,21 @@
        "Int"
       ]
      ]
+    },
+    {
+     "name": "max_nodes",
+     "role": "argument",
+     "type": "Int",
+     "marshal": "int",
+     "convention": "imm",
+     "default": "Int(0)",
+     "keyword_only": false,
+     "c": [
+      [
+       "a_max_nodes",
+       "Int"
+      ]
+     ]
     }
    ],
    "results": [
@@ -32465,7 +32495,7 @@
    ],
    "tuple": false,
    "raises": true,
-   "signature": "def inspect_dag(session: Session, e: Expr, mut budget: Budget) -> List[DagNode]",
+   "signature": "def inspect_dag(session: Session, e: Expr, mut budget: Budget, max_nodes: Int = Int(0)) -> List[DagNode]",
    "session_from": {
     "from": "param",
     "param": "session"
@@ -34261,6 +34291,43 @@
    "tuple": false,
    "raises": false,
    "signature": "def theorems(self) -> List[String]",
+   "session_from": null,
+   "variant": "default"
+  },
+  {
+   "c_name": "jd_poly_theory_polynomial_laws",
+   "key": "PolyTheory.polynomial_laws()",
+   "owner": "PolyTheory",
+   "method": "polynomial_laws",
+   "static": false,
+   "session": false,
+   "receiver": "imm",
+   "params": [
+    {
+     "name": "self_h",
+     "c_type": "UInt64",
+     "role": "self"
+    }
+   ],
+   "results": [
+    {
+     "type": "List[String]",
+     "marshal": "list:string",
+     "c": [
+      [
+       "out_r0_p",
+       "Int"
+      ],
+      [
+       "out_r0_n",
+       "Int"
+      ]
+     ]
+    }
+   ],
+   "tuple": false,
+   "raises": false,
+   "signature": "def polynomial_laws(self) -> List[String]",
    "session_from": null,
    "variant": "default"
   },

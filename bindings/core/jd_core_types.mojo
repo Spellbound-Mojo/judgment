@@ -1042,6 +1042,54 @@ def arena_unreserve_stop_signal(n: Int):
     a[].lock.store(0)
 
 
+def arena_release_handle(h: UInt64):
+    """Release a data handle during encoding rollback; ignores already-gone handles."""
+    var a = arena()
+    _arena_lock(a)
+    var k = handle_kind(h)
+    try:
+        if k == K_EXPR_DATA:
+            a[].t_expr_data.release(h)
+        elif k == K_TYPE_DATA:
+            a[].t_type_data.release(h)
+        elif k == K_TACTIC_DATA:
+            a[].t_tactic_data.release(h)
+        elif k == K_GOAL_DATA:
+            a[].t_goal_data.release(h)
+        elif k == K_CANDIDATE:
+            a[].t_candidate.release(h)
+        elif k == K_TACTIC_REPORT:
+            a[].t_tactic_report.release(h)
+        elif k == K_SNAPSHOT:
+            a[].t_snapshot.release(h)
+        elif k == K_DEPENDENCY:
+            a[].t_dependency.release(h)
+        elif k == K_THEOREM_EXPORT:
+            a[].t_theorem_export.release(h)
+        elif k == K_PROFILE_MARKER:
+            a[].t_profile_marker.release(h)
+        elif k == K_THEOREM_IDENTITY:
+            a[].t_theorem_identity.release(h)
+        elif k == K_STOP_SIGNAL:
+            a[].t_stop_signal.release(h)
+    except:
+        pass
+    a[].lock.store(0)
+
+
+def rollback_writer(w: Writer, pa: Int):
+    """Release every handle minted during a failed value encoding."""
+    if pa != 0:
+        var p = Pointer[Box, MutAnyOrigin](unsafe_from_address=pa)
+        for h in w.session_handles:
+            try:
+                p[].release(h)
+            except:
+                pass
+    for h in w.data_handles:
+        arena_release_handle(h)
+
+
 
 def _obj_init_scalar_profile() -> Objects[ScalarProfile]:
     return Objects[ScalarProfile](K_SCALAR_PROFILE)
@@ -1298,11 +1346,11 @@ def dec_Integer(mut r: Reader, p: Int) raises Fail -> Integer:
 
 
 def enc_Expr(mut w: Writer, v: Expr, p: Int) raises Fail:
-    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_expr(v.copy()))
+    w.note_session(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_expr(v.copy()))
 
 
 def enc_ClaimAttachment(mut w: Writer, v: ClaimAttachment, p: Int) raises Fail:
-    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_claim_attachment(v.copy()))
+    w.note_session(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_claim_attachment(v.copy()))
 
 
 def enc_List_ClaimAttachment(mut w: Writer, v: List[ClaimAttachment], p: Int) raises Fail:
@@ -1422,7 +1470,7 @@ def enc_String(mut w: Writer, v: String, p: Int) raises Fail:
 
 
 def enc_Declaration(mut w: Writer, v: Declaration, p: Int) raises Fail:
-    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_declaration(v.copy()))
+    w.note_session(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_declaration(v.copy()))
 
 
 def enc_Optional_Declaration(mut w: Writer, v: Optional[Declaration], p: Int) raises Fail:
@@ -1452,7 +1500,7 @@ def enc_List_Expr(mut w: Writer, v: List[Expr], p: Int) raises Fail:
 
 
 def enc_TypeExpr(mut w: Writer, v: TypeExpr, p: Int) raises Fail:
-    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_type_expr(v.copy()))
+    w.note_session(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_type_expr(v.copy()))
 
 
 def enc_List_TypeExpr(mut w: Writer, v: List[TypeExpr], p: Int) raises Fail:
@@ -1541,7 +1589,7 @@ def enc_List_DependencyClass(mut w: Writer, v: List[DependencyClass], p: Int) ra
 
 
 def enc_Dependency(mut w: Writer, v: Dependency, p: Int) raises Fail:
-    w.u64(arena_put_dependency(v.copy()))
+    w.note_data(arena_put_dependency(v.copy()))
 
 
 def enc_List_Dependency(mut w: Writer, v: List[Dependency], p: Int) raises Fail:
@@ -1578,7 +1626,7 @@ def dec_ProfileLevel(mut r: Reader, p: Int) raises Fail -> ProfileLevel:
 
 
 def enc_Frame(mut w: Writer, v: Frame, p: Int) raises Fail:
-    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_frame(v.copy()))
+    w.note_session(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_frame(v.copy()))
 
 
 def enc_ClassCase(mut w: Writer, v: ClassCase, p: Int) raises Fail:
@@ -1783,7 +1831,7 @@ def enc_FilterVerdict(mut w: Writer, v: FilterVerdict, p: Int) raises Fail:
 
 
 def enc_Step(mut w: Writer, v: Step, p: Int) raises Fail:
-    w.u64(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_step(v.copy()))
+    w.note_session(Pointer[Box, MutAnyOrigin](unsafe_from_address=p)[].put_step(v.copy()))
 
 
 def enc_Reified(mut w: Writer, v: Reified, p: Int) raises Fail:

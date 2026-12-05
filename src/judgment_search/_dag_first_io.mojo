@@ -32,13 +32,14 @@ from fp.callables import OnceThunk, OnceUnary
 from fp.effects import ThreadTransferable
 from fp.effects.async_runtime import Async, Duration, IO, IORuntimeConfig, Queue, Semaphore, Supervisor, run
 from fp.matching import `match` as _match
+from judgment_shell import TacticStatus
 from judgment_shell import Candidate, LibError, LibErrorKind, StopSignal, TacticData
 from judgment_shell import Proof as _DagProof
 from ._search_common import (
     MAX_CANDIDATES, MAX_WORKERS, SearchEvidence, SearchLimits, SearchOutcome, SearchResult, _AllFailed,
     _DagAfterSpawn, _DagCoordinate, _DagFinish, _DagFrontier, _DagReport, _DagSelection, _DagSpawn, _DagSummary,
     _DeadlineExpired, _SelectedError, _SelectedSuccess, _SummaryErrored, _SummaryExhausted, _SummaryNoMatch,
-    _SummaryOutcome, _SummarySucceeded, _exhaustion, _prefixed, _success,
+    _SummaryOutcome, _SummarySucceeded, _exhaustion, _prefixed, _success, _success_status,
 )
 
 
@@ -135,10 +136,11 @@ struct _RunDagCandidate(OnceThunk):
         try:
             var report = unit.proof.by(unit.candidate)
             var spent = unit.start - unit.proof.work_remaining()
-            var status = report.status()
-            if _success(status):
-                return _DagSummary(unit.index, spent, _SummaryOutcome(_SummarySucceeded(status^, report.goals())))
-            if status == "resource_exhausted":
+            var status = report.status_kind()
+            var success = _success(status)
+            if success:
+                return _DagSummary(unit.index, spent, _SummaryOutcome(_SummarySucceeded(success.take(), report.goals())))
+            if status == TacticStatus.RESOURCE_EXHAUSTED:
                 return _DagSummary(unit.index, spent, _SummaryOutcome(_SummaryExhausted()))
             return _DagSummary(unit.index, spent, _SummaryOutcome(_SummaryNoMatch()))
         except error:
@@ -312,6 +314,10 @@ def prepare_first(proof: _DagProof, candidates: List[TacticData], work_each: UIn
 def first_io(var plan: SearchPlan) -> IO[SearchOutcome, Never]:
     """Build the program that runs a prepared search and selects, committing nothing, as `first_io`.
 
+    A positive deadline starts during execution of this program, after preparation.
+    Expiry requests cancellation and waits for admitted native work to drain; it
+    does not bound cleanup time or the later commit/replay operation.
+
     Args:
         plan: The prepared search, consumed.
 
@@ -346,12 +352,12 @@ def _commit_success[po: MutOrigin, oo: ImmOrigin, so: ImmOrigin](
     var before = ctx.proof[].work_remaining()
     var saved = ctx.proof[].checkpoint()
     var report = ctx.proof[].by(Candidate(ctx.outcome[]._path, ctx.outcome[]._revision, program))
-    if report.status() != ok.status or report.goals() != ok.goals:
+    if report.status_kind() != _success_status(ok.status) or report.goals() != ok.goals:
         ctx.proof[].restore(saved)
         raise LibError(LibErrorKind.SHAPE, "the replay of the selected candidate differs from its fork's run")
     return SearchResult(
         sel.index,
-        report.status(),
+        report.status_kind(),
         report.goals(),
         spent + (before - ctx.proof[].work_remaining()),
         program,
@@ -379,7 +385,7 @@ def _commit_all_failed[po: MutOrigin, oo: ImmOrigin, so: ImmOrigin](
         exhausted = exhausted and sel.summaries[i].outcome.isa[_SummaryExhausted]()
     return SearchResult(
         -1,
-        "resource_exhausted" if exhausted else "no_match",
+        TacticStatus.RESOURCE_EXHAUSTED if exhausted else TacticStatus.NO_MATCH,
         List[List[String]](),
         spent,
         None,
@@ -395,7 +401,7 @@ def _commit_expired[po: MutOrigin, oo: ImmOrigin, so: ImmOrigin](
     ctx.proof[].spend(all)
     return SearchResult(
         -1,
-        "resource_exhausted",
+        TacticStatus.RESOURCE_EXHAUSTED,
         List[List[String]](),
         all,
         None,

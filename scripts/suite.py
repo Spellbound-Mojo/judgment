@@ -13,13 +13,14 @@ A variant is a test build: its tests are compiled with
 `-D TEST_VARIANT=NAME` against the same packages (`mojo precompile` takes
 no `-D`; the define reaches code in a precompiled package). Without
 `--variant`, every program and every variant runs; with it, only that
-variant's tests run. The runner prints one line per program, in that
-order, and exits with status 1 when any fails.
+variant's tests run. The runner prints each program's result as its batch
+finishes, and exits with status 1 when any fails.
 
 Runtime tests share bounded, cached drivers per build configuration. Stable
 private module aliases disambiguate equal filenames without changing test sources.
 Path filters select compilation as well as execution; --plan shows the selection
-without building anything. --report records build and execution costs separately.
+without building anything. --report records build and execution costs separately,
+publishing incomplete snapshots after each batch and a complete report at the end.
 Every invocation runs the selected tests; --single is a debugging escape hatch.
 Compiler-rejection and standalone
 compile contracts remain separate. Crashed tests fail individually; remaining
@@ -424,10 +425,27 @@ def measured_unit(kind, item, result):
 
 
 def write_report(path, data):
-    """Replace a requested report; an interrupted run must not leave an older passing result."""
+    """Atomically replace a report so concurrent readers never see partial JSON."""
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2) + '\n')
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                             prefix=f'.{path.name}.', delete=False) as output:
+                temporary = Path(output.name)
+                json.dump(data, output, indent=2)
+                output.write('\n')
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+
+def show_outcome(label, outcome):
+    """Print a settled test immediately, including its failure diagnostics."""
+    print(('PASS ' if outcome.ok else 'FAIL ') + label, flush=True)
+    if not outcome.ok:
+        print('\n'.join('    ' + line for line in shown(outcome.detail)), flush=True)
 
 
 def select_programs(runtimes, contracts, patterns):
@@ -760,6 +778,15 @@ def main(argv=None):
     setup_seconds = time.monotonic() - setup_start
     start = time.monotonic()
 
+    def publish_progress(status='incomplete'):
+        report.update(status=status,
+                      passed=status == 'complete' and not failures and all(o.ok for o in results.values()),
+                      setup_seconds=setup_seconds, test_seconds=time.monotonic() - start,
+                      units=sorted(measurements, key=lambda m: (m['kind'], m['name'])),
+                      results={label: value._asdict() for label, value in sorted(results.items())},
+                      driver_failures=[dict(name=name, detail=detail) for name, detail in failures])
+        write_report(args.report, report)
+
     def run_driver(driver):
         try:
             return cache.run(driver, args.timeout)
@@ -781,11 +808,15 @@ def main(argv=None):
                     measurements.append(measured_unit(kind, item, result))
                     settled, again, alone, failure = settle(item, result)
                     results.update(settled)
+                    for label, outcome in settled.items():
+                        show_outcome(label, outcome)
                     ran = [o.seconds for o in settled.values()]
                     share = max(0.0, result.seconds - sum(ran)) / max(1, len(settled))
                     recorded.update({label: o.seconds + share for label, o in settled.items() if o.seconds > 0})
                     if failure:
                         failures.append((item.name, failure))
+                        print(f'FAIL driver {item.name}', flush=True)
+                        print('\n'.join('    ' + line for line in failure.splitlines()), flush=True)
                     if again:
                         follow = Driver(item.name + 'r', tuple(again), item.defines)
                         jobs[_launch(pool, 'driver', follow, run_driver, defines_of, args.timeout, cache.slots)] = ('driver', follow)
@@ -795,30 +826,17 @@ def main(argv=None):
                 else:
                     label = item[0]
                     results[label] = future.result()
+                    show_outcome(label, results[label])
                     measurements.append(measured_unit(kind, item, results[label]))
                     recorded[label] = results[label].seconds
+                publish_progress()
     try:
         TIMES.write_text(json.dumps({**times, **recorded}, indent=1, sort_keys=True) + '\n')
     except OSError:
         pass
-    failed = 0
-    for label in [t[0] for t in tests] + [o[0] for o in others]:
-        outcome = results[label]
-        print(('PASS ' if outcome.ok else 'FAIL ') + label, flush=True)
-        if not outcome.ok:
-            failed += 1
-            print('\n'.join('    ' + line for line in shown(outcome.detail)), flush=True)
-    for name, failure in failures:
-        failed += 1
-        print(f'FAIL driver {name}', flush=True)
-        print('\n'.join('    ' + line for line in failure.splitlines()), flush=True)
+    failed = sum(not outcome.ok for outcome in results.values()) + len(failures)
     seconds = time.monotonic() - start
-    if args.report:
-        report = dict(plan=plan, passed=failed == 0, status='complete', setup_seconds=setup_seconds, test_seconds=seconds,
-                      units=sorted(measurements, key=lambda m: (m['kind'], m['name'])),
-                      results={label: value._asdict() for label, value in sorted(results.items())},
-                      driver_failures=[dict(name=name, detail=detail) for name, detail in failures])
-        write_report(args.report, report)
+    publish_progress('complete')
     print(f'{len(results) + len(failures) - failed} passed, {failed} failed ({seconds:.0f} s)')
     return 1 if failed else 0
 

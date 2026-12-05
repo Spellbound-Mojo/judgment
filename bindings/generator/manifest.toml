@@ -194,6 +194,8 @@ functions = ["build_scalar_poly", "build_library", "build_bridges", "build_class
 
 # Overloads not bound in version 1, with the reason. Keys as in [names].
 [skip]
+"TacticReport.__init__(String, Bool, List[List[String]], UInt64)" = "internal report reconstruction with checked legacy labels; reports are returned by proof execution"
+"TacticReport.status_kind()" = "native closed Mojo status; foreign clients use the unchanged status() string projection"
 "ScalarLibrary.index(Session, Budget)" = "returns the library's internal index (LibraryIndex), which is not in the facade's names"
 "Library.resolve(List[String], Budget)" = "TheoremSource's import protocol; Session.import_theorem(s) calls it"
 "Library.declare(List[TheoremIdentity], DagWriter, ImportBase, Budget)" = "TheoremSource's import protocol; Session.import_theorem(s) calls it"

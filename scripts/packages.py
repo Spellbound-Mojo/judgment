@@ -8,8 +8,9 @@ activation compiles the FP revision pinned in dependencies.toml.
 """
 import os
 from pathlib import Path
+from typing import NamedTuple
 
-from mojo_source import import_source, scan
+from mojo_source import import_source, resolve, scan
 
 ROOT = Path(__file__).resolve().parent.parent
 EXTERNAL = frozenset({'apn_mojo', 'fp', 'polynomials', 'poly'})
@@ -66,37 +67,72 @@ def dependency_closure(names):
     return found
 
 
-def _defining(root, path, name, depth=0):
-    """The file that defines `name`, following a module's own relative re-exports of it."""
+class ExportDefinition(NamedTuple):
+    """A resolved declaration, or the reason an exported name cannot be inspected."""
+    path: str
+    name: str
+    error: str | None = None
+
+
+def _defining(root, path, name, seen=frozenset()):
+    """The defining file and original name, following aliases without losing identity.
+
+    Missing declarations and cycles retain an unresolved target. Inventory
+    callers can still name the export; the API gate must reject that target.
+    """
     file = root / path
     if not file.is_file() and (root / path[:-len('.mojo')] / '__init__.mojo').is_file():
         path = path[:-len('.mojo')] + '/__init__.mojo'
         file = root / path
-    if depth > 8 or not file.is_file():
-        return path
+    key = (path, name)
+    if key in seen:
+        return ExportDefinition(path, name, 'cyclic re-export')
+    if not file.is_file():
+        return ExportDefinition(path, name, 'missing source')
     source = scan(file.read_text())
+    targets = set()
+    if any(d.name == name and source.statements[d.statement].scope == 0 for d in source.declarations):
+        targets.add(ExportDefinition(path, name))
     for imp in source.imports:
-        if source.module_scope(imp.scope) and imp.module.startswith('.') and not imp.module.startswith('..'):
-            if any(n == name and not alias for n, alias in imp.names):
-                sibling = str(Path(path).parent / (imp.module[1:].replace('.', '/') + '.mojo'))
-                return _defining(root, sibling, name, depth + 1)
-    return path
+        if not source.module_scope(imp.scope):
+            continue
+        module = resolve(imp.module, file, root / 'src')
+        if module is None or module.split('.')[0] not in GRAPH:
+            continue
+        for original, alias in imp.names:
+            if (alias or original) == name:
+                target = 'src/' + module.replace('.', '/') + '.mojo'
+                targets.add(_defining(root, target, original, seen | {key}))
+    if len(targets) == 1:
+        return targets.pop()
+    return ExportDefinition(path, name, 'ambiguous re-export' if targets else 'declaration not found')
+
+
+def export_definitions(package, root=ROOT):
+    """Public names mapped to defining declarations, including aliases and refusals."""
+    out = {}
+    entry = root / 'src' / package / '__init__.mojo'
+    source = scan(entry.read_text())
+    owner = package.split('/')[0]
+    allowed = GRAPH.get(owner, frozenset()) | {owner}
+    for imp in source.imports:
+        if not source.module_scope(imp.scope):
+            continue
+        module = resolve(imp.module, entry, root / 'src')
+        if module is None or module.split('.')[0] not in allowed or module.split('.')[0] not in GRAPH:
+            continue
+        for name, alias in imp.names:
+            public = alias or name
+            target = _defining(root, 'src/' + module.replace('.', '/') + '.mojo', name)
+            if public in out and out[public] != target:
+                target = ExportDefinition(f'src/{package}/__init__.mojo', public, 'ambiguous re-export')
+            out[public] = target
+    return out
 
 
 def exports(package, root=ROOT):
     """Exported names and their defining source paths, read from the entry point."""
-    out = {}
-    source = scan((root / 'src' / package / '__init__.mojo').read_text())
-    for imp in source.imports:
-        if source.module_scope(imp.scope) and imp.module.startswith('.'):
-            for name, alias in imp.names:
-                out[alias or name] = _defining(root, f'src/{package}/{imp.module[1:].replace(".", "/")}.mojo', name)
-        elif source.module_scope(imp.scope) and imp.module in GRAPH.get(package, ()) and imp.module in GRAPH:
-            upstream = exports(imp.module, root)
-            for name, alias in imp.names:
-                if name in upstream:
-                    out[alias or name] = upstream[name]
-    return out
+    return {name: target.path for name, target in export_definitions(package, root).items()}
 
 
 def precompile_command(source, output, includes=(), flags=()):

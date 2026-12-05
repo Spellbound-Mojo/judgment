@@ -10,7 +10,7 @@ from fp.data import Break, Continue, ControlFlow, Err, Ok, Result
 from fp.effects.async_runtime import Fiber, IO, Queue, Supervisor
 from fp.matching import `match` as _match
 from judgment_core import ErrorKind
-from judgment_shell import LibError, LibErrorKind, StopSignal, TacticData
+from judgment_shell import LibError, LibErrorKind, StopSignal, TacticData, TacticStatus
 
 comptime MAX_CANDIDATES = 4096
 """The most candidates one search accepts."""
@@ -26,9 +26,57 @@ def _exhaustion(error: LibError) -> Bool:
         error.kind == LibErrorKind.KERNEL and Bool(error.kernel_kind) and error.kernel_kind.value() == ErrorKind.LIMIT)
 
 
-def _success(status: String) -> Bool:
-    # A candidate fails only by no_match or by exhausting its allowance.
-    return status == "solved" or status == "progress" or status == "no_change"
+@fieldwise_init
+struct _SuccessSolved(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _SuccessProgress(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _SuccessNoChange(ImplicitlyCopyable):
+    pass
+
+
+struct _SuccessForm(Data):
+    comptime Layer[R: Value] = Cases[_SuccessSolved, _SuccessProgress, _SuccessNoChange]
+
+
+comptime _SuccessfulStatus = Choice[_SuccessForm]
+
+
+def _success(status: TacticStatus) -> Optional[_SuccessfulStatus]:
+    # Only these three constructors can enter a successful summary.
+    if status == TacticStatus.SOLVED:
+        return _SuccessfulStatus(_SuccessSolved())
+    if status == TacticStatus.PROGRESS:
+        return _SuccessfulStatus(_SuccessProgress())
+    if status == TacticStatus.NO_CHANGE:
+        return _SuccessfulStatus(_SuccessNoChange())
+    return None
+
+
+def _status_solved(status: _SuccessSolved) -> TacticStatus:
+    return TacticStatus.SOLVED
+
+
+def _status_progress(status: _SuccessProgress) -> TacticStatus:
+    return TacticStatus.PROGRESS
+
+
+def _status_nochange(status: _SuccessNoChange) -> TacticStatus:
+    return TacticStatus.NO_CHANGE
+
+
+def _success_status(status: _SuccessfulStatus) -> TacticStatus:
+    return _match(status,
+        _status_solved,
+        _status_progress,
+        _status_nochange,
+    )
 
 
 struct SearchLimits(ImplicitlyCopyable, Movable):
@@ -41,7 +89,11 @@ struct SearchLimits(ImplicitlyCopyable, Movable):
     var work: UInt64
     """The aggregate ceiling on the candidates' allowances and the replay."""
     var deadline_ns: Optional[Int]
-    """A wall-clock bound on the whole search, in nanoseconds; it never decides the winner."""
+    """Cancellation timeout for candidate execution, in nanoseconds; it never decides the winner.
+
+    Preparation and commit/replay are outside this timeout. Completion may take
+    longer while admitted native work cooperates and the supervisor drains it.
+    """
 
     def __init__(out self, workers: Int = 1, candidates: Int = 1024, work: UInt64 = UInt64.MAX,
                  deadline_ns: Optional[Int] = None):
@@ -51,8 +103,9 @@ struct SearchLimits(ImplicitlyCopyable, Movable):
             workers: Candidates run at once, 1 to `MAX_WORKERS` (32).
             candidates: The candidate capacity, at most 4,096.
             work: The aggregate ceiling, below the draft's own allowance.
-            deadline_ns: An optional bound on the whole search's wall-clock
-                time, at most 10¹⁸ nanoseconds.
+            deadline_ns: An optional cancellation timeout for candidate execution,
+                at most 10¹⁸ nanoseconds. It starts when the prepared IO executes;
+                preparation, commit/replay, and additional draining time are excluded.
         """
         self.workers = workers
         self.candidates = candidates
@@ -169,19 +222,57 @@ struct SearchEvidence(ImplicitlyCopyable, Movable, Equatable, Writable):
         writer.write(_match(self._form, _no_evidence_name, _replay_evidence_name, _adopted_evidence_name))
 
 
+@fieldwise_init
+struct _CandidateReported(ImplicitlyCopyable):
+    var status: TacticStatus
+
+
+@fieldwise_init
+struct _CandidateErrored(ImplicitlyCopyable):
+    pass
+
+
+struct _CandidateForm(Data):
+    comptime Layer[R: Value] = Cases[_CandidateReported, _CandidateErrored]
+
+
+comptime _CandidateStatus = Choice[_CandidateForm]
+
+
+def _candidate_status(label: String) raises LibError -> _CandidateStatus:
+    if label == "error":
+        return _CandidateStatus(_CandidateErrored())
+    return _CandidateStatus(_CandidateReported(TacticStatus.from_label(label).raise_on_err()))
+
+
+def _reported_label(status: _CandidateReported) -> String:
+    return status.status.label()
+
+
+def _errored_label(status: _CandidateErrored) -> String:
+    return "error"
+
+
+def _candidate_label(status: _CandidateStatus) -> String:
+    return _match(status,
+        _reported_label,
+        _errored_label,
+    )
+
+
 struct SearchResult(Movable):
     """The committed outcome of a search: the selected candidate and its evidence."""
 
     var _index: Int
-    var _status: String
+    var _status: TacticStatus
     var _goals: List[List[String]]
     var _work: UInt64
     var _program: Optional[TacticData]
     var _evidence: SearchEvidence
-    var _statuses: List[String]
+    var _statuses: List[_CandidateStatus]
 
-    def __init__(out self, index: Int, var status: String, var goals: List[List[String]], work: UInt64,
-                 var program: Optional[TacticData], evidence: SearchEvidence, var statuses: List[String]):
+    def __init__(out self, index: Int, status: TacticStatus, var goals: List[List[String]], work: UInt64,
+                 var program: Optional[TacticData], evidence: SearchEvidence, var statuses: List[String]) raises LibError:
         """Internal constructor; produced by commit_first.
 
         Args:
@@ -191,15 +282,42 @@ struct SearchResult(Movable):
             work: The work charged to the draft's session.
             program: The selected program.
             evidence: How the result was committed.
-            statuses: The outcomes up to the selected index.
+            statuses: The outcomes up to the selected index, including error.
+
+        Raises:
+            LibError: SHAPE for an unknown candidate outcome label.
         """
         self._index = index
-        self._status = status^
+        self._status = status
         self._goals = goals^
         self._work = work
         self._program = program^
         self._evidence = evidence
-        self._statuses = statuses^
+        self._statuses = List[_CandidateStatus]()
+        for label in statuses:
+            self._statuses.append(_candidate_status(label))
+
+    def __init__(out self, index: Int, status: String, var goals: List[List[String]], work: UInt64,
+                 var program: Optional[TacticData], evidence: SearchEvidence, var statuses: List[String]) raises LibError:
+        """Validate the legacy status label before constructing a result.
+
+        Args:
+            index: The selected index, or -1.
+            status: A tactic status label.
+            goals: The goals left active.
+            work: Work charged to the draft.
+            program: The selected program.
+            evidence: How the result was committed.
+            statuses: Candidate outcome labels, including error.
+
+        Raises:
+            LibError: SHAPE for an unknown result or candidate outcome label.
+        """
+        self = Self(index, TacticStatus.from_label(status).raise_on_err(), goals^, work, program^, evidence, statuses^)
+
+    def status_kind(self) -> TacticStatus:
+        """Read the closed execution outcome."""
+        return self._status
 
     def index(self) -> Int:
         """Read the selected candidate's input index.
@@ -217,7 +335,7 @@ struct SearchResult(Movable):
             otherwise no_match, or resource_exhausted when every candidate
             exhausted its allowance or the deadline passed.
         """
-        return self._status.copy()
+        return self._status.label()
 
     def goals(self) -> List[List[String]]:
         """Read the paths of the goals the committed program leaves active.
@@ -262,7 +380,10 @@ struct SearchResult(Movable):
         Returns:
             As SearchOutcome.statuses; the same for every worker count.
         """
-        return self._statuses.copy()
+        var labels = List[String]()
+        for status in self._statuses:
+            labels.append(_candidate_label(status))
+        return labels^
 
 
 def _prefixed(error: LibError, index: Int) -> LibError:
@@ -273,7 +394,7 @@ def _prefixed(error: LibError, index: Int) -> LibError:
 
 @fieldwise_init
 struct _SummarySucceeded(Copyable):
-    var status: String
+    var status: _SuccessfulStatus
     var goals: List[List[String]]
 
 
@@ -309,7 +430,7 @@ struct _DagSummary(Copyable):
     def status_label(self) -> String:
         return _match(
             self.outcome,
-            lambda (s: _SummarySucceeded) -> String: s.status.copy(),
+            lambda (s: _SummarySucceeded) -> String: _success_status(s.status).label(),
             lambda (x: _SummaryNoMatch) -> String: String("no_match"),
             lambda (x: _SummaryExhausted) -> String: String("resource_exhausted"),
             lambda (x: _SummaryErrored) -> String: String("error"),

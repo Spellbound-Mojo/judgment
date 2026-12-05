@@ -15,7 +15,7 @@ import re
 import sys
 import tokenize
 
-from packages import GRAPH, ROOT, exports, import_source, present
+from packages import GRAPH, ROOT, export_definitions, exports, import_source, present
 import mojo_api
 from mojo_source import scan, module_name as source_module, resolve as resolve_source
 
@@ -281,17 +281,21 @@ def api_findings(root=ROOT):
             continue
         found = []
         allowed = API_EXCEPTIONS.get(package, frozenset())
-        for name, path in sorted(exports(package, root).items()):
-            if name in allowed or path is None:
+        for name, target in sorted(export_definitions(package, root).items()):
+            if name in allowed:
                 continue
-            item = mojo_api.find(root / path if not str(path).startswith('/') else path, name)
-            if item is None:
+            source = root / target.path
+            items = [item for item in mojo_api.parse(source)[1] if item.name == target.name] if not target.error else []
+            if not items:
+                reason = target.error or 'declaration is not inspectable'
+                found.append((name, '', [f'unresolved public declaration: {target.path}::{target.name} ({reason})']))
                 continue
-            parts = [('', item.signature)] + [(m.name, m.signature) for m in item.members]
-            for member, signature in parts:
-                hits = sorted(set(API_FORBIDDEN.findall(signature)))
-                if hits:
-                    found.append((name, member, hits))
+            for item in items:
+                parts = [('', item.signature)] + [(m.name, m.signature) for m in item.members]
+                for member, signature in parts:
+                    hits = sorted(set(API_FORBIDDEN.findall(signature)))
+                    if hits:
+                        found.append((name, member, hits))
         out[package] = found
     return out
 

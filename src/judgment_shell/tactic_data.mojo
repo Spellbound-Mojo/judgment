@@ -7,7 +7,8 @@ names are resolved in each goal when a step runs (library/spec/authoring.md).
 """
 
 from std.memory import ArcPointer
-from fp.adt import Cases, FoldHandler, Indirect, InductiveUnion, Value, bottom_up_fold
+from fp.adt import Cases, Choice, Data, FoldHandler, Indirect, InductiveUnion, Value, bottom_up_fold
+from fp.matching import `match` as _match
 
 
 @fieldwise_init
@@ -412,42 +413,276 @@ struct ExprData(ImplicitlyCopyable, Movable, Deinitable):
         return bottom_up_fold(self._node.deref(), _ExprFormatFold())
 
 
-comptime _DATA_INTRO = 0
-comptime _DATA_INTRO_VAR = 1
-comptime _DATA_SPLIT = 2
-comptime _DATA_LEFT = 3
-comptime _DATA_RIGHT = 4
-comptime _DATA_WITNESS = 5
-comptime _DATA_CASES = 6
-comptime _DATA_OBTAIN = 7
-comptime _DATA_HAVE = 8
-comptime _DATA_DEFINE = 9
-comptime _DATA_EXACT = 10
-comptime _DATA_APPLY = 11
-comptime _DATA_RFL = 12
-comptime _DATA_ASSUMPTION = 13
-comptime _DATA_RW = 14
-comptime _DATA_CHANGE = 15
-comptime _DATA_UNFOLD = 16
-comptime _DATA_SORRY = 17
-comptime _DATA_SKIP = 18
+# Each primitive carries exactly the operands its rule needs.
+# Matching borrows these reusable, session-free payloads.
 
 
 @fieldwise_init
-struct _DataPrimitive(Movable):
-    # One step as data: its code, names, expressions and types, in the order
-    # the step's constructor documents, and whether new names are freshened.
-    var code: Int
-    var names: List[String]
-    var exprs: List[Indirect[_ExprNode]]
-    var types: List[Indirect[_TypeNode]]
+struct _DataIntro(Movable):
+    var name: String
     var fresh: Bool
 
-    def expr(self, i: Int) -> ExprData:
-        return ExprData(shared=self.exprs[i])
 
-    def type(self, i: Int) -> TypeData:
-        return TypeData(shared=self.types[i])
+@fieldwise_init
+struct _DataIntroVar(Movable):
+    var name: String
+    var fresh: Bool
+
+
+@fieldwise_init
+struct _DataSplit(Movable):
+    pass
+
+
+@fieldwise_init
+struct _DataLeft(Movable):
+    pass
+
+
+@fieldwise_init
+struct _DataRight(Movable):
+    pass
+
+
+@fieldwise_init
+struct _DataWitness(Movable):
+    var value: ExprData
+
+
+@fieldwise_init
+struct _DataCases(Movable):
+    var premise: String
+    var left_name: String
+    var right_name: String
+
+
+@fieldwise_init
+struct _DataObtain(Movable):
+    var premise: String
+    var name: String
+    var property: String
+    var fresh: Bool
+
+
+@fieldwise_init
+struct _DataHave(Movable):
+    var name: String
+    var value: ExprData
+
+
+@fieldwise_init
+struct _DataDefine(Movable):
+    var name: String
+    var value: ExprData
+
+
+@fieldwise_init
+struct _DataExact(Movable):
+    var premise: String
+
+
+@fieldwise_init
+struct _DataApply(Movable):
+    var theorem: String
+    var type_args: List[TypeData]
+    var terms: List[ExprData]
+    var using: List[String]
+
+
+@fieldwise_init
+struct _DataRfl(Movable):
+    pass
+
+
+@fieldwise_init
+struct _DataAssumption(Movable):
+    pass
+
+
+@fieldwise_init
+struct _DataRw(Movable):
+    var premise: String
+
+
+@fieldwise_init
+struct _DataChange(Movable):
+    var target: ExprData
+    var unfold: List[String]
+
+
+@fieldwise_init
+struct _DataUnfold(Movable):
+    var definition: String
+
+
+@fieldwise_init
+struct _DataSorry(Movable):
+    pass
+
+
+@fieldwise_init
+struct _DataSkip(Movable):
+    pass
+
+
+# The pinned matcher accepts at most sixteen clauses. Operand-free rules form
+# their own closed family, so both dispatch levels remain exhaustive.
+struct _DataSimpleForm(Data):
+    comptime Layer[R: Value] = Cases[
+        _DataSplit,
+        _DataLeft,
+        _DataRight,
+        _DataRfl,
+        _DataAssumption,
+        _DataSorry,
+        _DataSkip,
+    ]
+
+
+@fieldwise_init
+struct _DataSimple(Movable):
+    var value: Choice[_DataSimpleForm]
+
+
+struct _DataPrimitiveForm(Data):
+    comptime Layer[R: Value] = Cases[
+        _DataIntro,
+        _DataIntroVar,
+        _DataWitness,
+        _DataCases,
+        _DataObtain,
+        _DataHave,
+        _DataDefine,
+        _DataExact,
+        _DataApply,
+        _DataRw,
+        _DataChange,
+        _DataUnfold,
+        _DataSimple,
+    ]
+
+
+comptime _DataPrimitive = Choice[_DataPrimitiveForm]
+
+
+def _data_primitive[C: Value](var payload: C) -> _DataPrimitive:
+    comptime if C == _DataSplit or C == _DataLeft or C == _DataRight or C == _DataRfl or C == _DataAssumption or C == _DataSorry or C == _DataSkip:
+        return _DataPrimitive(_DataSimple(Choice[_DataSimpleForm](payload^)))
+    else:
+        return _DataPrimitive(payload^)
+
+
+def _data_weight_intro(p: _DataIntro) -> UInt64:
+    return UInt64(p.name.byte_length())
+
+
+def _data_weight_introvar(p: _DataIntroVar) -> UInt64:
+    return UInt64(p.name.byte_length())
+
+
+def _data_weight_split(p: _DataSplit) -> UInt64:
+    return 0
+
+
+def _data_weight_left(p: _DataLeft) -> UInt64:
+    return 0
+
+
+def _data_weight_right(p: _DataRight) -> UInt64:
+    return 0
+
+
+def _data_weight_witness(p: _DataWitness) -> UInt64:
+    return 1
+
+
+def _data_weight_cases(p: _DataCases) -> UInt64:
+    return UInt64(p.premise.byte_length() + p.left_name.byte_length() + p.right_name.byte_length())
+
+
+def _data_weight_obtain(p: _DataObtain) -> UInt64:
+    return UInt64(p.premise.byte_length() + p.name.byte_length() + p.property.byte_length())
+
+
+def _data_weight_have(p: _DataHave) -> UInt64:
+    return UInt64(p.name.byte_length()) + 1
+
+
+def _data_weight_define(p: _DataDefine) -> UInt64:
+    return UInt64(p.name.byte_length()) + 1
+
+
+def _data_weight_exact(p: _DataExact) -> UInt64:
+    return UInt64(p.premise.byte_length())
+
+
+def _data_weight_apply(p: _DataApply) -> UInt64:
+    var weight = UInt64(p.theorem.byte_length()) + UInt64(len(p.type_args)) + UInt64(len(p.terms))
+    for name in p.using:
+        weight += UInt64(name.byte_length())
+    return weight
+
+
+def _data_weight_rfl(p: _DataRfl) -> UInt64:
+    return 0
+
+
+def _data_weight_assumption(p: _DataAssumption) -> UInt64:
+    return 0
+
+
+def _data_weight_rw(p: _DataRw) -> UInt64:
+    return UInt64(p.premise.byte_length())
+
+
+def _data_weight_change(p: _DataChange) -> UInt64:
+    var weight = UInt64(1)
+    for name in p.unfold:
+        weight += UInt64(name.byte_length())
+    return weight
+
+
+def _data_weight_unfold(p: _DataUnfold) -> UInt64:
+    return UInt64(p.definition.byte_length())
+
+
+def _data_weight_sorry(p: _DataSorry) -> UInt64:
+    return 0
+
+
+def _data_weight_skip(p: _DataSkip) -> UInt64:
+    return 0
+
+
+def _data_weight_simple(p: _DataSimple) -> UInt64:
+    return _match(p.value,
+        _data_weight_split,
+        _data_weight_left,
+        _data_weight_right,
+        _data_weight_rfl,
+        _data_weight_assumption,
+        _data_weight_sorry,
+        _data_weight_skip,
+    )
+
+
+def _data_weight(primitive: _DataPrimitive) -> UInt64:
+    # Preserve name-byte and expression/type operand charges.
+    return _match(primitive,
+        _data_weight_intro,
+        _data_weight_introvar,
+        _data_weight_witness,
+        _data_weight_cases,
+        _data_weight_obtain,
+        _data_weight_have,
+        _data_weight_define,
+        _data_weight_exact,
+        _data_weight_apply,
+        _data_weight_rw,
+        _data_weight_change,
+        _data_weight_unfold,
+        _data_weight_simple,
+    )
 
 
 @fieldwise_init
@@ -532,14 +767,8 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         self._node = shared
 
     @staticmethod
-    def _step(code: Int, var names: List[String] = List[String](), var exprs: List[ExprData] = List[ExprData](), var types: List[TypeData] = List[TypeData](), fresh: Bool = False) -> TacticData:
-        var expr_nodes = List[Indirect[_ExprNode]]()
-        for expr in exprs:
-            expr_nodes.append(expr._node)
-        var type_nodes = List[Indirect[_TypeNode]]()
-        for type in types:
-            type_nodes.append(type._node)
-        var primitive = ArcPointer(_DataPrimitive(code, names^, expr_nodes^, type_nodes^, fresh))
+    def _step[C: Value](var payload: C) -> TacticData:
+        var primitive = ArcPointer(_data_primitive(payload^))
         return TacticData(_TacticDataNode(_TDStep(primitive^)))
 
     @staticmethod
@@ -553,7 +782,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_INTRO, [name.copy()], fresh=fresh)
+        return TacticData._step(_DataIntro(name.copy(), fresh))
 
     @staticmethod
     def intro_var(name: String = "x", fresh: Bool = False) -> TacticData:
@@ -566,7 +795,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_INTRO_VAR, [name.copy()], fresh=fresh)
+        return TacticData._step(_DataIntroVar(name.copy(), fresh))
 
     @staticmethod
     def split() -> TacticData:
@@ -575,7 +804,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_SPLIT)
+        return TacticData._step(_DataSplit())
 
     @staticmethod
     def choose_left() -> TacticData:
@@ -584,7 +813,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_LEFT)
+        return TacticData._step(_DataLeft())
 
     @staticmethod
     def choose_right() -> TacticData:
@@ -593,7 +822,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_RIGHT)
+        return TacticData._step(_DataRight())
 
     @staticmethod
     def witness(value: ExprData) -> TacticData:
@@ -605,7 +834,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_WITNESS, exprs=[value])
+        return TacticData._step(_DataWitness(value))
 
     @staticmethod
     def cases(evidence: String, left_name: String = "left", right_name: String = "right") -> TacticData:
@@ -619,7 +848,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_CASES, [evidence.copy(), left_name.copy(), right_name.copy()])
+        return TacticData._step(_DataCases(evidence.copy(), left_name.copy(), right_name.copy()))
 
     @staticmethod
     def obtain(evidence: String, name: String = "w", property: String = "", fresh: Bool = False) -> TacticData:
@@ -634,7 +863,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_OBTAIN, [evidence.copy(), name.copy(), property.copy()], fresh=fresh)
+        return TacticData._step(_DataObtain(evidence.copy(), name.copy(), property.copy(), fresh))
 
     @staticmethod
     def have(name: String, proposition: ExprData) -> TacticData:
@@ -647,7 +876,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_HAVE, [name.copy()], [proposition])
+        return TacticData._step(_DataHave(name.copy(), proposition))
 
     @staticmethod
     def define(name: String, body: ExprData) -> TacticData:
@@ -660,7 +889,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_DEFINE, [name.copy()], [body])
+        return TacticData._step(_DataDefine(name.copy(), body))
 
     @staticmethod
     def exact(evidence: String) -> TacticData:
@@ -672,7 +901,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_EXACT, [evidence.copy()])
+        return TacticData._step(_DataExact(evidence.copy()))
 
     @staticmethod
     def apply(theorem: String, type_args: List[TypeData] = List[TypeData](), terms: List[ExprData] = List[ExprData](), using: List[String] = List[String]()) -> TacticData:
@@ -687,10 +916,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        var names: List[String] = [theorem.copy()]
-        for name in using:
-            names.append(name.copy())
-        return TacticData._step(_DATA_APPLY, names^, terms.copy(), type_args.copy())
+        return TacticData._step(_DataApply(theorem.copy(), type_args.copy(), terms.copy(), using.copy()))
 
     @staticmethod
     def rfl() -> TacticData:
@@ -699,7 +925,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_RFL)
+        return TacticData._step(_DataRfl())
 
     @staticmethod
     def assumption() -> TacticData:
@@ -708,7 +934,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_ASSUMPTION)
+        return TacticData._step(_DataAssumption())
 
     @staticmethod
     def rw(equality: String) -> TacticData:
@@ -720,7 +946,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_RW, [equality.copy()])
+        return TacticData._step(_DataRw(equality.copy()))
 
     @staticmethod
     def change(target: ExprData, unfold: List[String] = List[String]()) -> TacticData:
@@ -733,7 +959,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_CHANGE, unfold.copy(), [target])
+        return TacticData._step(_DataChange(target, unfold.copy()))
 
     @staticmethod
     def unfold(definition: String) -> TacticData:
@@ -745,7 +971,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_UNFOLD, [definition.copy()])
+        return TacticData._step(_DataUnfold(definition.copy()))
 
     @staticmethod
     def sorry() -> TacticData:
@@ -754,7 +980,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_SORRY)
+        return TacticData._step(_DataSorry())
 
     @staticmethod
     def skip() -> TacticData:
@@ -763,7 +989,7 @@ struct TacticData(ImplicitlyCopyable, Movable, Deinitable):
         Returns:
             The step.
         """
-        return TacticData._step(_DATA_SKIP)
+        return TacticData._step(_DataSkip())
 
     def then(self, next: TacticData) -> TacticData:
         """Describe Tactic.then.

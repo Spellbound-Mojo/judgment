@@ -81,6 +81,8 @@ expression, never a Boolean; `same_as` compares identity. A session's
 
 <!-- api: src/judgment_shell/_dag_proof_tactics.mojo Tactics -->
 
+<!-- api: src/judgment_shell/tactic_status.mojo TacticStatus -->
+
 <!-- api: src/judgment_shell/_dag_proof_tactics.mojo TacticReport -->
 
 <!-- api: src/judgment_shell/_dag_constants.mojo Constant -->

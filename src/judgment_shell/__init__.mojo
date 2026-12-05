@@ -10,6 +10,7 @@ from .dependency_class import DependencyClass, EvidenceLevel
 from ._theorem_ids import TheoremId
 from .tactic_data import Candidate, ExprData, GoalData, TacticData, TypeData
 from .stop import StopSignal
+from .tactic_status import TacticStatus
 from ._ws_snapshots import (
     ExportImport, ExportRow, ImportBase, ImportedLayer, ProfileMarker, REF_CORE, REF_IMPORT, REF_OWN, REF_PROFILE,
     Snapshot, SnapshotRows, TheoremExport, TheoremIdentity, TheoremSource, export_ref, snapshot_rows, valid_theorem_name,

@@ -14,7 +14,7 @@ allowance included) but not against the draft's remaining allowance, which bound
 reported work is each candidate's preparation and attempt, the selected one counted once (it is not replayed).
 """
 
-from judgment_shell import LibError, LibErrorKind, TacticData
+from judgment_shell import LibError, LibErrorKind, TacticData, TacticStatus
 from judgment_shell import Proof as _DagProof
 from ._search_common import (
     MAX_CANDIDATES, MAX_WORKERS, SearchEvidence, SearchLimits, SearchResult, _exhaustion, _prefixed, _success,
@@ -65,7 +65,7 @@ def dag_first_sequential(mut proof: _DagProof, candidates: List[TacticData], wor
     var statuses = List[String]()
     var spent = UInt64(0)
     for i in range(len(candidates)):
-        var status: String
+        var status: TacticStatus
         var goals = List[List[String]]()
         try:
             # The candidate's allowance pays for selecting its goal and compiling its program, then the attempt, as
@@ -76,21 +76,21 @@ def dag_first_sequential(mut proof: _DagProof, candidates: List[TacticData], wor
             var prepared = before - proof.work_remaining()
             spent += prepared
             if prepared >= work_each:
-                status = "resource_exhausted"
+                status = TacticStatus.RESOURCE_EXHAUSTED
             else:
                 var report = proof.by(tactic, work_each - prepared)
                 spent += report.work_spent()
-                status = report.status()
+                status = report.status_kind()
                 goals = report.goals()
         except error:
             if not _exhaustion(error):
                 raise _prefixed(error, i)
-            status = "resource_exhausted"
-        statuses.append(status)
+            status = TacticStatus.RESOURCE_EXHAUSTED
+        statuses.append(status.label())
         if _success(status):
             return SearchResult(i, status, goals^, spent, Optional(candidates[i]), SearchEvidence.REPLAY, statuses^)
     var exhausted = len(statuses) > 0
     for s in statuses:
         exhausted = exhausted and s == "resource_exhausted"
-    return SearchResult(-1, "resource_exhausted" if exhausted else "no_match", List[List[String]](), spent, None,
+    return SearchResult(-1, TacticStatus.RESOURCE_EXHAUSTED if exhausted else TacticStatus.NO_MATCH, List[List[String]](), spent, None,
                         SearchEvidence.NONE, statuses^)

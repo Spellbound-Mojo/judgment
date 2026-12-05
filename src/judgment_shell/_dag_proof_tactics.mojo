@@ -15,16 +15,20 @@ handles translated) read their stop signals before each interpreter step; checkp
 """
 from std.collections import Array
 from std.memory import ArcPointer
-from fp.adt import Cases, FoldHandler, Indirect, InductiveUnion, Value, bottom_up_fold_mut
+from fp.adt import Cases, Choice, Data, FoldHandler, Indirect, InductiveUnion, Value, bottom_up_fold_mut
+from fp.matching import `match` as _match
 from termbank import Budget
 from termbank.dag import NONE, TABLES, DeclId, HeadId, DECL_DEFINITION
 
 from .errors import LibError, LibErrorKind, _kernel_error
 from .stop import StopSignal
+from .tactic_status import TacticStatus
 from .tactic_data import (
-    _DATA_APPLY, _DATA_ASSUMPTION, _DATA_CASES, _DATA_CHANGE, _DATA_DEFINE, _DATA_EXACT, _DATA_HAVE, _DATA_INTRO,
-    _DATA_INTRO_VAR, _DATA_LEFT, _DATA_OBTAIN, _DATA_RFL, _DATA_RIGHT, _DATA_RW, _DATA_SKIP, _DATA_SORRY,
-    _DATA_SPLIT, _DATA_UNFOLD, _DATA_WITNESS, _DataPrimitive, _ExprApp, _ExprBinder, _ExprInfix, _ExprInt,
+    _DataIntro, _DataIntroVar, _DataSplit, _DataLeft, _DataRight, _DataWitness,
+    _DataCases, _DataObtain, _DataHave, _DataDefine, _DataExact, _DataApply,
+    _DataRfl, _DataAssumption, _DataRw, _DataChange, _DataUnfold, _DataSorry,
+    _DataSkip, _DataSimple,
+    _DataPrimitive, _data_weight, _ExprApp, _ExprBinder, _ExprInfix, _ExprInt,
     _ExprName, _ExprPower, _ExprPrefix, _ExprRational, _TDAllGoals, _TDOrElse, _TDRepeat, _TDRequireClosed,
     _TDStep, _TDThen, _TypeArrow, _TypeName, _TypeProp, ExprData, TacticData, TypeData,
 )
@@ -52,45 +56,223 @@ from ._dag_proof_rules import (
 from ._dag_refinement import ProofRecipe, _p_refine_checked
 
 
-# A step's form: the data codes, a data step resolved when it runs, or a typed partial recipe.
-comptime _FORM_DATA = 100
-comptime _FORM_REFINE = 101
-
-# A step's outcome.
+# Closed evidence and primitive operands. These values are borrowed when a
+# reusable tactic runs; each case carries all and only its required operands.
 comptime _APPLIED = 0
 comptime _NO_MATCH = 1
 comptime _SKIPPED = 2
 
+@fieldwise_init
+struct _GivenStep(Copyable):
+    var step: Step
 
 @fieldwise_init
-struct _DagSource(Copyable):
-    # Captured evidence (a step or a declared fact), or the name of a premise looked up in each goal.
-    var step: Optional[Step]
-    var fact: Optional[Fact]
+struct _GivenFact(Copyable):
+    var fact: Fact
+
+@fieldwise_init
+struct _NamedEvidence(Copyable):
+    var name: String
+
+struct _EvidenceForm(Data):
+    comptime Layer[R: Value] = Cases[_GivenStep, _GivenFact]
+
+struct _SourceForm(Data):
+    comptime Layer[R: Value] = Cases[_GivenStep, _GivenFact, _NamedEvidence]
+
+comptime _ResolvedEvidence = Choice[_EvidenceForm]
+comptime _DagSource = Choice[_SourceForm]
+
+
+@fieldwise_init
+struct _StepIntro(Copyable):
+    var name: String
+    var fresh: Bool
+
+
+@fieldwise_init
+struct _StepIntroVar(Copyable):
+    var name: String
+    var fresh: Bool
+
+
+@fieldwise_init
+struct _StepSplit(Copyable):
+    pass
+
+
+@fieldwise_init
+struct _StepLeft(Copyable):
+    pass
+
+
+@fieldwise_init
+struct _StepRight(Copyable):
+    pass
+
+
+@fieldwise_init
+struct _StepWitness(Copyable):
+    var value: Expr
+
+
+@fieldwise_init
+struct _StepNamedWitness(Copyable):
     var name: String
 
 
 @fieldwise_init
-struct _DagForm(Copyable):
-    # One primitive step: its code, and the operands the code reads. `names` are the names it gives (or, for a
-    # witness by name, the variable's); `value` is a witness, a claim, a definition's body, a change's target or an
-    # unfolded local symbol; `definitions` a change's unfolding set or the one definition an unfold expands.
-    var code: Int
-    var source: Optional[_DagSource]
-    var names: List[String]
+struct _StepCases(Copyable):
+    var source: _DagSource
+    var left_name: String
+    var right_name: String
+
+
+@fieldwise_init
+struct _StepObtain(Copyable):
+    var source: _DagSource
+    var name: String
+    var property: String
     var fresh: Bool
-    var value: Optional[Expr]
+
+
+@fieldwise_init
+struct _StepHave(Copyable):
+    var name: String
+    var value: Expr
+
+
+@fieldwise_init
+struct _StepDefine(Copyable):
+    var name: String
+    var value: Expr
+
+
+@fieldwise_init
+struct _StepExact(Copyable):
+    var source: _DagSource
+
+
+@fieldwise_init
+struct _StepApply(Copyable):
+    var source: _DagSource
     var type_args: List[TypeExpr]
     var terms: List[Expr]
     var using: List[Step]
-    var data: Optional[ArcPointer[_DataPrimitive]]
+
+
+@fieldwise_init
+struct _StepRfl(Copyable):
+    pass
+
+
+@fieldwise_init
+struct _StepAssumption(Copyable):
+    pass
+
+
+@fieldwise_init
+struct _StepRw(Copyable):
+    var source: _DagSource
+
+
+@fieldwise_init
+struct _StepChange(Copyable):
+    var target: Expr
     var definitions: List[Definition]
-    var plan: Optional[ProofRecipe]
 
 
-def _form(code: Int, var names: List[String] = List[String](), fresh: Bool = False) -> _DagForm:
-    return _DagForm(code, None, names^, fresh, None, List[TypeExpr](), List[Expr](), List[Step](), None,
-                    List[Definition](), None)
+@fieldwise_init
+struct _StepUnfoldDefinition(Copyable):
+    var definition: Definition
+
+
+@fieldwise_init
+struct _StepUnfoldLocal(Copyable):
+    var symbol: Expr
+
+
+@fieldwise_init
+struct _StepSorry(Copyable):
+    pass
+
+
+@fieldwise_init
+struct _StepSkip(Copyable):
+    pass
+
+
+@fieldwise_init
+struct _StepData(Copyable):
+    var primitive: ArcPointer[_DataPrimitive]
+
+
+@fieldwise_init
+struct _StepRefine(Copyable):
+    var plan: ProofRecipe
+
+
+# Keep each closed family within the pinned matcher's sixteen-clause limit.
+struct _SimpleForm(Data):
+    comptime Layer[R: Value] = Cases[
+        _StepSplit,
+        _StepLeft,
+        _StepRight,
+        _StepRfl,
+        _StepAssumption,
+        _StepSorry,
+        _StepSkip,
+    ]
+
+
+@fieldwise_init
+struct _StepSimple(Copyable):
+    var value: Choice[_SimpleForm]
+
+
+struct _UnfoldForm(Data):
+    comptime Layer[R: Value] = Cases[
+        _StepUnfoldDefinition,
+        _StepUnfoldLocal,
+    ]
+
+
+@fieldwise_init
+struct _StepUnfold(Copyable):
+    var value: Choice[_UnfoldForm]
+
+
+struct _PrimitiveForm(Data):
+    comptime Layer[R: Value] = Cases[
+        _StepIntro,
+        _StepIntroVar,
+        _StepWitness,
+        _StepNamedWitness,
+        _StepCases,
+        _StepObtain,
+        _StepHave,
+        _StepDefine,
+        _StepExact,
+        _StepApply,
+        _StepRw,
+        _StepChange,
+        _StepData,
+        _StepRefine,
+        _StepSimple,
+        _StepUnfold,
+    ]
+
+
+comptime _DagForm = Choice[_PrimitiveForm]
+
+
+def _primitive_form[C: Value](var payload: C) -> _DagForm:
+    comptime if C == _StepSplit or C == _StepLeft or C == _StepRight or C == _StepRfl or C == _StepAssumption or C == _StepSorry or C == _StepSkip:
+        return _DagForm(_StepSimple(Choice[_SimpleForm](payload^)))
+    elif C == _StepUnfoldDefinition or C == _StepUnfoldLocal:
+        return _DagForm(_StepUnfold(Choice[_UnfoldForm](payload^)))
+    else:
+        return _DagForm(payload^)
 
 
 @fieldwise_init
@@ -293,10 +475,10 @@ struct Tactics(ImplicitlyCopyable):
         """
         self._session = session.copy()
 
-    def _primitive(self, var form: _DagForm, name: String = "", extra: UInt64 = 0) raises LibError -> Tactic:
+    def _primitive[C: Value](self, var payload: C, name: String = "", extra: UInt64 = 0) raises LibError -> Tactic:
         var weight = UInt64(name.byte_length()) + extra + 1
         self._session[].fmt_charge(weight)
-        var node = Indirect(_DagTacticNode(_TPrimitive(form^, weight)))
+        var node = Indirect(_DagTacticNode(_TPrimitive(_primitive_form(payload^), weight)))
         return Tactic(self._session, node^, weight)
 
     def _named(self, name: String) raises LibError -> _DagSource:
@@ -304,13 +486,9 @@ struct Tactics(ImplicitlyCopyable):
         self._session[].fmt_charge(1)
         if name.byte_length() == 0:
             raise LibError(LibErrorKind.SHAPE, "a tactic's premise or variable name is not empty")
-        return _DagSource(None, None, name)
+        return _DagSource(_NamedEvidence(name))
 
-    def _sourced(self, code: Int, var source: _DagSource, var names: List[String] = List[String](),
-                 fresh: Bool = False) -> _DagForm:
-        var form = _form(code, names^, fresh)
-        form.source = source^
-        return form^
+
 
     def exact(self, fact: Step) raises LibError -> Tactic:
         """Construct a tactic that checks explicit evidence against its goal.
@@ -324,7 +502,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For foreign evidence or exhausted construction work.
         """
-        var tactic = self._primitive(self._sourced(_DATA_EXACT, _DagSource(fact, None, String())))
+        var tactic = self._primitive(_StepExact(_DagSource(_GivenStep(fact))))
         _same(self._session, fact._state)
         return tactic
 
@@ -340,7 +518,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For a foreign fact or exhausted construction work.
         """
-        var tactic = self._primitive(self._sourced(_DATA_EXACT, _DagSource(None, fact, String())))
+        var tactic = self._primitive(_StepExact(_DagSource(_GivenFact(fact))))
         _same(self._session, fact._state)
         return tactic
 
@@ -358,7 +536,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For an empty name or exhausted construction work.
         """
-        return self._primitive(self._sourced(_DATA_EXACT, self._named(premise)), premise)
+        return self._primitive(_StepExact(self._named(premise)), premise)
 
     def _application(self, var source: _DagSource, type_args: List[TypeExpr], terms: List[Expr],
                      using: List[Step], name: String) raises LibError -> Tactic:
@@ -373,10 +551,7 @@ struct Tactics(ImplicitlyCopyable):
             _same(self._session, fact._state)
         var weight = UInt64(name.byte_length()) + 1
         self._session[].fmt_charge(UInt64(len(type_args)) + UInt64(len(terms)) + UInt64(len(using)) + weight)
-        var form = self._sourced(_DATA_APPLY, source^)
-        form.type_args = type_args.copy()
-        form.terms = terms.copy()
-        form.using = using.copy()
+        var form = _primitive_form(_StepApply(source^, type_args.copy(), terms.copy(), using.copy()))
         var node = Indirect(_DagTacticNode(_TPrimitive(form^, weight)))
         return Tactic(self._session, node^, weight)
 
@@ -401,7 +576,7 @@ struct Tactics(ImplicitlyCopyable):
                 scope, and evidence.
         """
         _same(self._session, theorem._state)
-        return self._application(_DagSource(None, theorem, String()), type_args, terms, using, String())
+        return self._application(_DagSource(_GivenFact(theorem)), type_args, terms, using, String())
 
     def apply(self, theorem: Step, type_args: List[TypeExpr] = List[TypeExpr](),
               terms: List[Expr] = List[Expr](),
@@ -421,7 +596,7 @@ struct Tactics(ImplicitlyCopyable):
             LibError: As apply with a theorem.
         """
         _same(self._session, theorem._state)
-        return self._application(_DagSource(theorem, None, String()), type_args, terms, using, String())
+        return self._application(_DagSource(_GivenStep(theorem)), type_args, terms, using, String())
 
     def apply(self, premise: String, type_args: List[TypeExpr] = List[TypeExpr](),
               terms: List[Expr] = List[Expr](),
@@ -453,7 +628,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work.
         """
-        return self._primitive(_form(_DATA_RFL))
+        return self._primitive(_StepRfl())
 
     def assumption(self) raises LibError -> Tactic:
         """Construct an exact visible-assumption tactic.
@@ -464,7 +639,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work.
         """
-        return self._primitive(_form(_DATA_ASSUMPTION))
+        return self._primitive(_StepAssumption())
 
     def intro(self, name: String = "h", fresh: Bool = False) raises LibError -> Tactic:
         """Construct an implication- or negation-introduction tactic.
@@ -479,7 +654,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work.
         """
-        return self._primitive(_form(_DATA_INTRO, [name], fresh), name)
+        return self._primitive(_StepIntro(name, fresh), name)
 
     def split(self) raises LibError -> Tactic:
         """Construct a conjunction- or equivalence-splitting tactic.
@@ -490,7 +665,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work.
         """
-        return self._primitive(_form(_DATA_SPLIT))
+        return self._primitive(_StepSplit())
 
     def choose_left(self) raises LibError -> Tactic:
         """Construct a tactic selecting a disjunction's left side.
@@ -501,7 +676,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work.
         """
-        return self._primitive(_form(_DATA_LEFT))
+        return self._primitive(_StepLeft())
 
     def choose_right(self) raises LibError -> Tactic:
         """Construct a tactic selecting a disjunction's right side.
@@ -512,7 +687,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work.
         """
-        return self._primitive(_form(_DATA_RIGHT))
+        return self._primitive(_StepRight())
 
     def skip(self) raises LibError -> Tactic:
         """Construct an applicable tactic that makes no logical change.
@@ -523,7 +698,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work.
         """
-        return self._primitive(_form(_DATA_SKIP))
+        return self._primitive(_StepSkip())
 
     def rw(self, equality: Step) raises LibError -> Tactic:
         """Construct an explicit rewrite of an equality goal's left side.
@@ -537,7 +712,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For foreign evidence or exhausted construction work.
         """
-        var tactic = self._primitive(self._sourced(_DATA_RW, _DagSource(equality, None, String())))
+        var tactic = self._primitive(_StepRw(_DagSource(_GivenStep(equality))))
         _same(self._session, equality._state)
         return tactic
 
@@ -553,7 +728,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For a foreign fact or exhausted construction work.
         """
-        var tactic = self._primitive(self._sourced(_DATA_RW, _DagSource(None, equality, String())))
+        var tactic = self._primitive(_StepRw(_DagSource(_GivenFact(equality))))
         _same(self._session, equality._state)
         return tactic
 
@@ -570,7 +745,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For an empty name or exhausted construction work.
         """
-        return self._primitive(self._sourced(_DATA_RW, self._named(premise)), premise)
+        return self._primitive(_StepRw(self._named(premise)), premise)
 
     def intro_var(self, name: String = "x", fresh: Bool = False) raises LibError -> Tactic:
         """Construct a universal-introduction tactic.
@@ -585,7 +760,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work. Running it refuses an invalid name as intro_var does.
         """
-        return self._primitive(_form(_DATA_INTRO_VAR, [name], fresh), name)
+        return self._primitive(_StepIntroVar(name, fresh), name)
 
     def witness(self, value: Expr) raises LibError -> Tactic:
         """Construct an existential-introduction tactic with an explicit witness.
@@ -600,8 +775,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For a foreign witness or exhausted construction work.
         """
-        var form = _form(_DATA_WITNESS)
-        form.value = value
+        var form = _StepWitness(value)
         var tactic = self._primitive(form^)
         _same(self._session, value._state)
         return tactic
@@ -618,8 +792,8 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For an empty name or exhausted construction work.
         """
-        var name = self._named(variable).name
-        return self._primitive(_form(_DATA_WITNESS, [name]), variable)
+        _ = self._named(variable)
+        return self._primitive(_StepNamedWitness(variable.copy()), variable)
 
     def cases(self, disjunction: Step, left_name: String = "left",
               right_name: String = "right") raises LibError -> Tactic:
@@ -638,7 +812,7 @@ struct Tactics(ImplicitlyCopyable):
             LibError: For foreign evidence or exhausted construction work.
         """
         _same(self._session, disjunction._state)
-        var form = self._sourced(_DATA_CASES, _DagSource(disjunction, None, String()), [left_name, right_name])
+        var form = _StepCases(_DagSource(_GivenStep(disjunction)), left_name, right_name)
         return self._primitive(form^, left_name, extra=UInt64(right_name.byte_length()))
 
     def cases(self, premise: String, left_name: String = "left",
@@ -657,7 +831,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For an empty name or exhausted construction work.
         """
-        var form = self._sourced(_DATA_CASES, self._named(premise), [left_name, right_name])
+        var form = _StepCases(self._named(premise), left_name, right_name)
         return self._primitive(form^, premise,
                                extra=UInt64(left_name.byte_length()) + UInt64(right_name.byte_length()))
 
@@ -678,7 +852,7 @@ struct Tactics(ImplicitlyCopyable):
             LibError: For foreign evidence or exhausted construction work.
         """
         _same(self._session, existence._state)
-        var form = self._sourced(_DATA_OBTAIN, _DagSource(existence, None, String()), [name, property], fresh)
+        var form = _StepObtain(_DagSource(_GivenStep(existence)), name, property, fresh)
         return self._primitive(form^, name, extra=UInt64(property.byte_length()))
 
     def obtain(self, premise: String, name: String = "w", property: String = "",
@@ -698,7 +872,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For an empty name or exhausted construction work.
         """
-        var form = self._sourced(_DATA_OBTAIN, self._named(premise), [name, property], fresh)
+        var form = _StepObtain(self._named(premise), name, property, fresh)
         return self._primitive(form^, premise, extra=UInt64(name.byte_length()) + UInt64(property.byte_length()))
 
     def have(self, name: String, proposition: Expr) raises LibError -> Tactic:
@@ -714,8 +888,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For a foreign proposition or exhausted construction work.
         """
-        var form = _form(_DATA_HAVE, [name])
-        form.value = proposition
+        var form = _StepHave(name, proposition)
         var tactic = self._primitive(form^, name)
         _same(self._session, proposition._state)
         return tactic
@@ -733,8 +906,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For a foreign body or exhausted construction work.
         """
-        var form = _form(_DATA_DEFINE, [name])
-        form.value = body
+        var form = _StepDefine(name, body)
         var tactic = self._primitive(form^, name)
         _same(self._session, body._state)
         return tactic
@@ -758,9 +930,7 @@ struct Tactics(ImplicitlyCopyable):
             self._session[].fmt_charge(1)
             _same(self._session, definition._state)
         self._session[].fmt_charge(UInt64(len(unfold)))
-        var form = _form(_DATA_CHANGE)
-        form.value = target
-        form.definitions = unfold.copy()
+        var form = _StepChange(target, unfold.copy())
         return self._primitive(form^)
 
     def unfold(self, definition: Definition) raises LibError -> Tactic:
@@ -775,8 +945,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For a foreign definition or exhausted construction work.
         """
-        var form = _form(_DATA_UNFOLD)
-        form.definitions = [definition]
+        var form = _StepUnfoldDefinition(definition)
         var tactic = self._primitive(form^)
         _same(self._session, definition._state)
         return tactic
@@ -793,8 +962,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For a foreign symbol or exhausted construction work.
         """
-        var form = _form(_DATA_UNFOLD)
-        form.value = symbol
+        var form = _StepUnfoldLocal(symbol)
         var tactic = self._primitive(form^)
         _same(self._session, symbol._state)
         return tactic
@@ -811,8 +979,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: For foreign recipe ownership or exhausted construction work.
         """
-        var form = _form(_FORM_REFINE)
-        form.plan = plan
+        var form = _StepRefine(plan)
         var tactic = self._primitive(form^)
         _same(self._session, plan._session)
         return tactic
@@ -826,7 +993,7 @@ struct Tactics(ImplicitlyCopyable):
         Raises:
             LibError: On exhausted construction work.
         """
-        return self._primitive(_form(_DATA_SORRY))
+        return self._primitive(_StepSorry())
 
 
 struct _TacticDataCompiler(FoldHandler, Movable):
@@ -847,13 +1014,8 @@ struct _TacticDataCompiler(FoldHandler, Movable):
     def fold[C: Value](mut self, ref payload: C, children: Span[Tactic, _]) raises LibError -> Tactic:
         comptime if C == _TDStep:
             var primitive = rebind[_TDStep](payload).primitive.copy()
-            var weight = UInt64(0)
-            for name in primitive[].names:
-                weight += UInt64(name.byte_length())
-            weight += UInt64(len(primitive[].exprs)) + UInt64(len(primitive[].types))
-            var form = _form(_FORM_DATA)
-            form.data = primitive^
-            return self.factory._primitive(form^, extra=weight)
+            var weight = _data_weight(primitive[])
+            return self.factory._primitive(_StepData(primitive^), extra=weight)
         elif C == _TDThen:
             self.session[].fmt_charge(1)
             return children[0].then(children[1])
@@ -880,12 +1042,12 @@ def _dag_compile(session: ArcPointer[_DagState], data: TacticData) raises LibErr
 struct TacticReport(ImplicitlyCopyable):
     """The outcome of an atomic tactic attempt, separate from checked evidence, as `TacticReport`."""
 
-    var _status: String
+    var _status: TacticStatus
     var _changed: Bool
     var _goals: ArcPointer[List[List[String]]]
     var _work: UInt64
 
-    def __init__(out self, var status: String, changed: Bool, var goals: List[List[String]] = List[List[String]](),
+    def __init__(out self, status: TacticStatus, changed: Bool, var goals: List[List[String]] = List[List[String]](),
                  work: UInt64 = 0):
         """Internal constructor for an execution report.
 
@@ -895,10 +1057,29 @@ struct TacticReport(ImplicitlyCopyable):
             goals: Paths of the goals the attempt leaves active.
             work: Authoring work the attempt spent.
         """
-        self._status = status^
+        self._status = status
         self._changed = changed
         self._goals = ArcPointer(goals^)
         self._work = work
+
+    def __init__(out self, status: String, changed: Bool, var goals: List[List[String]] = List[List[String]](),
+                 work: UInt64 = 0) raises LibError:
+        """Validate a legacy string before constructing an execution report.
+
+        Args:
+            status: One of solved, progress, no_change, no_match, or resource_exhausted.
+            changed: Whether the public logical state changed; trials may succeed without changing it.
+            goals: Paths of the goals the attempt leaves active.
+            work: Authoring work the attempt spent.
+
+        Raises:
+            LibError: SHAPE for an unknown status label.
+        """
+        self = Self(TacticStatus.from_label(status).raise_on_err(), changed, goals^, work)
+
+    def status_kind(self) -> TacticStatus:
+        """Read the closed execution outcome, independently of changed()."""
+        return self._status
 
     def goals(self) -> List[List[String]]:
         """Read the paths of the goals the attempt leaves active, in order.
@@ -924,7 +1105,7 @@ struct TacticReport(ImplicitlyCopyable):
         Returns:
             A status label; solved still requires finish for theorem publication.
         """
-        return self._status.copy()
+        return self._status.label()
 
     def changed(self) -> Bool:
         """Report whether the draft changed.
@@ -1128,167 +1309,425 @@ def _unsupported(step: String) -> LibError:
     return LibError(LibErrorKind.UNSUPPORTED, String("the ", step, " step is not supported over the bank session yet"))
 
 
-def _source(run: _DagRun, source: _DagSource) raises LibError -> Optional[_DagSource]:
-    # Captured evidence, or the premise of this name in the step's goal; None when no premise has it.
-    if source.step or source.fact:
-        return source.copy()
-    var sel = run.goal
+def _source_step[o: ImmOrigin](source: _GivenStep, run: Pointer[_DagRun, o]) raises LibError -> Optional[_ResolvedEvidence]:
+    return _ResolvedEvidence(source.copy())
+
+
+def _source_fact[o: ImmOrigin](source: _GivenFact, run: Pointer[_DagRun, o]) raises LibError -> Optional[_ResolvedEvidence]:
+    return _ResolvedEvidence(source.copy())
+
+
+def _source_named[o: ImmOrigin](source: _NamedEvidence, run: Pointer[_DagRun, o]) raises LibError -> Optional[_ResolvedEvidence]:
+    var sel = run[].goal
     try:
-        return _DagSource(_p_fact(run.staged, sel, False, source.name), None, String())
+        return _ResolvedEvidence(_GivenStep(_p_fact(run[].staged, sel, False, source.name)))
     except error:
         if error.kind != LibErrorKind.NO_MATCH:
             raise error^
         return None
 
 
-def _theorem(source: _DagSource) raises LibError -> _Theorem:
-    if source.step:
-        return _Theorem(source.step.value())
-    return _Theorem(source.fact.value())
+def _source(run: _DagRun, source: _DagSource) raises LibError -> Optional[_ResolvedEvidence]:
+    return _match(source, _source_step[origin_of(run)], _source_fact[origin_of(run)],
+                  _source_named[origin_of(run)], context=Pointer(to=run))
+
+
+def _step_theorem(source: _GivenStep) raises LibError -> _Theorem:
+    return _Theorem(source.step)
+
+
+def _fact_theorem(source: _GivenFact) raises LibError -> _Theorem:
+    return _Theorem(source.fact)
+
+
+def _theorem(source: _ResolvedEvidence) raises LibError -> _Theorem:
+    return _match(source, _step_theorem, _fact_theorem)
+
+
+def _promote_step(source: _GivenStep) -> _DagSource:
+    return _DagSource(source.copy())
+
+
+def _promote_fact(source: _GivenFact) -> _DagSource:
+    return _DagSource(source.copy())
+
+
+def _as_source(source: _ResolvedEvidence) -> _DagSource:
+    return _match(source, _promote_step, _promote_fact)
+
+
+def _exact_step[o: MutOrigin](source: _GivenStep, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    var sel = run[].goal
+    _p_exact(run[].staged, sel, False, source.step)
+    return _APPLIED
+
+
+def _check_step[o: MutOrigin](source: _GivenStep, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    var sel = run[].goal
+    _ = run[].staged[]._evidence(sel, source.step)
+    return None
+
+
+def _rewrite_step[o: MutOrigin](source: _GivenStep, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    var sel = run[].goal
+    _ = _p_lhs(run[].staged, sel, False).rw(source.step)
+    return None
+
+
+def _exact_fact[o: MutOrigin](source: _GivenFact, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    var sel = run[].goal
+    _p_exact(run[].staged, sel, False, source.fact)
+    return _APPLIED
+
+
+def _check_fact[o: MutOrigin](source: _GivenFact, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    var sel = run[].goal
+    _ = run[].staged[]._evidence(sel, source.fact)
+    return None
+
+
+def _rewrite_fact[o: MutOrigin](source: _GivenFact, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    var sel = run[].goal
+    _ = _p_lhs(run[].staged, sel, False).rw(source.fact)
+    return None
+
+
+def _dispatch_intro[o: MutOrigin](form: _StepIntro, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_introvar[o: MutOrigin](form: _StepIntroVar, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_split[o: MutOrigin](form: _StepSplit, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_left[o: MutOrigin](form: _StepLeft, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_right[o: MutOrigin](form: _StepRight, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_witness[o: MutOrigin](form: _StepWitness, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_namedwitness[o: MutOrigin](form: _StepNamedWitness, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_cases[o: MutOrigin](form: _StepCases, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_obtain[o: MutOrigin](form: _StepObtain, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_have[o: MutOrigin](form: _StepHave, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_define[o: MutOrigin](form: _StepDefine, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_exact[o: MutOrigin](form: _StepExact, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_apply[o: MutOrigin](form: _StepApply, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_rfl[o: MutOrigin](form: _StepRfl, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_assumption[o: MutOrigin](form: _StepAssumption, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_rw[o: MutOrigin](form: _StepRw, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_change[o: MutOrigin](form: _StepChange, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_unfolddefinition[o: MutOrigin](form: _StepUnfoldDefinition, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_unfoldlocal[o: MutOrigin](form: _StepUnfoldLocal, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_sorry[o: MutOrigin](form: _StepSorry, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_skip[o: MutOrigin](form: _StepSkip, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_data[o: MutOrigin](form: _StepData, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_refine[o: MutOrigin](form: _StepRefine, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _execute(run[], form)
+
+
+def _dispatch_simple[o: MutOrigin](form: _StepSimple, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _match(form.value,
+        _dispatch_split[o],
+        _dispatch_left[o],
+        _dispatch_right[o],
+        _dispatch_rfl[o],
+        _dispatch_assumption[o],
+        _dispatch_sorry[o],
+        _dispatch_skip[o],
+        context=run,
+    )
+
+
+def _dispatch_unfold[o: MutOrigin](form: _StepUnfold, run: Pointer[_DagRun, o]) raises LibError -> Int:
+    return _match(form.value,
+        _dispatch_unfolddefinition[o],
+        _dispatch_unfoldlocal[o],
+        context=run,
+    )
 
 
 def _step(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
-    # One step in the step's goal (`run.goal`): APPLIED, NO_MATCH or SKIPPED, the goals it leaves in `remaining`.
-    var code = form.code
+    return _match(form,
+        _dispatch_intro[origin_of(run)],
+        _dispatch_introvar[origin_of(run)],
+        _dispatch_witness[origin_of(run)],
+        _dispatch_namedwitness[origin_of(run)],
+        _dispatch_cases[origin_of(run)],
+        _dispatch_obtain[origin_of(run)],
+        _dispatch_have[origin_of(run)],
+        _dispatch_define[origin_of(run)],
+        _dispatch_exact[origin_of(run)],
+        _dispatch_apply[origin_of(run)],
+        _dispatch_rw[origin_of(run)],
+        _dispatch_change[origin_of(run)],
+        _dispatch_data[origin_of(run)],
+        _dispatch_refine[origin_of(run)],
+        _dispatch_simple[origin_of(run)],
+        _dispatch_unfold[origin_of(run)],
+        context=Pointer(to=run),
+    )
+
+def _execute(mut run: _DagRun, form: _StepIntro) raises LibError -> Int:
     var sel = run.goal
-    if code == _FORM_DATA:
-        var resolved = _data_step(run.staged, run.goal, form.data.value())
-        if not resolved:
-            return _NO_MATCH
-        return _step(run, resolved.value())
-    if code == _FORM_REFINE:
-        var mismatch = False
-        var holes = _p_refine_checked(run.staged, sel, False, form.plan.value(), True, mismatch)
-        if mismatch:
-            return _NO_MATCH
-        for goal in holes.goals:
-            run._charge()
-            run.remaining.append(goal)
-        return _APPLIED
-    if code == _DATA_SKIP:
-        run.remaining.append(run.goal)
-        return _SKIPPED
-    if code == _DATA_RW:
-        return _step_rw(run, form)
-    if code == _DATA_CHANGE:
-        return _step_change(run, form)
-    if code == _DATA_UNFOLD:
-        return _step_unfold(run, form)
-    if code == _DATA_SORRY:
-        # Deferred goals remain outstanding, but later steps in this attempt must not select them.
-        run.staged[]._defer(sel)
-        return _APPLIED
-    if code == _DATA_EXACT:
-        var found = _source(run, form.source.value())
-        if not found:
-            return _NO_MATCH
-        if found.value().step:
-            _p_exact(run.staged, sel, False, found.value().step.value())
-        else:
-            _p_exact(run.staged, sel, False, found.value().fact.value())
-        return _APPLIED
-    if code == _DATA_RFL:
-        if run.form != 2 or run.label != "=":
-            return _NO_MATCH
-        # Convertibility first: sides that do not convert are no match; any failure of the step raises.
-        var lhs = _p_lhs(run.staged, sel, False).expression()
-        var rhs = _p_rhs(run.staged, sel, False).expression()
-        if not _dag_convertible(run.staged[]._session(), lhs, rhs):
-            return _NO_MATCH
-        _p_rfl(run.staged, sel, False)
-        return _APPLIED
-    if code == _DATA_ASSUMPTION:
-        try:
-            _p_assumption(run.staged, sel, False)
-        except error:
-            if error.kind != LibErrorKind.NO_MATCH:
-                raise error^
-            return _NO_MATCH
-        return _APPLIED
-    if code == _DATA_INTRO:
-        if not ((run.form == 2 and run.label == "→") or _negative(run.state[], run.target)):
-            return _NO_MATCH
-        _ = _p_intro(run.staged, sel, False, form.names[0].copy(), form.fresh)
-        run.remaining.append(sel)
-        return _APPLIED
-    if code == _DATA_SPLIT:
-        if run.form != 2 or (run.label != "∧" and run.label != "↔"):
-            return _NO_MATCH
-        var children = _p_split(run.staged, sel, False)
-        run.remaining.append(children[0])
-        run.remaining.append(children[1])
-        return _APPLIED
-    if code == _DATA_LEFT or code == _DATA_RIGHT:
-        if run.form != 2 or run.label != "∨":
-            return _NO_MATCH
-        _p_choose(run.staged, sel, False, 0 if code == _DATA_LEFT else 1)
-        run.remaining.append(sel)
-        return _APPLIED
-    if code == _DATA_APPLY:
-        return _step_apply(run, form)
-    if code == _DATA_INTRO_VAR:
-        if run.form != 3:
-            return _NO_MATCH
-        _ = _p_intro_var(run.staged, sel, False, form.names[0].copy(), form.fresh)
-        run.remaining.append(sel)
-        return _APPLIED
-    if code == _DATA_WITNESS:
-        if run.form != 7:
-            return _NO_MATCH
-        var value: Expr
-        if form.value:
-            value = form.value.value()
-        else:
-            try:
-                value = _p_variable(run.staged, sel, False, form.names[0])
-            except error:
-                if error.kind != LibErrorKind.NO_MATCH:
-                    raise error^
-                return _NO_MATCH
-        if not _p_witness_checked(run.staged, sel, False, value, True):
-            return _NO_MATCH
-        run.remaining.append(sel)
-        return _APPLIED
-    if code == _DATA_CASES:
-        var found = _source(run, form.source.value())
-        if not found:
-            return _NO_MATCH
-        var branches = _p_cases(run.staged, sel, False, _theorem(found.value()), form.names[0], form.names[1])
-        var goals = branches[0].copy()
-        run.remaining.append(goals[0])
-        run.remaining.append(goals[1])
-        return _APPLIED
-    if code == _DATA_OBTAIN:
-        var found = _source(run, form.source.value())
-        if not found:
-            return _NO_MATCH
-        _ = _p_obtain(run.staged, sel, False, _theorem(found.value()), form.names[0].copy(), form.names[1].copy(),
-                      form.fresh)
-        run.remaining.append(sel)
-        return _APPLIED
-    if code == _DATA_HAVE:
-        var claim = _p_have(run.staged, sel, False, form.names[0], form.value.value())
-        run.remaining.append(claim[0])
-        run.remaining.append(sel)
-        return _APPLIED
-    # A local definition.
-    _ = _p_define(run.staged, sel, False, form.names[0], form.value.value())
+    if not ((run.form == 2 and run.label == "→") or _negative(run.state[], run.target)):
+        return _NO_MATCH
+    _ = _p_intro(run.staged, sel, False, form.name.copy(), form.fresh)
     run.remaining.append(sel)
     return _APPLIED
 
 
-def _step_rw(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
-    # The evidence is checked in the goal first, so invalid evidence stays an error; a goal that
-    # is no equality, or whose left side is not the equation's, is no match.
-    var found = _source(run, form.source.value())
+def _execute(mut run: _DagRun, form: _StepIntroVar) raises LibError -> Int:
+    var sel = run.goal
+    if run.form != 3:
+        return _NO_MATCH
+    _ = _p_intro_var(run.staged, sel, False, form.name.copy(), form.fresh)
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepSplit) raises LibError -> Int:
+    var sel = run.goal
+    if run.form != 2 or (run.label != "∧" and run.label != "↔"):
+        return _NO_MATCH
+    var children = _p_split(run.staged, sel, False)
+    run.remaining.append(children[0])
+    run.remaining.append(children[1])
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepLeft) raises LibError -> Int:
+    var sel = run.goal
+    if run.form != 2 or run.label != "∨":
+        return _NO_MATCH
+    _p_choose(run.staged, sel, False, 0)
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepRight) raises LibError -> Int:
+    var sel = run.goal
+    if run.form != 2 or run.label != "∨":
+        return _NO_MATCH
+    _p_choose(run.staged, sel, False, 1)
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepWitness) raises LibError -> Int:
+    var sel = run.goal
+    if run.form != 7:
+        return _NO_MATCH
+    if not _p_witness_checked(run.staged, sel, False, form.value, True):
+        return _NO_MATCH
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepNamedWitness) raises LibError -> Int:
+    var sel = run.goal
+    if run.form != 7:
+        return _NO_MATCH
+    var value: Expr
+    try:
+        value = _p_variable(run.staged, sel, False, form.name)
+    except error:
+        if error.kind != LibErrorKind.NO_MATCH:
+            raise error^
+        return _NO_MATCH
+    if not _p_witness_checked(run.staged, sel, False, value, True):
+        return _NO_MATCH
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepCases) raises LibError -> Int:
+    var sel = run.goal
+    var found = _source(run, form.source)
     if not found:
         return _NO_MATCH
+    var branches = _p_cases(run.staged, sel, False, _theorem(found.value()), form.left_name, form.right_name)
+    var goals = branches[0].copy()
+    run.remaining.append(goals[0])
+    run.remaining.append(goals[1])
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepObtain) raises LibError -> Int:
     var sel = run.goal
+    var found = _source(run, form.source)
+    if not found:
+        return _NO_MATCH
+    _ = _p_obtain(run.staged, sel, False, _theorem(found.value()), form.name.copy(), form.property.copy(),
+                  form.fresh)
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepHave) raises LibError -> Int:
+    var sel = run.goal
+    var claim = _p_have(run.staged, sel, False, form.name, form.value)
+    run.remaining.append(claim[0])
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepDefine) raises LibError -> Int:
+    var sel = run.goal
+    _ = _p_define(run.staged, sel, False, form.name, form.value)
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepExact) raises LibError -> Int:
+    var found = _source(run, form.source)
+    if not found:
+        return _NO_MATCH
+    return _match(found.value(), _exact_step[origin_of(run)], _exact_fact[origin_of(run)], context=Pointer(to=run))
+
+
+def _execute(mut run: _DagRun, form: _StepApply) raises LibError -> Int:
+    return _step_apply(run, form)
+
+
+def _execute(mut run: _DagRun, form: _StepRfl) raises LibError -> Int:
+    var sel = run.goal
+    if run.form != 2 or run.label != "=":
+        return _NO_MATCH
+    # Convertibility first: sides that do not convert are no match; any failure of the step raises.
+    var lhs = _p_lhs(run.staged, sel, False).expression()
+    var rhs = _p_rhs(run.staged, sel, False).expression()
+    if not _dag_convertible(run.staged[]._session(), lhs, rhs):
+        return _NO_MATCH
+    _p_rfl(run.staged, sel, False)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepAssumption) raises LibError -> Int:
+    var sel = run.goal
+    try:
+        _p_assumption(run.staged, sel, False)
+    except error:
+        if error.kind != LibErrorKind.NO_MATCH:
+            raise error^
+        return _NO_MATCH
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepRw) raises LibError -> Int:
+    return _step_rw(run, form)
+
+
+def _execute(mut run: _DagRun, form: _StepChange) raises LibError -> Int:
+    return _step_change(run, form)
+
+
+def _execute(mut run: _DagRun, form: _StepUnfoldDefinition) raises LibError -> Int:
+    return _step_unfold(run, form)
+
+
+def _execute(mut run: _DagRun, form: _StepUnfoldLocal) raises LibError -> Int:
+    return _step_unfold(run, form)
+
+
+def _execute(mut run: _DagRun, form: _StepSorry) raises LibError -> Int:
+    var sel = run.goal
+    # Deferred goals remain outstanding, but later steps in this attempt must not select them.
+    run.staged[]._defer(sel)
+    return _APPLIED
+
+
+def _execute(mut run: _DagRun, form: _StepSkip) raises LibError -> Int:
+    run.remaining.append(run.goal)
+    return _SKIPPED
+
+
+def _execute(mut run: _DagRun, form: _StepData) raises LibError -> Int:
+    var resolved = _data_step(run.staged, run.goal, form.primitive)
+    if not resolved:
+        return _NO_MATCH
+    return _step(run, resolved.value())
+
+
+def _execute(mut run: _DagRun, form: _StepRefine) raises LibError -> Int:
+    var sel = run.goal
+    var mismatch = False
+    var holes = _p_refine_checked(run.staged, sel, False, form.plan, True, mismatch)
+    if mismatch:
+        return _NO_MATCH
+    for goal in holes.goals:
+        run._charge()
+        run.remaining.append(goal)
+    return _APPLIED
+
+
+def _step_rw(mut run: _DagRun, form: _StepRw) raises LibError -> Int:
+    var sel = run.goal
+    # The evidence is checked in the goal first, so invalid evidence stays an error; a goal that
+    # is no equality, or whose left side is not the equation's, is no match.
+    var found = _source(run, form.source)
+    if not found:
+        return _NO_MATCH
     var theorem = _theorem(found.value())
-    if found.value().step:
-        _ = run.staged[]._evidence(sel, found.value().step.value())
-    else:
-        _ = run.staged[]._evidence(sel, found.value().fact.value())
+    _match(found.value(), _check_step[origin_of(run)], _check_fact[origin_of(run)], context=Pointer(to=run))
     ref st = run.state[]
     var equation = theorem.row
     if not (st.syntax[equation].form == 2 and st.syntax[equation].label == "="):
@@ -1297,19 +1736,16 @@ def _step_rw(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
         return _NO_MATCH
     if st.syntax[st.syntax[run.target].args[0]].node != st.syntax[st.syntax[equation].args[0]].node:
         return _NO_MATCH
-    if found.value().step:
-        _ = _p_lhs(run.staged, sel, False).rw(found.value().step.value())
-    else:
-        _ = _p_lhs(run.staged, sel, False).rw(found.value().fact.value())
+    _match(found.value(), _rewrite_step[origin_of(run)], _rewrite_fact[origin_of(run)], context=Pointer(to=run))
     run.remaining.append(sel)
     return _APPLIED
 
 
-def _step_change(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
+def _step_change(mut run: _DagRun, form: _StepChange) raises LibError -> Int:
     # A target that already is the replacement is no logical change, so a repeat stops; one
     # that does not convert is no match. The stored target is checked first: a stale one is KERNEL (G6), never a
     # comparison of a truncated row.
-    var target = form.value.value()
+    var target = form.target
     target._check()
     var sel = run.goal
     if run.state[].syntax[target._row].node == run.state[].syntax[run.target].node:
@@ -1321,24 +1757,19 @@ def _step_change(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
     return _APPLIED
 
 
-def _step_unfold(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
-    # A local symbol's head is compared before its scope is checked; unfolding reports a
-    # target whose head is another definition as no match. A stored symbol is checked first (G6).
+def _step_unfold(mut run: _DagRun, form: _StepUnfoldLocal) raises LibError -> Int:
+    # Preserve stale-handle validation before comparing a local definition's head (G6).
     var sel = run.goal
-    if len(form.definitions) == 0:
-        form.value.value()._check()
-        ref st = run.state[]
-        var head = run.target
-        while st.syntax[head].form == 1:
-            st.fmt_charge(1)
-            head = st.syntax[head].function
-        if st.syntax[head].node != st.syntax[form.value.value()._row].node:
-            return _NO_MATCH
+    form.symbol._check()
+    ref st = run.state[]
+    var head = run.target
+    while st.syntax[head].form == 1:
+        st.fmt_charge(1)
+        head = st.syntax[head].function
+    if st.syntax[head].node != st.syntax[form.symbol._row].node:
+        return _NO_MATCH
     try:
-        if len(form.definitions):
-            _p_unfold(run.staged, sel, False, form.definitions[0])
-        else:
-            _p_unfold(run.staged, sel, False, form.value.value())
+        _p_unfold(run.staged, sel, False, form.symbol)
     except error:
         if error.kind != LibErrorKind.NO_MATCH:
             raise error^
@@ -1347,13 +1778,25 @@ def _step_unfold(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
     return _APPLIED
 
 
-def _step_apply(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
+def _step_unfold(mut run: _DagRun, form: _StepUnfoldDefinition) raises LibError -> Int:
+    var sel = run.goal
+    try:
+        _p_unfold(run.staged, sel, False, form.definition)
+    except error:
+        if error.kind != LibErrorKind.NO_MATCH:
+            raise error^
+        return _NO_MATCH
+    run.remaining.append(sel)
+    return _APPLIED
+
+
+def _step_apply(mut run: _DagRun, form: _StepApply) raises LibError -> Int:
     # The application is validated first, so invalid inputs stay errors; a no-match is
     # recoverable only when the checked elimination (or its replay) certifies a target mismatch.
-    var found = _source(run, form.source.value())
+    var found = _source(run, form.source)
     if not found:
         return _NO_MATCH
-    if not form.source.value().step and not form.source.value().fact:
+    if form.source.isa[_NamedEvidence]():
         run._charge(UInt64(len(form.type_args)) + UInt64(len(form.terms)) + UInt64(len(form.using)))
     var theorem = _theorem(found.value())
     _validate_application(run.staged, run.goal, theorem, form)
@@ -1375,7 +1818,7 @@ def _step_apply(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
 
 
 def _validate_application(proof: ArcPointer[_DagProofState], goal: Int, theorem: _Theorem,
-                          form: _DagForm) raises LibError:
+                          form: _StepApply) raises LibError:
     # The theorem's visibility (a generic one's scheme without an instance),
     # the arguments' liveness and scope, and the supplied evidence, before any target comparison.
     var state = proof[].session.copy()
@@ -1402,7 +1845,7 @@ def _validate_application(proof: ArcPointer[_DagProofState], goal: Int, theorem:
 
 
 def _application_mismatch(proof: ArcPointer[_DagProofState], goal: Int, theorem: _Theorem,
-                          form: _DagForm) raises LibError -> Bool:
+                          form: _StepApply) raises LibError -> Bool:
     # When inference failed, only a fully determined instance independent of
     # the supplied premises can establish a pure target mismatch; replay the same checked elimination on a staged
     # copy, never classifying by diagnostic strings or NO_MATCH alone.
@@ -1755,108 +2198,287 @@ def _data_expr(proof: ArcPointer[_DagProofState], goal: Int, data: ExprData) rai
     return result.expr.value()
 
 
-def _data_source(proof: ArcPointer[_DagProofState], goal: Int, name: String) raises LibError -> Optional[_DagSource]:
+def _data_source(proof: ArcPointer[_DagProofState], goal: Int, name: String) raises LibError -> Optional[_ResolvedEvidence]:
     # A premise of this name in the goal, else a fact the session has under it; None when neither exists.
     var state = proof[].session.copy()
     if name.byte_length() == 0:
         raise LibError(LibErrorKind.SHAPE, "a data program's evidence name is not empty")
     var sel = goal
     try:
-        return _DagSource(_p_fact(proof, sel, False, name), None, String())
+        return _ResolvedEvidence(_GivenStep(_p_fact(proof, sel, False, name)))
     except error:
         if error.kind != LibErrorKind.NO_MATCH:
             raise error^
     state[].fmt_charge(UInt64(name.byte_length()) + 1)
     try:
-        return _DagSource(None, proof[]._session().fact(name), String())
+        return _ResolvedEvidence(_GivenFact(proof[]._session().fact(name)))
     except error:
         if error.kind != LibErrorKind.NO_MATCH:
             raise error^
     return None
 
 
+@fieldwise_init
+struct _DataStepContext[o: ImmOrigin](ImplicitlyCopyable):
+    var proof: Pointer[ArcPointer[_DagProofState], Self.o]
+    var goal: Int
+
+
+def _resolve_intro[o: ImmOrigin](payload: _DataIntro, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_introvar[o: ImmOrigin](payload: _DataIntroVar, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_split[o: ImmOrigin](payload: _DataSplit, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_left[o: ImmOrigin](payload: _DataLeft, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_right[o: ImmOrigin](payload: _DataRight, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_witness[o: ImmOrigin](payload: _DataWitness, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_cases[o: ImmOrigin](payload: _DataCases, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_obtain[o: ImmOrigin](payload: _DataObtain, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_have[o: ImmOrigin](payload: _DataHave, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_define[o: ImmOrigin](payload: _DataDefine, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_exact[o: ImmOrigin](payload: _DataExact, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_apply[o: ImmOrigin](payload: _DataApply, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_rfl[o: ImmOrigin](payload: _DataRfl, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_assumption[o: ImmOrigin](payload: _DataAssumption, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_rw[o: ImmOrigin](payload: _DataRw, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_change[o: ImmOrigin](payload: _DataChange, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_unfold[o: ImmOrigin](payload: _DataUnfold, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_sorry[o: ImmOrigin](payload: _DataSorry, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_skip[o: ImmOrigin](payload: _DataSkip, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _resolve_step(context.proof[], context.goal, payload)
+
+
+def _resolve_simple[o: ImmOrigin](payload: _DataSimple, context: _DataStepContext[o]) raises LibError -> Optional[_DagForm]:
+    return _match(payload.value,
+        _resolve_split[o],
+        _resolve_left[o],
+        _resolve_right[o],
+        _resolve_rfl[o],
+        _resolve_assumption[o],
+        _resolve_sorry[o],
+        _resolve_skip[o],
+        context=context,
+    )
+
+
 def _data_step(proof: ArcPointer[_DagProofState], goal: Int,
                primitive: ArcPointer[_DataPrimitive]) raises LibError -> Optional[_DagForm]:
-    # Resolve one data step in the goal into the step it describes; None when a name it needs is absent there, which
-    # is no_match. A step whose rule the session's proof does not provide yet refuses, naming it.
-    ref p = primitive[]
-    var code = p.code
-    if code == _DATA_INTRO or code == _DATA_INTRO_VAR:
-        return _form(code, [p.names[0].copy()], p.fresh)
-    if code == _DATA_SPLIT or code == _DATA_LEFT or code == _DATA_RIGHT or code == _DATA_RFL:
-        return _form(code)
-    if code == _DATA_ASSUMPTION or code == _DATA_SKIP or code == _DATA_SORRY:
-        return _form(code)
-    if code == _DATA_CHANGE:
-        var target = _data_expr(proof, goal, p.expr(0))
-        if not target:
-            return None
-        var form = _form(code)
-        form.value = target
-        for name in p.names:
-            var definition = _data_definition(proof, goal, name)
-            if not definition:
-                return None
-            form.definitions.append(definition.value())
-        return form^
-    if code == _DATA_UNFOLD:
-        # A visible local definition, else a global one.
-        var sel = goal
-        var form = _form(code)
-        try:
-            form.value = _p_variable(proof, sel, False, p.names[0])
-        except error:
-            if error.kind != LibErrorKind.NO_MATCH:
-                raise error^
-        if form.value:
-            return form^
-        var definition = _data_definition(proof, goal, p.names[0])
-        if not definition:
-            return None
-        form.definitions.append(definition.value())
-        return form^
-    if code == _DATA_WITNESS or code == _DATA_HAVE or code == _DATA_DEFINE:
-        var value = _data_expr(proof, goal, p.expr(0))
-        if not value:
-            return None
-        var form = _form(code, List[String]() if code == _DATA_WITNESS else [p.names[0].copy()])
-        form.value = value
-        return form^
-    if code == _DATA_CASES or code == _DATA_OBTAIN or code == _DATA_EXACT or code == _DATA_RW:
-        var source = _data_source(proof, goal, p.names[0])
-        if not source:
-            return None
-        var names = List[String]()
-        if code == _DATA_CASES or code == _DATA_OBTAIN:
-            names = [p.names[1].copy(), p.names[2].copy()]
-        var form = _form(code, names^, p.fresh)
-        form.source = source.value().copy()
-        return form^
-    # An application.
-    var theorem = _data_source(proof, goal, p.names[0])
+    # Names are resolved in each goal at execution; invalid evidence stays an error.
+    var context = _DataStepContext(Pointer(to=proof), goal)
+    return _match(primitive[],
+        _resolve_intro[origin_of(proof)],
+        _resolve_introvar[origin_of(proof)],
+        _resolve_witness[origin_of(proof)],
+        _resolve_cases[origin_of(proof)],
+        _resolve_obtain[origin_of(proof)],
+        _resolve_have[origin_of(proof)],
+        _resolve_define[origin_of(proof)],
+        _resolve_exact[origin_of(proof)],
+        _resolve_apply[origin_of(proof)],
+        _resolve_rw[origin_of(proof)],
+        _resolve_change[origin_of(proof)],
+        _resolve_unfold[origin_of(proof)],
+        _resolve_simple[origin_of(proof)],
+        context=context,
+    )
+
+def _using_step[o: ImmOrigin](source: _GivenStep, context: _DataStepContext[o]) raises LibError -> Step:
+    return source.step
+
+
+def _using_fact[o: ImmOrigin](source: _GivenFact, context: _DataStepContext[o]) raises LibError -> Step:
+    return _fact_evidence(context.proof[], context.goal, source.fact)
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataIntro) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepIntro(p.name.copy(), p.fresh))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataIntroVar) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepIntroVar(p.name.copy(), p.fresh))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataSplit) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepSplit())
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataLeft) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepLeft())
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataRight) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepRight())
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataWitness) raises LibError -> Optional[_DagForm]:
+    var value = _data_expr(proof, goal, p.value)
+    if not value:
+        return None
+    return _primitive_form(_StepWitness(value.value()))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataCases) raises LibError -> Optional[_DagForm]:
+    var source = _data_source(proof, goal, p.premise)
+    if not source:
+        return None
+    return _primitive_form(_StepCases(_as_source(source.value()), p.left_name.copy(), p.right_name.copy()))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataObtain) raises LibError -> Optional[_DagForm]:
+    var source = _data_source(proof, goal, p.premise)
+    if not source:
+        return None
+    return _primitive_form(_StepObtain(_as_source(source.value()), p.name.copy(), p.property.copy(), p.fresh))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataHave) raises LibError -> Optional[_DagForm]:
+    var value = _data_expr(proof, goal, p.value)
+    if not value:
+        return None
+    return _primitive_form(_StepHave(p.name.copy(), value.value()))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataDefine) raises LibError -> Optional[_DagForm]:
+    var value = _data_expr(proof, goal, p.value)
+    if not value:
+        return None
+    return _primitive_form(_StepDefine(p.name.copy(), value.value()))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataExact) raises LibError -> Optional[_DagForm]:
+    var source = _data_source(proof, goal, p.premise)
+    if not source:
+        return None
+    return _primitive_form(_StepExact(_as_source(source.value())))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataApply) raises LibError -> Optional[_DagForm]:
+    var theorem = _data_source(proof, goal, p.theorem)
     if not theorem:
         return None
-    var form = _form(_DATA_APPLY)
-    form.source = theorem.value().copy()
-    for i in range(len(p.types)):
-        var resolved = _data_type(proof, goal, p.type(i))
+    var type_args = List[TypeExpr]()
+    for value in p.type_args:
+        var resolved = _data_type(proof, goal, value)
         if not resolved:
             return None
-        form.type_args.append(resolved.value())
-    for i in range(len(p.exprs)):
-        var resolved = _data_expr(proof, goal, p.expr(i))
+        type_args.append(resolved.value())
+    var terms = List[Expr]()
+    for value in p.terms:
+        var resolved = _data_expr(proof, goal, value)
         if not resolved:
             return None
-        form.terms.append(resolved.value())
-    for i in range(1, len(p.names)):
-        var premise = _data_source(proof, goal, p.names[i])
+        terms.append(resolved.value())
+    var using = List[Step]()
+    for name in p.using:
+        var premise = _data_source(proof, goal, name)
         if not premise:
             return None
-        if premise.value().step:
-            form.using.append(premise.value().step.value())
-        else:
-            form.using.append(_fact_evidence(proof, goal, premise.value().fact.value()))
-    return form^
+        var context = _DataStepContext(Pointer(to=proof), goal)
+        using.append(_match(premise.value(), _using_step[origin_of(proof)], _using_fact[origin_of(proof)], context=context))
+    return _primitive_form(_StepApply(_as_source(theorem.value()), type_args^, terms^, using^))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataRfl) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepRfl())
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataAssumption) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepAssumption())
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataRw) raises LibError -> Optional[_DagForm]:
+    var source = _data_source(proof, goal, p.premise)
+    if not source:
+        return None
+    return _primitive_form(_StepRw(_as_source(source.value())))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataChange) raises LibError -> Optional[_DagForm]:
+    var target = _data_expr(proof, goal, p.target)
+    if not target:
+        return None
+    var definitions = List[Definition]()
+    for name in p.unfold:
+        var definition = _data_definition(proof, goal, name)
+        if not definition:
+            return None
+        definitions.append(definition.value())
+    return _primitive_form(_StepChange(target.value(), definitions^))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataUnfold) raises LibError -> Optional[_DagForm]:
+    # A visible local definition, else a global one.
+    var sel = goal
+    try:
+        var symbol = _p_variable(proof, sel, False, p.definition)
+        return _primitive_form(_StepUnfoldLocal(symbol))
+    except error:
+        if error.kind != LibErrorKind.NO_MATCH:
+            raise error^
+    var definition = _data_definition(proof, goal, p.definition)
+    if not definition:
+        return None
+    return _primitive_form(_StepUnfoldDefinition(definition.value()))
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataSorry) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepSorry())
+
+
+def _resolve_step(proof: ArcPointer[_DagProofState], goal: Int, p: _DataSkip) raises LibError -> Optional[_DagForm]:
+    return _primitive_form(_StepSkip())
 
 
 def _data_definition(proof: ArcPointer[_DagProofState], goal: Int,
@@ -1938,7 +2560,7 @@ def _dag_attempt(proof: ArcPointer[_DagProofState], mut sel: Int, tactic: Tactic
     if work and work.value() < before:
         held = before - work.value()
         state[].budget.remaining = work.value()
-    var status: String
+    var status: TacticStatus
     var changed = False
     var goals = List[List[String]]()
     try:
@@ -1947,9 +2569,9 @@ def _dag_attempt(proof: ArcPointer[_DagProofState], mut sel: Int, tactic: Tactic
         var run = _DagRun(staged^, sel, tactic)
         _interpret(run)
         if run.status == 1:
-            status = "no_match"
+            status = TacticStatus.NO_MATCH
         elif run.changes == 0:
-            status = "no_change"
+            status = TacticStatus.NO_CHANGE
         else:
             var incomplete = False
             for goal in run.staged[].goals:
@@ -1967,18 +2589,18 @@ def _dag_attempt(proof: ArcPointer[_DagProofState], mut sel: Int, tactic: Tactic
                 _install_proof(proof, run.staged)
                 if len(run.active):
                     sel = run.active[0]
-            status = "progress" if incomplete else "solved"
+            status = TacticStatus.PROGRESS if incomplete else TacticStatus.SOLVED
             changed = install
     except error:
         state[].budget.remaining += held
         _rollback(state[], marks)
         if _exhausted(error):
-            return TacticReport("resource_exhausted", False, List[List[String]](), before - state[].budget.remaining)
+            return TacticReport(TacticStatus.RESOURCE_EXHAUSTED, False, List[List[String]](), before - state[].budget.remaining)
         raise error^
     state[].budget.remaining += held
     if not changed:
         _rollback(state[], marks)
-    return TacticReport(status^, changed, goals^, before - state[].budget.remaining)
+    return TacticReport(status, changed, goals^, before - state[].budget.remaining)
 
 
 # ---------------------------------------------------------------- forks and checkpoints

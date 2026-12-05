@@ -1,6 +1,6 @@
 {
  "abi_version": 6,
- "generator_hash": "5a58a723e9cccebb",
+ "generator_hash": "208169676a0b9ae1",
  "statuses": {
   "OK": 0,
   "ERROR": 1,
@@ -40061,8 +40061,16 @@
    "reason": "internal constructor (rule)"
   },
   {
-   "key": "TacticReport.__init__(String, Bool, List[List[String]], UInt64)",
+   "key": "TacticReport.__init__(TacticStatus, Bool, List[List[String]], UInt64)",
    "reason": "internal constructor (rule)"
+  },
+  {
+   "key": "TacticReport.__init__(String, Bool, List[List[String]], UInt64)",
+   "reason": "internal report reconstruction with checked legacy labels; reports are returned by proof execution"
+  },
+  {
+   "key": "TacticReport.status_kind()",
+   "reason": "native closed Mojo status; foreign clients use the unchanged status() string projection"
   },
   {
    "key": "Tactics.__init__(ArcPointer[_DagState])",

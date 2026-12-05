@@ -42,6 +42,19 @@ through `SearchEvidence.from_code`, which returns a typed Result, or the checked
 numeric constructor, which raises LibError for invalid codes. Read the external
 number with `code()`.
 
+`SearchLimits.deadline_ns` is a cancellation timeout for candidate execution.
+It starts when the IO returned by `first_io` executes, after `prepare_first`; preparation and
+`commit_first` replay are outside it. Expiry requests cancellation and waits
+for admitted native work to finish draining, so it is not an end-to-end latency
+bound. An expired search commits no candidate and charges each allowance in
+full. The sequential reference does not accept a deadline.
+
+Tactic reports and search results retain their existing `status()` strings.
+Native clients can use `status_kind()` and the closed `TacticStatus` constants;
+`TacticStatus.from_label` validates external labels. The legacy report and
+result constructors now reject unknown labels with `LibErrorKind.SHAPE`.
+A successful trial can still report `changed() == False`.
+
 ## Parallel lemma checking (`check_lemmas`)
 
 `check_lemmas(s, jobs, workers, config)` executes each `LemmaJob` in its own

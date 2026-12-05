@@ -311,6 +311,70 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(data['setup_error'], 'package build failed')
         self.assertEqual(data['results'], {})
 
+    def test_completed_results_are_visible_while_another_test_is_pending(self):
+        from types import SimpleNamespace
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted), tempfile.TemporaryDirectory() as directory:
+                report = Path(directory) / 'report.json'
+                visible = threading.Event()
+                output = io.StringIO()
+                first = 'tests/compile/first.mojo'
+                second = 'tests/compile/second.mojo'
+                cache = SimpleNamespace(slots=threading.BoundedSemaphore(2))
+                original_write = suite.write_report
+
+                def publish(path, data):
+                    original_write(path, data)
+                    if first in data['results'] and data['status'] == 'incomplete':
+                        visible.set()
+
+                def finish_first(*_):
+                    return Outcome(interrupted, '' if interrupted else 'early refusal', 1.0)
+
+                def finish_second(*_):
+                    self.assertTrue(visible.wait(5), 'first result was not published while second was pending')
+                    data = json.loads(report.read_text())
+                    self.assertFalse(data['passed'])
+                    self.assertEqual(data['status'], 'incomplete')
+                    self.assertEqual(list(data['results']), [first])
+                    self.assertIn(('PASS ' if interrupted else 'FAIL ') + first, output.getvalue())
+                    if interrupted:
+                        raise RuntimeError('runner interrupted after a completed test')
+                    return Outcome(True, '', 2.0)
+
+                with patch.object(suite, 'BUILD', 'build'), patch.object(suite, 'TIMES', Path(directory) / 'times.json'), \
+                        patch.object(suite, 'tests_of', return_value=[]), \
+                        patch.object(suite, 'others_of', return_value=[(first, finish_first, ROOT / first),
+                                                                    (second, finish_second, ROOT / second)]), \
+                        patch.object(suite, '_load_times', return_value={}), \
+                        patch.object(suite, 'pin', return_value=ROOT / 'build'), \
+                        patch.object(suite, 'compiler_identity', return_value='test toolchain'), \
+                        patch.object(suite, 'DriverCache', return_value=cache), \
+                        patch.object(suite, 'write_report', side_effect=publish), \
+                        redirect_stdout(output), redirect_stderr(io.StringIO()):
+                    arguments = ['--no-build', '--jobs', '2', '--report', str(report)]
+                    if interrupted:
+                        with self.assertRaisesRegex(RuntimeError, 'runner interrupted'):
+                            suite.main(arguments)
+                    else:
+                        self.assertEqual(suite.main(arguments), 1)
+                data = json.loads(report.read_text())
+                self.assertEqual(data['status'], 'incomplete' if interrupted else 'complete')
+                self.assertFalse(data['passed'])
+                self.assertEqual(len(data['results']), 1 if interrupted else 2)
+                self.assertEqual(output.getvalue().count(('PASS ' if interrupted else 'FAIL ') + first), 1)
+
+    def test_report_replacement_failure_preserves_readable_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / 'report.json'
+            previous = {'passed': False, 'status': 'incomplete', 'results': {'completed': {'ok': True}}}
+            suite.write_report(report, previous)
+            with patch.object(suite.os, 'replace', side_effect=OSError('publication failed')), \
+                    self.assertRaisesRegex(OSError, 'publication failed'):
+                suite.write_report(report, {'passed': True, 'status': 'complete'})
+            self.assertEqual(json.loads(report.read_text()), previous)
+            self.assertEqual(list(Path(directory).iterdir()), [report])
+
 
 class InventoryTests(unittest.TestCase):
     def test_batch_selection_across_programs_and_contracts(self):

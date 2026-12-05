@@ -62,6 +62,68 @@ class PackageBoundaryTests(unittest.TestCase):
         self.write('scalar/reader.mojo', 'from judgment_shell.other import helper\n')
         self.assertEqual(len(check(self.root, ports)), 1)
 
+    def test_api_gate_follows_renamed_exports_through_modules_and_facade(self):
+        self.write('judgment_shell/__init__.mojo', 'from .nested.bridge import Rebound as PublicHandle\n')
+        self.write('judgment_shell/nested/bridge.mojo', 'from ..api import Exposure as Rebound\n')
+        self.write('judgment_shell/api.mojo', (
+            'struct Exposure:\n'
+            '    """Handle."""\n'
+            '    def raw(self) -> Kernel:\n'
+            '        """Forbidden storage."""\n'
+            '        pass\n'))
+        self.write('judgment/__init__.mojo', 'from judgment_shell import PublicHandle as ClientHandle\n')
+        found = api_findings(self.root)
+        self.assertEqual(found['judgment_shell'], [('PublicHandle', 'raw', ['Kernel'])])
+        self.assertEqual(found['judgment'], [('ClientHandle', 'raw', ['Kernel'])])
+        self.assertEqual(exports('judgment', self.root), {'ClientHandle': 'src/judgment_shell/api.mojo'})
+
+    def test_api_gate_accepts_a_resolved_clean_alias(self):
+        self.write('judgment_shell/__init__.mojo', 'from .api import Original as Public\n')
+        self.write('judgment_shell/api.mojo', 'struct Original:\n    """Value."""\n    var number: Int\n')
+        self.assertEqual(gate_failures(api_findings(self.root), {}), [])
+
+    def test_api_gate_reads_absolute_imports_within_the_owning_package(self):
+        self.write('judgment_shell/__init__.mojo', 'from judgment_shell.api import Exposure as Public\n')
+        self.write('judgment_shell/api.mojo', (
+            'struct Exposure:\n    """Handle."""\n'
+            '    def raw(self) -> Kernel:\n        """Storage."""\n        pass\n'))
+        self.assertEqual(api_findings(self.root)['judgment_shell'], [('Public', 'raw', ['Kernel'])])
+
+    def test_api_gate_rejects_missing_and_cyclic_exports(self):
+        self.write('judgment_shell/api.mojo', 'struct Other:\n    """Other."""\n    pass\n')
+        self.write('judgment_shell/left.mojo', 'from .right import Right as Left\n')
+        self.write('judgment_shell/right.mojo', 'from .left import Left as Right\n')
+        for statement in ('from .missing import Absent', 'from .api import Absent as Public',
+                          'from .left import Left as Public'):
+            with self.subTest(statement=statement):
+                self.write('judgment_shell/__init__.mojo', statement + '\n')
+                failures = gate_failures(api_findings(self.root), {})
+                self.assertEqual(len(failures), 1)
+                self.assertIn('unresolved public declaration', failures[0])
+
+    def test_api_gate_refuses_conditional_aliases_with_different_targets(self):
+        self.write('judgment_shell/clean.mojo', 'struct Clean:\n    """Clean."""\n    pass\n')
+        self.write('judgment_shell/bad.mojo', (
+            'struct Exposure:\n    """Handle."""\n'
+            '    def raw(self) -> Kernel:\n        """Storage."""\n        pass\n'))
+        conditional = ('comptime if FLAG:\n    from .clean import Clean as Public\n'
+                       'else:\n    from .bad import Exposure as Public\n')
+        for via_bridge in (False, True):
+            with self.subTest(via_bridge=via_bridge):
+                self.write('judgment_shell/bridge.mojo', conditional)
+                self.write('judgment_shell/__init__.mojo',
+                           'from .bridge import Public\n' if via_bridge else conditional)
+                failures = gate_failures(api_findings(self.root), {})
+                self.assertEqual(len(failures), 1)
+                self.assertIn('ambiguous re-export', failures[0])
+
+    def test_api_gate_checks_every_overload_of_a_renamed_function(self):
+        self.write('judgment_shell/__init__.mojo', 'from .api import access as public_access\n')
+        self.write('judgment_shell/api.mojo', (
+            'def access(value: Int) -> Int:\n    """Safe."""\n    return value\n'
+            'def access(value: Kernel) -> Kernel:\n    """Storage."""\n    return value\n'))
+        self.assertEqual(api_findings(self.root)['judgment_shell'], [('public_access', '', ['Kernel'])])
+
     def test_api_gate_fails_while_port_access_remains(self):
         # The switch must empty PORT_ACCESS: the gate refuses any entry left, even with clean signatures.
         clean = {'judgment_shell': [], 'scalar': []}

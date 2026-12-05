@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from package import EXTERNAL, installed_externals, write_bundle
 from packages import build_packages
+from source_dependencies import configuration
 
 
 def externals():
@@ -83,6 +84,11 @@ class BundleTests(unittest.TestCase):
                               extracted_package_dir=str(extracted),
                               paths_data=dict(paths=[dict(_path=f'lib/mojo/{module}.mojoc', sha256=hashlib.sha256(data).hexdigest())]))
                 (prefix / f'conda-meta/{dependency}-1.0.2-b.json').write_text(json.dumps(record))
+            (prefix / 'lib/mojo/fp.LICENSE').write_bytes(b'license:fp_mojo')
+            provenance = {**configuration(),
+                          'sha256': hashlib.sha256(b'artifact:fp').hexdigest(),
+                          'license_sha256': hashlib.sha256(b'license:fp_mojo').hexdigest()}
+            (prefix / 'lib/mojo/fp.source.json').write_text(json.dumps(provenance))
             found = installed_externals(prefix)
             self.assertEqual(found['fp_mojo']['license'], b'license:fp_mojo')
             self.assertEqual(found['apn_mojo']['provenance']['version'], '1.0.2')

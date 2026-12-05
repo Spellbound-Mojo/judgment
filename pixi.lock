@@ -76,7 +76,6 @@ environments:
       - conda: https://conda.modular.com/max/noarch/mblack-26.7.0-release.conda
       - conda: https://conda.modular.com/max/noarch/mojo-python-1.2.0-release.conda
       - conda: https://repo.prefix.dev/modular-community/linux-64/apn_mojo-1.0.2-hb0f4dca_0.conda
-      - conda: https://repo.prefix.dev/modular-community/linux-64/fp_mojo-1.0.2-hb0f4dca_0.conda
       linux-aarch64:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/bzip2-1.0.8-h4777abc_10.conda
@@ -129,7 +128,6 @@ environments:
       - conda: https://conda.modular.com/max/noarch/mblack-26.7.0-release.conda
       - conda: https://conda.modular.com/max/noarch/mojo-python-1.2.0-release.conda
       - conda: https://repo.prefix.dev/modular-community/linux-aarch64/apn_mojo-1.0.2-he8cfe8b_0.conda
-      - conda: https://repo.prefix.dev/modular-community/linux-aarch64/fp_mojo-1.0.2-he8cfe8b_0.conda
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/_python_abi3_support-1.0-hd8ed1ab_3.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda
@@ -176,7 +174,6 @@ environments:
       - conda: https://conda.modular.com/max/osx-arm64/mojo-1.2.0-release.conda
       - conda: https://conda.modular.com/max/osx-arm64/mojo-compiler-1.2.0-release.conda
       - conda: https://repo.prefix.dev/modular-community/osx-arm64/apn_mojo-1.0.2-h60d57d3_0.conda
-      - conda: https://repo.prefix.dev/modular-community/osx-arm64/fp_mojo-1.0.2-h60d57d3_0.conda
   docs:
     channels:
     - url: https://conda.modular.com/max/
@@ -2409,15 +2406,6 @@ packages:
   run_exports: {}
   size: 4319402
   timestamp: 1792953580388
-- conda: https://repo.prefix.dev/modular-community/linux-64/fp_mojo-1.0.2-hb0f4dca_0.conda
-  sha256: f783bd6ebbd05f6c71770d04aa5892038c0e81f5787205f1e3defa68998bb4a6
-  md5: 85403a68ea0d2e38af6437eb97a4b794
-  depends:
-  - mojo-compiler >=1.2.0,<1.3.0a0
-  license: Apache-2.0
-  run_exports: {}
-  size: 7394370
-  timestamp: 1793755422319
 - conda: https://repo.prefix.dev/modular-community/linux-aarch64/apn_mojo-1.0.2-he8cfe8b_0.conda
   sha256: 3f4dcbb6dd42a685325a58bd689c4218cf6dee5cf585af3ec82994747cf6736f
   md5: b8156d67a086ef623e61af244088ec70
@@ -2427,15 +2415,6 @@ packages:
   run_exports: {}
   size: 4319369
   timestamp: 1792953353732
-- conda: https://repo.prefix.dev/modular-community/linux-aarch64/fp_mojo-1.0.2-he8cfe8b_0.conda
-  sha256: cac6afbdf96b7dd5ee269fcb9040228bf00d89e24f3e5a6b916534939afb8bd2
-  md5: c5d7656d72812e7afe75b5a0b334410b
-  depends:
-  - mojo-compiler >=1.2.0,<1.3.0a0
-  license: Apache-2.0
-  run_exports: {}
-  size: 7394356
-  timestamp: 1793754754381
 - conda: https://repo.prefix.dev/modular-community/osx-arm64/apn_mojo-1.0.2-h60d57d3_0.conda
   sha256: a1b155d491a639eed5374e2ec0a2475189e5915f9c367f9adf85510c4108588d
   md5: 37024691bec43ceb372b3cfe9258308a
@@ -2445,12 +2424,3 @@ packages:
   run_exports: {}
   size: 4318565
   timestamp: 1792953336162
-- conda: https://repo.prefix.dev/modular-community/osx-arm64/fp_mojo-1.0.2-h60d57d3_0.conda
-  sha256: e1c8ffe91151dc759720cf09d736ccbc9c77090c10611221db4b962fe1afbf5f
-  md5: 29ef4594e8b8c4bb98ef3cb1ba73ffe6
-  depends:
-  - mojo-compiler >=1.2.0,<1.3.0a0
-  license: Apache-2.0
-  run_exports: {}
-  size: 7393551
-  timestamp: 1793754696857

@@ -37,6 +37,11 @@ Before spawning forks, `first` verifies that total work across all candidate
 forks plus replay fits within the proof's remaining allowance, failing with
 `LIMIT` before forking if it does not.
 
+`SearchEvidence` stores one of NONE, REPLAY and ADOPTION. Numeric inputs pass
+through `SearchEvidence.from_code`, which returns a typed Result, or the checked
+numeric constructor, which raises LibError for invalid codes. Read the external
+number with `code()`.
+
 ## Parallel lemma checking (`check_lemmas`)
 
 `check_lemmas(s, jobs, workers, config)` executes each `LemmaJob` in its own
@@ -48,6 +53,13 @@ registers finished theorems in deterministic job order:
 Here `identity` and `constant` execute concurrently, and `weakened` receives
 the checked `Fact` for `identity` via `uses[0]` upon completion. The search
 layer is untrusted; every registered theorem is checked by `judgment_core`.
+
+For composition, `prepare_lemmas`, `lemmas_io` and `commit_lemmas` separate
+preparation, execution and adoption. `lemmas_io` uses the caller's runtime;
+failed proofs retain their `LibError` kind, kernel kind and diagnostic.
+Cancellation drains started workers before releasing the staging fork. Native
+proof callbacks must return for draining to finish. If cancellation returns no
+batch outcome to commit, only preparation work is charged to the parent.
 
 See the [`judgment_search` API reference](../reference/judgment_search.md) for
 cancellation (`StopSignal`), budgets, and error-ordering semantics.

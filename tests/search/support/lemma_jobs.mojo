@@ -83,5 +83,5 @@ def absent(s: Session, name: String) raises -> Bool:
         return False
     except e:
         if e.kind != LibErrorKind.NO_MATCH:
-            raise e^
+            raise e
         return True

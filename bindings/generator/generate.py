@@ -110,7 +110,8 @@ def doc_json(module, package='judgment_shell'):
     """`mojo doc` of one module file, cached by the module's content and the toolchain."""
     path = ROOT / 'src' / package / f'{module}.mojo'
     version = subprocess.run(['mojo', '--version'], capture_output=True, text=True, check=True).stdout
-    key = hashlib.sha256(path.read_bytes() + version.encode()).hexdigest()[:20]
+    key = hashlib.sha256(path.read_bytes() + version.encode()
+                         + (ROOT / 'dependencies.toml').read_bytes()).hexdigest()[:20]
     stem = module if package == 'judgment_shell' else f'{package}.{module}'
     out = DOC_CACHE / f'{stem}.{key}.json'
     if not out.is_file():

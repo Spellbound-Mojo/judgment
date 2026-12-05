@@ -49,7 +49,7 @@ def complete_metadata(folder, name, *, key, docs, commit=None, distribution=None
             (folder / f'{name}.{suffix}').write_text(value)
 
 
-def toolchain_identity():
+def toolchain_identity(*, exclude_modules=()):
     """Hash compiler, target, and activation inputs without recording secrets."""
     version = run(['mojo', '--version'])
     if version.returncode != 0:
@@ -60,7 +60,8 @@ def toolchain_identity():
     features = sorted(set(line for line in cpu.read_text().splitlines() if line.startswith(('flags', 'Features', 'model name')))) if cpu.is_file() else []
     # Mojo packages that pixi installs (APN, FP Mojo) resolve from the environment.
     installed = Path(os.environ.get('CONDA_PREFIX', executable.parent.parent)) / 'lib' / 'mojo'
-    packages = [(p.name, hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(installed.glob('*.mojoc'))]
+    packages = [(p.name, hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(installed.glob('*.mojoc'))
+                if p.stem not in exclude_modules]
     inputs = [version.output, str(executable), hashlib.sha256(executable.read_bytes()).hexdigest(), platform.platform(), features, environment, packages]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 

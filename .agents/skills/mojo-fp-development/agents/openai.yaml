@@ -1,0 +1,4 @@
+interface:
+  display_name: "Functional Mojo Development"
+  short_description: "Concrete rules for choosing Mojo FP primitives"
+  default_prompt: "Use $mojo-fp-development for this Mojo library change. Choose a primitive and callback form, follow the matching recipe and adapt a tested example. For async APIs, separate service configuration from owned operation state. Use the compiler-repair guide when a call is rejected. Run the relevant checks and report the tested toolchain and limits."

@@ -1,0 +1,10 @@
+# Source revisions qualified with this repository's Mojo toolchain.
+[fp_mojo]
+repository = "https://github.com/Spellbound-Mojo/fp_mojo.git"
+revision = "7d9465af1b4df96a4a3244c955605d01a63a7de5"
+compiler = "Mojo 1.2.0 (2016d0cd)"
+
+[mojo-fp-development]
+repository = "https://github.com/anatolvitold/skills.git"
+revision = "d609a3bfc65d72291428c3c1d25252bdad5da50a"
+path = "mojo-fp-development"

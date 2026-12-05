@@ -361,7 +361,7 @@ def others_of(variant):
     if variant is not None:
         return []
     rel = lambda p: str(p.relative_to(ROOT))
-    roots = [ROOT / 'tests', *(ROOT / 'tests' / name for name in COMPONENT_TESTS)]
+    roots = [ROOT / 'tests', *(ROOT / 'tests' / name for name in (*COMPONENT_TESTS, 'search'))]
     result = [(rel(p), run_compile, p) for root in roots for p in sorted((root / 'compile').glob('*.mojo'))]
     result += [(rel(p), run_compile_fail, p) for root in roots for p in sorted((root / 'compile_fail').glob('*.mojo'))]
     result += [(rel(p), run_python, p) for name in COMPONENT_TESTS

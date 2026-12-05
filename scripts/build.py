@@ -2,7 +2,8 @@
 
 Compiler diagnostics, package files, and keys move into place together.
 Compiling clients pin the returned directory. APN, FP Mojo and the
-polynomial packages come from the pixi environment, not from this build.
+polynomial packages resolve from the activated environment. FP Mojo's source
+revision is installed by scripts/source_dependencies.py during Pixi activation.
 """
 import argparse
 import hashlib

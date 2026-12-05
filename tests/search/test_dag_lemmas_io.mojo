@@ -12,6 +12,7 @@ are then as before the check (G9).
 from std.testing import assert_equal, assert_true
 
 from fp.effects.async_runtime import IORuntimeConfig, Profile
+from judgment_core import ErrorKind
 from judgment_shell import Expr, Fact, LibError, LibErrorKind, Proof, Session, TacticData, forall, implies
 from judgment_search import LemmaJob, SearchEvidence, check_lemmas
 from judgment_search._dag_lemmas import dag_check_lemmas_sequential
@@ -48,6 +49,10 @@ def prove_heavy(mut proof: Proof, uses: List[Fact]) raises LibError:
     var report = proof.by(proof.compile(program.then(identity_program())))
     if report.status() == "resource_exhausted":
         raise LibError(LibErrorKind.LIMIT, "the proof ran out of its allowance")
+
+
+def refuse_typed(mut proof: Proof, uses: List[Fact]) raises LibError:
+    raise LibError.from_kind(ErrorKind.SIDE_CONDITION, "retained kernel diagnostic")
 
 
 def _texts(facts: List[Fact]) raises -> List[String]:
@@ -135,6 +140,22 @@ def run() raises:
     assert_true(message.startswith("LIMIT: lemma 0 (heavy): "), String("its own allowance, in its fork: ", message))
     assert_true(absent(s, "heavy"), "nothing registered")
     print("dag lemmas io: undeclared dependencies and allowances are each job's own; a failure registers nothing")
+    var refused: List[LemmaJob] = [
+        LemmaJob("first_ok", st_identity, prove_identity, 20000),
+        LemmaJob("typed_refusal", st_identity, refuse_typed, 20000, [String("first_ok")]),
+    ]
+    var failed = False
+    var before_work = s.work_remaining()
+    try:
+        _ = check_lemmas(s, refused, 2, current())
+    except error:
+        failed = True
+        assert_true(error.kind == LibErrorKind.KERNEL)
+        assert_true(error.kernel_kind.value() == ErrorKind.SIDE_CONDITION)
+        assert_equal(error.message, "lemma 1 (typed_refusal): retained kernel diagnostic")
+    assert_true(failed, "the later wave reached the rejecting proof callback")
+    assert_true(absent(s, "first_ok") and absent(s, "typed_refusal"))
+    assert_true(s.work_remaining() < before_work, "failed work is charged")
     print("test_dag_lemmas_io: ok")
 
 

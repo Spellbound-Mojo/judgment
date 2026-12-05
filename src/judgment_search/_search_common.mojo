@@ -6,7 +6,7 @@
 
 from fp.adt import Cases, Choice, Data, Value
 from fp.callables import OnceUnary, Unary
-from fp.data import Break, Continue, ControlFlow
+from fp.data import Break, Continue, ControlFlow, Err, Ok, Result
 from fp.effects.async_runtime import Fiber, IO, Queue, Supervisor
 from fp.matching import `match` as _match
 from judgment_core import ErrorKind
@@ -60,59 +60,113 @@ struct SearchLimits(ImplicitlyCopyable, Movable):
         self.deadline_ns = deadline_ns
 
 
-struct SearchEvidence(ImplicitlyCopyable, Movable, Equatable, Writable):
-    """How a selected candidate's result reaches the parent draft.
+@fieldwise_init
+struct _NoEvidence(ImplicitlyCopyable):
+    pass
 
-    The forms are closed and numbered; a new form gets a new number. `REPLAY`
-    runs the selected program again in the parent, from the same snapshot,
-    where every step is a kernel-checked rule; the fork's report must equal
-    the parent's or nothing is committed. `ADOPTION` completes the draft
-    with the closed theorem the fork checked, without rerunning the program;
-    lemma batches use it when transferring checked worker proofs. Candidate
-    tactic search continues to report `REPLAY`.
+
+@fieldwise_init
+struct _ReplayEvidence(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _AdoptedEvidence(ImplicitlyCopyable):
+    pass
+
+
+struct _EvidenceForm(Data):
+    comptime Layer[R: Value] = Cases[_NoEvidence, _ReplayEvidence, _AdoptedEvidence]
+
+
+def _no_evidence_name(value: _NoEvidence) -> String:
+    return "none"
+
+
+def _replay_evidence_name(value: _ReplayEvidence) -> String:
+    return "replay"
+
+
+def _adopted_evidence_name(value: _AdoptedEvidence) -> String:
+    return "adoption"
+
+
+struct SearchEvidence(ImplicitlyCopyable, Movable, Equatable, Writable):
+    """How a checked result reaches the parent, represented by one closed alternative.
+
+    REPLAY checks the selected program again in the parent. ADOPTION transfers
+    the worker's checked theorem. NONE records that nothing was committed.
+    Decode external numeric codes with from_code.
     """
 
-    var code: UInt8
-    """The form's number."""
+    var _form: Choice[_EvidenceForm]
 
-    comptime NONE = SearchEvidence(0)
+    comptime NONE = SearchEvidence(Choice[_EvidenceForm](_NoEvidence()))
     """Nothing was committed."""
-    comptime REPLAY = SearchEvidence(1)
+    comptime REPLAY = SearchEvidence(Choice[_EvidenceForm](_ReplayEvidence()))
     """The selected program was replayed in the parent."""
-    comptime ADOPTION = SearchEvidence(2)
+    comptime ADOPTION = SearchEvidence(Choice[_EvidenceForm](_AdoptedEvidence()))
     """The parent adopted the theorem the fork checked."""
 
-    def __init__(out self, code: UInt8):
-        """Make a form from its number.
+    def __init__(out self, form: Choice[_EvidenceForm]):
+        """Construct from a closed alternative.
 
         Args:
-            code: The number.
+            form: One of the three evidence alternatives.
         """
-        self.code = code
+        self._form = form
 
-    def __eq__(self, other: Self) -> Bool:
-        """Compare forms.
+    def __init__(out self, code: UInt8) raises LibError:
+        """Validate a numeric code before constructing evidence.
 
         Args:
-            other: Another form.
+            code: Zero for NONE, one for REPLAY, or two for ADOPTION.
+
+        Raises:
+            LibError: FORMAT when the code has no evidence alternative.
+        """
+        self = Self.from_code(code).raise_on_err()
+
+    @staticmethod
+    def from_code(code: UInt8) -> Result[Self, LibError]:
+        """Decode the stable external evidence number.
+
+        Args:
+            code: Zero for NONE, one for REPLAY, or two for ADOPTION.
 
         Returns:
-            Whether the numbers are equal.
+            The evidence, or a FORMAT error for every other number.
         """
-        return self.code == other.code
+        if code == 0:
+            return Ok(Self.NONE)
+        if code == 1:
+            return Ok(Self.REPLAY)
+        if code == 2:
+            return Ok(Self.ADOPTION)
+        return Err(LibError(LibErrorKind.FORMAT, "unknown search evidence code"))
 
-    def write_to(self, mut writer: Some[Writer]):
-        """Write the form's name.
+    def code(self) -> UInt8:
+        """Return the stable number, zero, one or two, of this evidence."""
+        return UInt8(self._form.tag())
+
+    def __eq__(self, other: Self) -> Bool:
+        """Compare evidence alternatives.
 
         Args:
-            writer: The destination.
+            other: Evidence to compare.
+
+        Returns:
+            Whether both values hold the same alternative.
         """
-        if self.code == 1:
-            writer.write("replay")
-        elif self.code == 2:
-            writer.write("adoption")
-        else:
-            writer.write("none")
+        return self._form.tag() == other._form.tag()
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Write the name of this evidence.
+
+        Args:
+            writer: Destination for the name.
+        """
+        writer.write(_match(self._form, _no_evidence_name, _replay_evidence_name, _adopted_evidence_name))
 
 
 struct SearchResult(Movable):

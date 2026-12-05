@@ -48,6 +48,9 @@ isabelle-check = { cmd = "python scripts/isabelle/isabelle.py check", descriptio
 isabelle-build = { cmd = "python scripts/isabelle/isabelle.py build", description = "Build the pinned bridge component for proof-article export" }
 isabelle = { cmd = "python scripts/isabelle/isabelle.py run", description = "Run an Isabelle command with the pinned bridge in the isolated home" }
 
+[activation]
+scripts = ["scripts/activate.sh"]
+
 [activation.env]
 # judgment_mathlib's directory: an explicit JUDGMENT_MATHLIB, else the default under the user's data directory.
 JUDGMENT_MATHLIB = "${JUDGMENT_MATHLIB:-${XDG_DATA_HOME:-$HOME/.local/share}/judgment_mathlib}"
@@ -55,7 +58,6 @@ JUDGMENT_MATHLIB = "${JUDGMENT_MATHLIB:-${XDG_DATA_HOME:-$HOME/.local/share}/jud
 [dependencies]
 mojo = "==1.2.0"
 apn_mojo = "==1.0.2"
-fp_mojo = "==1.0.2"
 python = ">=3.11"
 
 # Documentation site: the same pins as our other projects.

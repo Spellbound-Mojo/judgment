@@ -10,10 +10,10 @@ from std.collections import Dict
 from std.memory import Pointer
 from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from fp.algebra import par_traverse_n
-from fp.callables import OnceThunk, Unary
+from fp.callables import OnceThunk, OnceUnary, Unary
 from fp.data import Err, Ok, Result
-from fp.effects import ThreadTransferable
-from fp.effects.async_runtime import BlockingPool, IO, IORuntimeConfig, Profile, run
+from fp.effects import EffectFailure, ThreadTransferable, fold_outcome
+from fp.effects.async_runtime import IO, IORuntimeConfig, run
 from fp.matching import `match` as _match
 from judgment_shell import Fact, ForkProof, ForkUnit, LibError, LibErrorKind, Session
 from ._search_common import MAX_WORKERS, SearchEvidence
@@ -179,15 +179,144 @@ struct LemmaPlan(Movable, ThreadTransferable):
 
 
 @fieldwise_init
-struct _RunLemmas(OnceThunk, Movable, ThreadTransferable):
-    var plan: Optional[LemmaPlan]
-    comptime Out = LemmaOutcomes
+struct _LemmaBatch(Movable):
+    # One continuation owns staging. Workers own only its child forks, and the
+    # continuation resumes after par_traverse_n has joined every child.
+    var plan: LemmaPlan
+    var names: List[String]
+    var deps: List[List[Int]]
+    var first: Int
+
+    def finish(deinit self, var error: Optional[LibError] = None) -> LemmaOutcomes:
+        var staging = self.plan._staging.take()
+        var spent = self.plan._allowance - staging.work_remaining()
+        if error:
+            return LemmaOutcomes(self.names^, Err(_LemmaFailure(error.take(), self.first, spent)))
+        return LemmaOutcomes(self.names^, Ok(staging^))
+
+
+@fieldwise_init
+struct _IntegrateWave(OnceThunk):
+    var batch: _LemmaBatch
+    var end: Int
+    var results: List[_DagJobOutcome]
+    comptime Out = IO[LemmaOutcomes, Never]
     comptime Error = Never
 
-    @no_inline
-    def call_once(deinit self) -> LemmaOutcomes:
+    def call_once(deinit self) -> Self.Out:
+        var end = self.end
+        var batch = self.batch^
+        var results = self.results^
+        var staging = batch.plan._staging.take().take()
+        var error: Optional[LibError] = None
+        try:
+            var spent: UInt64 = 0
+            for i in range(len(results)):
+                spent += results[i].work
+            staging.spend(spent)
+            results.reverse()
+            for i in range(batch.first, end):
+                var result = results.pop()
+                try:
+                    result^.integrate_into(staging, batch.names[i])
+                except e:
+                    error = _prefixed(e, i, batch.names[i])
+                    batch.first = i
+                    break
+        except e:
+            error = e^
+        results.clear()
+        batch.plan._staging = ForkUnit(staging^)
+        if error:
+            return Self.Out.pure(batch^.finish(error^))
+        batch.first = end
+        return IO[Self.Out, Never].blocking(_NextWave(batch^)).flat_map(_continue_lemmas)
+
+
+def _continue_lemmas(var program: IO[LemmaOutcomes, Never]) -> IO[LemmaOutcomes, Never]:
+    return program^
+
+
+@fieldwise_init
+struct _JoinWave(OnceUnary):
+    var batch: _LemmaBatch
+    var end: Int
+    comptime Arg = List[_DagJobOutcome]
+    comptime Out = IO[LemmaOutcomes, Never]
+    comptime Error = Never
+
+    def call_once(deinit self, var results: List[_DagJobOutcome]) -> Self.Out:
+        var end = self.end
+        return IO[Self.Out, Never].blocking(_IntegrateWave(self.batch^, end, results^)).flat_map(_continue_lemmas)
+
+
+@fieldwise_init
+struct _NextWave(OnceThunk):
+    var batch: _LemmaBatch
+    comptime Out = IO[LemmaOutcomes, Never]
+    comptime Error = Never
+
+    def call_once(deinit self) -> Self.Out:
+        var batch = self.batch^
+        if batch.first == len(batch.plan._jobs):
+            return Self.Out.pure(batch^.finish())
+        var first = batch.first
+        var end = first + 1
+        # Fixed wave cuts retain the result and work contract for every worker count.
+        while end < len(batch.plan._jobs) and end - first < MAX_WORKERS:
+            var ready = True
+            for dep_idx in batch.deps[end]:
+                if dep_idx >= first:
+                    ready = False
+                    break
+            if not ready:
+                break
+            end += 1
+        var staging = batch.plan._staging.take().take()
+        var units = List[_RunJob](capacity=end - first)
+        var error: Optional[LibError] = None
+        try:
+            var allowance: UInt64 = 0
+            var copying = staging.fork_cost()
+            for i in range(first, end):
+                var amount = batch.plan._jobs[i].work
+                if amount > UInt64.MAX - copying or amount + copying > UInt64.MAX - allowance:
+                    raise LibError(LibErrorKind.LIMIT, "lemma batch allowance overflow")
+                allowance += amount + copying
+            if allowance > staging.work_remaining():
+                raise LibError(LibErrorKind.LIMIT, "lemma batch exceeds the remaining allowance")
+            var dep_graph = _LemmaDepsGraph(batch.deps)
+            # Memo storage stays on this blocking worker; its raw allocation
+            # never crosses the runtime's erased continuation boundary.
+            var scratch = GraphScratch[UInt8]()
+            for i in range(first, end):
+                var needed = List[Bool](length=i, fill=False)
+                var visitor = _LemmaNeededVisitor(i, needed)
+                dag_visit_memoized(dep_graph, i, visitor, scratch)
+                var hidden = List[String]()
+                for k in range(first):
+                    if not needed[k]:
+                        hidden.append(batch.names[k])
+                var unit = ForkUnit.prepare(staging, batch.plan._jobs[i].work, hidden)
+                units.append(_RunJob(unit^, batch.plan._jobs[i].copy()))
+        except e:
+            error = e^
+        batch.plan._staging = ForkUnit(staging^)
+        if error:
+            units.clear()
+            return Self.Out.pure(batch^.finish(error^))
+        var workers = batch.plan._workers
+        return par_traverse_n(workers, units^, _SpawnJob()).flat_map(_JoinWave(batch^, end))
+
+
+@fieldwise_init
+struct _StartLemmas(OnceThunk):
+    var plan: Optional[LemmaPlan]
+    comptime Out = IO[LemmaOutcomes, Never]
+    comptime Error = Never
+
+    def call_once(deinit self) -> Self.Out:
         var plan = self.plan.take()
-        var staging = plan._staging.take().take()
         var names = List[String](capacity=len(plan._jobs))
         var position = Dict[String, Int]()
         for i in range(len(plan._jobs)):
@@ -199,90 +328,8 @@ struct _RunLemmas(OnceThunk, Movable, ThreadTransferable):
             for dependency in plan._jobs[i].uses:
                 row.append(position.get(dependency).value())
             deps.append(row^)
-        var dep_graph = _LemmaDepsGraph(deps)
-        var dep_scratch = GraphScratch[UInt8]()
-        var error: Optional[LibError] = None
-        var failed = -1
-        var first = 0
-        try:
-            var config = IORuntimeConfig()
-            config.profile = Profile.current_thread()
-            config.max_blocking_threads = plan._workers
-            config.report_unhandled_fiber_errors = False
-            # This pool is distinct from the leaf running this coordinator.
-            config.blocking_pool = BlockingPool(max_workers=plan._workers,
-                                               idle_timeout=config.blocking_idle_timeout)
-            while first < len(plan._jobs):
-                var end = first + 1
-                # Fixed cuts independent of worker count. Dependencies inside a
-                # batch end it; their consumers start after ordered integration.
-                while end < len(plan._jobs) and end - first < MAX_WORKERS:
-                    var ready = True
-                    for dep_idx in deps[end]:
-                        if dep_idx >= first:
-                            ready = False
-                            break
-                    if not ready:
-                        break
-                    end += 1
-                var allowance: UInt64 = 0
-                var copying = staging.fork_cost()
-                for i in range(first, end):
-                    var amount = plan._jobs[i].work
-                    if amount > UInt64.MAX - copying or amount + copying > UInt64.MAX - allowance:
-                        raise Error("lemma batch allowance overflow")
-                    allowance += amount + copying
-                if allowance > staging.work_remaining():
-                    raise Error("lemma batch exceeds the remaining allowance")
-                var units = List[_RunJob]()
-                for i in range(first, end):
-                    var needed = List[Bool](length=i, fill=False)
-                    var visitor = _LemmaNeededVisitor(i, needed)
-                    dag_visit_memoized(dep_graph, i, visitor, dep_scratch)
-                    var hidden = List[String]()
-                    for k in range(first):
-                        if not needed[k]:
-                            hidden.append(names[k])
-                    var unit = ForkUnit.prepare(staging, plan._jobs[i].work, hidden)
-                    units.append(_RunJob(unit^, plan._jobs[i].copy()))
-                var outcome = run(par_traverse_n(plan._workers, units^, _SpawnJob()), config)
-                if not outcome:
-                    # A cancelled root has drained all leaves. Charge their
-                    # admitted allowances when it cannot return exact work.
-                    for i in range(first, end):
-                        staging.spend(plan._jobs[i].work)
-                    raise Error("lemma workers ended without outcomes")
-                var settled = outcome.take()
-                var results: List[_DagJobOutcome]
-                try:
-                    results = settled^.raise_on_err()
-                except:
-                    for i in range(first, end):
-                        staging.spend(plan._jobs[i].work)
-                    raise Error("lemma workers ended with a runtime failure")
-                var spent: UInt64 = 0
-                for k in range(len(results)):
-                    spent += results[k].work
-                staging.spend(spent)
-                results.reverse()
-                for i in range(first, end):
-                    var result = results.pop()
-                    try:
-                        result^.integrate_into(staging, names[i])
-                    except e:
-                        error = _prefixed(e, i, names[i])
-                        failed = i
-                        break
-                if error:
-                    break
-                first = end
-        except e:
-            error = LibError(LibErrorKind.LIMIT, String("lemma batch: ", e))
-            failed = first
-        var spent = plan._allowance - staging.work_remaining()
-        if error:
-            return LemmaOutcomes(names^, Err(_LemmaFailure(error.take(), failed, spent)))
-        return LemmaOutcomes(names^, Ok(ForkUnit(staging^)))
+        var batch = _LemmaBatch(plan^, names^, deps^, 0)
+        return IO[Self.Out, Never].blocking(_NextWave(batch^)).flat_map(_continue_lemmas)
 
 
 def prepare_lemmas(d: Session, jobs: List[LemmaJob], workers: Int = 1) raises LibError -> LemmaPlan:
@@ -327,9 +374,14 @@ def lemmas_io(var plan: LemmaPlan) -> IO[LemmaOutcomes, Never]:
         plan: Prepared jobs, consumed.
 
     Returns:
-        The IO; failures are values in its ordered batch result.
+        The IO; domain failures retain their LibError in the ordered batch
+        result. Cancellation propagates through the caller's runtime, which
+        drains started workers before the staging fork is released. Native
+        proof callbacks must return before draining can complete; they must
+        terminate and respect their work bounds. Only preparation is charged
+        if cancellation returns no batch outcome to commit.
     """
-    return IO[LemmaOutcomes, Never].blocking(_RunLemmas(Optional(plan^)))
+    return IO[IO[LemmaOutcomes, Never], Never].blocking(_StartLemmas(Optional(plan^))).flat_map(_continue_lemmas)
 
 
 def commit_lemmas(d: Session, jobs: List[LemmaJob], var outcomes: LemmaOutcomes) raises LibError -> LemmaReport:
@@ -373,6 +425,22 @@ def commit_lemmas(d: Session, jobs: List[LemmaJob], var outcomes: LemmaOutcomes)
         raise e^
 
 
+def _joined_lemmas(var outcomes: LemmaOutcomes) -> LemmaOutcomes:
+    return outcomes^
+
+
+def _impossible_lemma_failure(var failure: EffectFailure[Never]) -> LemmaOutcomes:
+    # A nonempty collection of Never cannot contain a native execution error.
+    var errors = failure^.into_errors().into_list()
+    errors.pop()
+
+
+def _canceled_lemmas() raises LibError -> LemmaOutcomes:
+    # Compatibility mapping at the synchronous API boundary. lemmas_io retains
+    # cancellation as cancellation in its caller's Outcome.
+    raise LibError(LibErrorKind.LIMIT, "the lemma program was cancelled")
+
+
 def check_lemmas(d: Session, jobs: List[LemmaJob], workers: Int = 1,
                  config: IORuntimeConfig = IORuntimeConfig()) raises LibError -> LemmaReport:
     """Check a dependency-ordered batch once, then adopt its checked proof DAG.
@@ -391,12 +459,5 @@ def check_lemmas(d: Session, jobs: List[LemmaJob], workers: Int = 1,
     """
     var plan = prepare_lemmas(d, jobs, workers)
     var outcome = run(lemmas_io(plan^), config)
-    if not outcome:
-        raise LibError(LibErrorKind.LIMIT, "the lemma program was cancelled")
-    var result = outcome.take()
-    var lemma_outcomes: LemmaOutcomes
-    try:
-        lemma_outcomes = result^.raise_on_err()
-    except:
-        raise LibError(LibErrorKind.LIMIT, "the lemma program failed")
+    var lemma_outcomes = fold_outcome(outcome^, _joined_lemmas, _impossible_lemma_failure, _canceled_lemmas)
     return commit_lemmas(d, jobs, lemma_outcomes^)

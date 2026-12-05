@@ -14,15 +14,19 @@ import tomllib
 from artifacts import toolchain_identity
 from build import build
 from packages import ROOT, build_packages
+from source_dependencies import source_external
 
 EXTERNAL = {'apn_mojo': 'apn_mojo', 'fp_mojo': 'fp'}
-"""Runtime dependencies bundled with the packages: the conda package, and the module it installs."""
+"""Runtime dependencies bundled with the packages: dependency name and module."""
 
 
 def installed_externals(prefix):
-    """Each runtime dependency's installed module, channel provenance and license, checked against its package."""
+    """Each dependency's installed module, verified source or channel provenance, and license."""
     externals = {}
     for dependency, module in EXTERNAL.items():
+        if dependency == 'fp_mojo':
+            externals[dependency] = source_external(prefix)
+            continue
         records = sorted((prefix / 'conda-meta').glob(f'{dependency}-*.json'))
         if len(records) != 1:
             raise SystemExit(f'{dependency} is not installed unambiguously; run pixi install')
@@ -57,7 +61,7 @@ def write_bundle(generation, destination, *, version, toolchain, externals, with
         'judgment ' + version + '\n\n'
         'Use Mojo 1.2.0 and compile with -I <extracted-directory>/lib/mojo.\n'
         'Import Session from judgment; low-level kernel APIs are in judgment_core.\n'
-        'APN and FP Mojo are included as the modular-community builds recorded in manifest.json.\n'
+        'APN and the pinned FP Mojo source build are recorded in manifest.json.\n'
         'This bundle contains no external polynomial algorithms or native Isabelle installation.\n'
     ).encode()
     manifest = dict(name='judgment', version=version, toolchain=toolchain,

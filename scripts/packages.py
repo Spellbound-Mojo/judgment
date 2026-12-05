@@ -3,8 +3,8 @@
 Dependencies are direct imports from architecture/packages.md. Repository
 packages expose only the names exported by their __init__.mojo; internal
 modules remain accessible to their owning package. `apn_mojo` and `fp`
-(fp_mojo) are external graph leaves that pixi installs from the
-modular-community channel at the versions pixi.toml pins.
+(fp_mojo) are external graph leaves. Pixi installs APN from modular-community;
+activation compiles the FP revision pinned in dependencies.toml.
 """
 import os
 from pathlib import Path

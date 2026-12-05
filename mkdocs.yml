@@ -53,6 +53,7 @@ watch:
 - docs/examples
 - docs/examples.json
 nav:
+- Development: contributing/development.md
 - Welcome: index.md
 - Get Started:
   - Why HOL?: architecture/why-hol.md

@@ -1,6 +1,12 @@
 # Working on judgment
 
 Read `docs/content/contributing/development.md` before changing the packages.
+For Mojo library changes, apply `.agents/skills/mojo-fp-development/SKILL.md`
+and `.agents/skills/mojo-syntax/SKILL.md`. Start with the selection table,
+adapt the linked example, read each applicable contract, and run the checks
+appropriate to the change. Record justified exceptions beside the affected
+contract. Skill revisions are recorded in `dependencies.toml` and the vendored
+syntax skill's `SOURCE.md`.
 Start end-user documentation at `docs/content/guides/getting-started.md`.
 
 ## Scope and contracts
@@ -8,9 +14,10 @@ Start end-user documentation at `docs/content/guides/getting-started.md`.
 This is the unified Mojo 1.2 repository for the `judgment` public API,
 `judgment_core` trusted kernel, `termbank`, `judgment_shell`, `scalar`, and
 optional `judgment_store`. They share one version and one toolchain.
-`scripts/packages.py` owns package imports and build order. APN and fp_mojo
-are external dependencies that Pixi installs from the `modular-community`
-channel at the versions `pixi.toml` pins. fp_mojo is part of the trusted base.
+`scripts/packages.py` owns package imports and build order. Pixi installs APN
+from `modular-community`. Its default environment activation compiles fp_mojo
+from the exact nightly revision in `dependencies.toml` using the pinned compiler.
+fp_mojo is part of the trusted base.
 
 The system architecture and kernel contracts are in `docs/content/architecture/`
 and `docs/content/spec/`. Component specifications and normative theory live

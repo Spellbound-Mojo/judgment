@@ -200,7 +200,7 @@
       "stdout": "Exact arithmetic: 1/2 + 1/3 = 5/6; 4 checked domain facts for 1/2\n"
     },
     "docs/examples/search/lemmas.mojo": {
-      "stdout": "identity replay ⊢ P → P\nconstant replay ⊢ P → Q → P\nweakened replay ⊢ Q → P → P\nregistered: ⊢ Q → P → P\n"
+      "stdout": "identity adoption ⊢ P → P\nconstant adoption ⊢ P → Q → P\nweakened adoption ⊢ Q → P → P\nregistered: ⊢ Q → P → P\n"
     },
     "docs/examples/search/first.mojo": {
       "stdout": "selected: 1 solved replay\noutcomes: no_match solved\n⊢ ∀a:T. R(a) → (∃y:T. R(y))\n"

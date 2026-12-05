@@ -268,6 +268,30 @@ let-expression's bound value. `expr_type` reads an expression's type.
 
 <!-- api: src/judgment_shell/_dag_views.mojo let_value -->
 
+## Structural inspection
+
+`inspect_expr` and `inspect_type` return one structural layer as `ExprView`
+and `TypeExprView` value records. Compare each record's `kind` field with
+its named tags before reading the corresponding fields. Expression and type
+handles in these records still belong to their owning session.
+
+`inspect_dag` returns `DagNode` records in deterministic postorder, emitting
+shared expressions once and the root last. It descends through applications;
+lambda and let expressions are leaves. Work is bounded by `budget`, and a
+positive `max_nodes` also limits the number of unique nodes returned.
+
+<!-- api: src/judgment_shell/_dag_views.mojo ExprView -->
+
+<!-- api: src/judgment_shell/_dag_views.mojo TypeExprView -->
+
+<!-- api: src/judgment_shell/_dag_views.mojo DagNode -->
+
+<!-- api: src/judgment_shell/_dag_views.mojo inspect_expr -->
+
+<!-- api: src/judgment_shell/_dag_views.mojo inspect_type -->
+
+<!-- api: src/judgment_shell/_dag_views.mojo inspect_dag -->
+
 ## Proposition and term builders
 
 `Props(session)` and `Terms(session)` build expressions in one session.
@@ -943,6 +967,8 @@ another call's binder.
 <!-- api: src/judgment_shell/_dag_conversion_bindings.mojo acu_binding -->
 
 <!-- api: src/judgment_shell/_ws_handles.mojo acu_constants -->
+
+<!-- api: src/judgment_shell/_ws_handles.mojo acu_operators -->
 
 <!-- api: src/judgment_shell/_dag_bundles.mojo acu_declaration -->
 

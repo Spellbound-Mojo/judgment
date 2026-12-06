@@ -27,6 +27,8 @@ compile contracts remain separate. Crashed tests fail individually; remaining
 tests resume through the same pinned executable, without recompilation.
 """
 import argparse
+from dataclasses import dataclass
+from enum import Enum
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import json
 import hashlib
@@ -46,6 +48,8 @@ from build import build  # noqa: E402
 from packages import ROOT, build_packages  # noqa: E402
 from commands import Deadline, Result, cpu_jobs, run  # noqa: E402
 import programs  # noqa: E402
+from python_contract import classify as classify_python  # noqa: E402
+from store.fixtures import inspect as fixture_issues  # noqa: E402
 from artifacts import pin, toolchain_identity as compiler_identity  # noqa: E402
 from mojo_dependencies import Fingerprints, dependencies, logical_path  # noqa: E402
 from mojo_source import scan  # noqa: E402
@@ -91,11 +95,28 @@ VARIANTS = {
 }
 
 
-class Outcome(NamedTuple):
-    """A program's result: whether it passed, what it printed when it failed, and how long it took."""
-    ok: bool
+class OutcomeStatus(str, Enum):
+    PASSED = 'passed'
+    FAILED = 'failed'
+    SKIPPED = 'skipped'
+    INCOMPLETE = 'incomplete'
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """A settled program outcome; omitted coverage is never a pass."""
+    status: OutcomeStatus
     detail: str
     seconds: float
+    coverage: dict | None = None
+
+    @property
+    def ok(self):
+        return self.status is OutcomeStatus.PASSED
+
+    def report(self):
+        return dict(status=self.status.value, ok=self.ok, detail=self.detail,
+                    seconds=self.seconds, coverage=self.coverage)
 
 
 class Driver(NamedTuple):
@@ -144,10 +165,10 @@ def run_test(path, defines=(), timeout=TIMEOUT):
     if result.compile_output.strip():
         print(f'{path}: compiler diagnostics:\n{result.compile_output}', file=sys.stderr)
     if result.returncode == 0:
-        return Outcome(True, result.compile_output, result.seconds)
+        return Outcome(OutcomeStatus.PASSED, result.compile_output, result.seconds)
     if result.returncode is None:
-        return Outcome(False, f'timed out after {timeout} s\n' + _tail(result.output), result.seconds)
-    return Outcome(False, result.output.strip(), result.seconds)
+        return Outcome(OutcomeStatus.FAILED, f'timed out after {timeout} s\n' + _tail(result.output), result.seconds)
+    return Outcome(OutcomeStatus.FAILED, result.output.strip(), result.seconds)
 
 
 def build_and_run(path, flags, timeout):
@@ -243,16 +264,16 @@ def parse_driver(output, stems):
         if m and m[2] == current and current in outcomes:
             seconds = int(m[3]) / 1e9
             if m[1] == 'PASS':
-                outcomes[current] = Outcome(True, '', seconds)
+                outcomes[current] = Outcome(OutcomeStatus.PASSED, '', seconds)
             else:
-                outcomes[current] = Outcome(False, '\n'.join(lines + [m[4]]), seconds)
+                outcomes[current] = Outcome(OutcomeStatus.FAILED, '\n'.join(lines + [m[4]]), seconds)
                 failed = current
             current = None
         elif current is not None:
             lines.append(line)
         elif failed is not None:
             o = outcomes[failed]
-            outcomes[failed] = Outcome(False, o.detail + '\n' + line, o.seconds)
+            outcomes[failed] = Outcome(OutcomeStatus.FAILED, o.detail + '\n' + line, o.seconds)
     stopped = current if current in outcomes else None
     return outcomes, stopped, started, '\n'.join(lines) if stopped else ''
 
@@ -284,22 +305,22 @@ def settle(driver, result, root=ROOT):
         if getattr(result, 'compiled', False):
             why = 'timed out before its first test' if result.returncode is None else f'exited with status {result.returncode} before its first test'
             reason = f'the compiled driver {driver.name} {why}:\n' + _tail(result.output)
-            return {label: Outcome(False, reason, 0.0) for label, _ in members}, [], [], None
+            return {label: Outcome(OutcomeStatus.FAILED, reason, 0.0) for label, _ in members}, [], [], None
         if result.returncode is None:
             reason = f'timed out compiling the driver {driver.name}\n' + _tail(result.output)
-            return {label: Outcome(False, reason, 0.0) for label, _ in members}, [], [], None
+            return {label: Outcome(OutcomeStatus.FAILED, reason, 0.0) for label, _ in members}, [], [], None
         # A compile error in an unselected test still prevents this shared build.
         alone = named_tests(result.output, members)
         if alone:
             return {}, [m for m in members if m not in alone], alone, None
         reason = f'the driver {driver.name} did not compile, and its errors name none of its tests:\n' + _tail(result.output)
-        return {label: Outcome(False, reason, 0.0) for label, _ in members}, [], [], None
+        return {label: Outcome(OutcomeStatus.FAILED, reason, 0.0) for label, _ in members}, [], [], None
     for stem, outcome in outcomes.items():
         if outcome is not None:
             settled[by_stem[stem][0]] = outcome
     if stopped is not None:
         why = 'timed out' if result.returncode is None else f'the driver stopped with status {result.returncode}'
-        settled[by_stem[stopped][0]] = Outcome(False, (stopped_lines + '\n' + why).strip(), 0.0)
+        settled[by_stem[stopped][0]] = Outcome(OutcomeStatus.FAILED, (stopped_lines + '\n' + why).strip(), 0.0)
     again = [by_stem[s] for s, o in outcomes.items() if o is None and s != stopped]
     failure = None
     if not again and stopped is None and result.returncode != 0:
@@ -311,34 +332,34 @@ def run_compile(path, timeout=TIMEOUT):
     """Run a program that must compile and print exactly its `# output:` line."""
     expected = _first_line(path, '# output:')
     if expected is None:
-        return Outcome(False, 'first line is not "# output: ..."', 0.0)
+        return Outcome(OutcomeStatus.FAILED, 'first line is not "# output: ..."', 0.0)
     result = build_and_run(path, ['-I', BUILD], timeout)
     printed = result.output.strip()
     if not result.compiled:
-        return Outcome(False, 'compilation failed:\n' + printed, result.seconds)
+        return Outcome(OutcomeStatus.FAILED, 'compilation failed:\n' + printed, result.seconds)
     if result.compile_output.strip():
         print(f'{path}: compiler diagnostics:\n{result.compile_output}', file=sys.stderr)
     if result.returncode != 0:
-        return Outcome(False, printed if result.returncode is not None else f'timed out after {timeout} s', result.seconds)
+        return Outcome(OutcomeStatus.FAILED, printed if result.returncode is not None else f'timed out after {timeout} s', result.seconds)
     if printed != expected:
-        return Outcome(False, f'printed {printed!r}, expected {expected!r}', result.seconds)
-    return Outcome(True, result.compile_output, result.seconds)
+        return Outcome(OutcomeStatus.FAILED, f'printed {printed!r}, expected {expected!r}', result.seconds)
+    return Outcome(OutcomeStatus.PASSED, result.compile_output, result.seconds)
 
 
 def run_compile_fail(path, timeout=TIMEOUT):
     """Compile a program that must fail with an error containing its `# expect:` line."""
     expected = _first_line(path, '# expect:')
     if expected is None:
-        return Outcome(False, 'first line is not "# expect: ..."', 0.0)
+        return Outcome(OutcomeStatus.FAILED, 'first line is not "# expect: ..."', 0.0)
     with tempfile.TemporaryDirectory(prefix='judgment_core-compile-fail-') as temp:
         result = run(_mojo('build', '-I', BUILD, '-I', 'tests', str(path), '-o', str(Path(temp) / 'program')), timeout)
     if result.returncode is None:
-        return Outcome(False, f'timed out compiling after {timeout} s\n' + _tail(result.output), result.seconds)
+        return Outcome(OutcomeStatus.FAILED, f'timed out compiling after {timeout} s\n' + _tail(result.output), result.seconds)
     if result.returncode == 0:
-        return Outcome(False, 'compiled, but must not', result.seconds)
+        return Outcome(OutcomeStatus.FAILED, 'compiled, but must not', result.seconds)
     if expected not in result.output:
-        return Outcome(False, f'error does not contain {expected!r}:\n{result.output.strip()}', result.seconds)
-    return Outcome(True, '', result.seconds)
+        return Outcome(OutcomeStatus.FAILED, f'error does not contain {expected!r}:\n{result.output.strip()}', result.seconds)
+    return Outcome(OutcomeStatus.PASSED, '', result.seconds)
 
 
 def tests_of(variant):
@@ -371,9 +392,21 @@ def others_of(variant):
 
 
 def run_python(path, timeout=TIMEOUT):
-    """Run the original reference and native-support contracts from the repository root."""
-    result = run([sys.executable, str(path)], timeout)
-    return Outcome(result.returncode == 0, result.output, result.seconds)
+    """Run unittest contracts with private coverage metadata and the usual process deadline."""
+    with tempfile.TemporaryDirectory(prefix='judgment-python-contract-') as directory:
+        report = Path(directory) / 'result.json'
+        result = run([sys.executable, str(ROOT / 'scripts/python_contract.py'), str(path), str(report)], timeout)
+        if result.returncode is None:
+            return Outcome(OutcomeStatus.FAILED, f'timed out after {timeout} s\n' + result.output, result.seconds)
+        try:
+            coverage = json.loads(report.read_text())
+            status = OutcomeStatus(classify_python(coverage))
+        except (OSError, ValueError, TypeError) as error:
+            return Outcome(OutcomeStatus.FAILED, f'Python contract report unavailable or invalid: {error}\n' +
+                           result.output, result.seconds)
+        if result.returncode != 0:
+            status = OutcomeStatus.FAILED
+        return Outcome(status, result.output, result.seconds, coverage)
 
 
 def drivers_of(tests):
@@ -443,7 +476,9 @@ def write_report(path, data):
 
 def show_outcome(label, outcome):
     """Print a settled test immediately, including its failure diagnostics."""
-    print(('PASS ' if outcome.ok else 'FAIL ') + label, flush=True)
+    labels = {OutcomeStatus.PASSED: 'PASS', OutcomeStatus.FAILED: 'FAIL',
+              OutcomeStatus.SKIPPED: 'SKIP', OutcomeStatus.INCOMPLETE: 'INCOMPLETE'}
+    print(labels[outcome.status] + ' ' + label, flush=True)
     if not outcome.ok:
         print('\n'.join('    ' + line for line in shown(outcome.detail)), flush=True)
 
@@ -760,6 +795,22 @@ def main(argv=None):
     write_report(args.report, report)
     setup_start = time.monotonic()
     try:
+        labels = [label for kind, item in units for label in unit_labels(kind, item)]
+        if not labels:
+            report.update(incomplete_reason='the selection contains no checks',
+                          setup_seconds=time.monotonic() - setup_start)
+            write_report(args.report, report)
+            print('INCOMPLETE: the selection contains no checks; nothing was built or run.')
+            return 1
+        issues = fixture_issues(labels, ROOT)
+        if issues:
+            report.update(status='blocked', preflight_issues=issues, not_run=sorted(labels),
+                          setup_seconds=time.monotonic() - setup_start)
+            write_report(args.report, report)
+            print('BLOCKED: required Store fixtures are incomplete; no selected checks were built or run.')
+            for issue in issues:
+                print(f"    {issue['path']}: {issue['reason']}\n    {issue['remedy']}")
+            return 1
         if not args.no_build:
             build(ROOT / BUILD, with_store=args.with_store, with_nat=args.with_nat, with_search=args.with_search)
         required = build_packages(with_store=args.with_store, with_nat=args.with_nat, with_search=args.with_search)
@@ -779,11 +830,16 @@ def main(argv=None):
     start = time.monotonic()
 
     def publish_progress(status='incomplete'):
+        counts = {state.value: sum(o.status is state for o in results.values()) for state in OutcomeStatus}
+        counts[OutcomeStatus.INCOMPLETE.value] += len(set(labels) - results.keys())
         report.update(status=status,
-                      passed=status == 'complete' and not failures and all(o.ok for o in results.values()),
+                      passed=status == 'complete' and not failures and bool(labels) and results.keys() == set(labels)
+                      and all(o.ok for o in results.values()),
                       setup_seconds=setup_seconds, test_seconds=time.monotonic() - start,
                       units=sorted(measurements, key=lambda m: (m['kind'], m['name'])),
-                      results={label: value._asdict() for label, value in sorted(results.items())},
+                      counts=counts,
+                      unreported=sorted(set(labels) - results.keys()),
+                      results={label: value.report() for label, value in sorted(results.items())},
                       driver_failures=[dict(name=name, detail=detail) for name, detail in failures])
         write_report(args.report, report)
 
@@ -834,11 +890,14 @@ def main(argv=None):
         TIMES.write_text(json.dumps({**times, **recorded}, indent=1, sort_keys=True) + '\n')
     except OSError:
         pass
-    failed = sum(not outcome.ok for outcome in results.values()) + len(failures)
+    counts = {state: sum(o.status is state for o in results.values()) for state in OutcomeStatus}
     seconds = time.monotonic() - start
-    publish_progress('complete')
-    print(f'{len(results) + len(failures) - failed} passed, {failed} failed ({seconds:.0f} s)')
-    return 1 if failed else 0
+    missing = set(labels) - results.keys()
+    counts[OutcomeStatus.INCOMPLETE] += len(missing)
+    publish_progress('incomplete' if missing else 'complete')
+    print(f"{counts[OutcomeStatus.PASSED]} passed, {counts[OutcomeStatus.FAILED] + len(failures)} failed, "
+          f"{counts[OutcomeStatus.SKIPPED]} skipped, {counts[OutcomeStatus.INCOMPLETE]} incomplete ({seconds:.0f} s)")
+    return 0 if report['passed'] else 1
 
 
 def unit_labels(kind, item):

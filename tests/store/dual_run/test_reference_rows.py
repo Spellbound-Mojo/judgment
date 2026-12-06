@@ -24,11 +24,11 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 BINARY = ROOT / 'build' / 'reference_rows'
 SOURCE = ROOT / 'bench' / 'reference_rows.mojo'
-TABLE = ROOT / 'tests' / 'store' / 'dual_run' / 'table.tsv'
 PINNED = ROOT / 'tests' / 'store' / 'dual_run' / 'reference_unsupported.tsv'
 HEADER = ('article', 'rule', 'reason', 'count')
 sys.path.insert(0, str(ROOT / 'scripts'))
 from commands import cpu_jobs
+from store import fixtures
 
 
 class ArticleResult(NamedTuple):
@@ -44,16 +44,13 @@ class ArticleResult(NamedTuple):
 
 
 def accepted_articles():
-    """The articles convert-dag accepts under the classical profile in the pinned dual-run table, present here."""
-    out = []
-    for line in TABLE.read_text().splitlines()[1:]:
-        f = line.split('\t')
-        if len(f) >= 4 and f[1] == 'classical' and f[3] == 'accept' and (ROOT / f[0]).exists():
-            out.append(f[0])
-    return sorted(out)
+    """Require the entire pinned corpus, including direct script invocation."""
+    fixtures.require([str(Path(__file__).relative_to(ROOT))], ROOT)
+    return fixtures.accepted_articles(ROOT)
 
 
 def build():
+    fixtures.require([str(Path(__file__).relative_to(ROOT))], ROOT)
     # A binary older than its source or than any package it links is rebuilt (as test_br_rows's).
     inputs = [SOURCE, *(p for p in (ROOT / 'build').glob('*.mojoc') if p.exists())]
     if BINARY.exists() and all(BINARY.stat().st_mtime >= p.stat().st_mtime for p in inputs):

@@ -17,7 +17,7 @@ from packages import GRAPH, ROOT
 from commands import Result
 import suite
 import programs
-from suite import Driver, Outcome, drivers_of, parse_driver, settle
+from suite import Driver, Outcome, OutcomeStatus, drivers_of, parse_driver, settle
 
 
 def driver(*stems, directory='tests/judgment_core'):
@@ -59,7 +59,7 @@ class ParseDriverTests(unittest.TestCase):
         outcomes, stopped, started, _ = parse_driver(output, ['a', 'b', 'c'])
         self.assertTrue(started)
         self.assertIsNone(stopped)
-        self.assertEqual(outcomes['a'], Outcome(True, '', 2.0))
+        self.assertEqual(outcomes['a'], Outcome(OutcomeStatus.PASSED, '', 2.0))
         self.assertFalse(outcomes['b'].ok)
         self.assertEqual(outcomes['b'].detail.splitlines(), ['FAIL b: wrong', 'Error: 1 of 3 checks failed', 'a later line of the failure'])
         self.assertTrue(outcomes['c'].ok)
@@ -271,7 +271,7 @@ class PlanningTests(unittest.TestCase):
                 self.assertEqual(measured['compilation_seconds'], compile_seconds)
                 self.assertEqual(measured['execution_seconds'], run_seconds)
                 self.assertEqual(measured['reused_executable'], reused)
-        measured = suite.measured_unit('other', ('contract', None, None), Outcome(True, '', 4.0))
+        measured = suite.measured_unit('other', ('contract', None, None), Outcome(OutcomeStatus.PASSED, '', 4.0))
         self.assertNotIn('compilation_seconds', measured)  # This stage split is not measured.
 
     def test_failed_run_writes_a_failed_report(self):
@@ -329,7 +329,7 @@ class PlanningTests(unittest.TestCase):
                         visible.set()
 
                 def finish_first(*_):
-                    return Outcome(interrupted, '' if interrupted else 'early refusal', 1.0)
+                    return Outcome(OutcomeStatus.PASSED if interrupted else OutcomeStatus.FAILED, '' if interrupted else 'early refusal', 1.0)
 
                 def finish_second(*_):
                     self.assertTrue(visible.wait(5), 'first result was not published while second was pending')
@@ -340,7 +340,7 @@ class PlanningTests(unittest.TestCase):
                     self.assertIn(('PASS ' if interrupted else 'FAIL ') + first, output.getvalue())
                     if interrupted:
                         raise RuntimeError('runner interrupted after a completed test')
-                    return Outcome(True, '', 2.0)
+                    return Outcome(OutcomeStatus.PASSED, '', 2.0)
 
                 with patch.object(suite, 'BUILD', 'build'), patch.object(suite, 'TIMES', Path(directory) / 'times.json'), \
                         patch.object(suite, 'tests_of', return_value=[]), \

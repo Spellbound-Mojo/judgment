@@ -1,0 +1,42 @@
+{
+  "programs": {
+    "tests/store/judgment_store/test_br_expand.mojo": [
+      ".cache/opentheory/axiom-choice-1.8/axiom-choice.art",
+      ".cache/opentheory/axiom-extensionality-1.9/axiom-extensionality.art",
+      ".cache/opentheory/bool-class-1.26/bool-class.art",
+      ".cache/opentheory/bool-def-1.11/bool-def.art",
+      ".cache/opentheory/bool-ext-1.12/bool-ext.art",
+      ".cache/opentheory/bool-int-1.18/bool-int.art"
+    ],
+    "tests/store/judgment_store/test_convert_dag.mojo": [
+      ".cache/opentheory/bool-def-1.11/bool-def.art",
+      ".cache/opentheory/bool-int-1.18/bool-int.art"
+    ],
+    "tests/store/judgment_store/test_library_recheck_dag.mojo": [
+      ".cache/opentheory/bool-def-1.11/bool-def.art",
+      ".cache/opentheory/bool-int-1.18/bool-int.art"
+    ],
+    "tests/store/judgment_store/test_st9_import_statements.mojo": [
+      ".cache/opentheory/bool-def-1.11/bool-def.art",
+      ".cache/opentheory/bool-int-1.18/bool-int.art"
+    ],
+    "tests/store/judgment_store/test_st9_library.mojo": [
+      ".cache/opentheory/bool-def-1.11/bool-def.art",
+      ".cache/opentheory/bool-int-1.18/bool-int.art"
+    ],
+    "tests/store/judgment_store/test_statement_resolution.mojo": [
+      ".cache/opentheory/bool-def-1.11/bool-def.art",
+      ".cache/opentheory/bool-int-1.18/bool-int.art"
+    ],
+    "tests/store/judgment_store/test_theorem_library.mojo": [
+      ".cache/opentheory/bool-int-1.18/bool-int.art"
+    ],
+    "tests/store/st9_import/test_st9_import.py": [
+      ".cache/opentheory/bool-int-1.18/bool-int.art"
+    ]
+  },
+  "classical_corpus": [
+    "tests/store/dual_run/test_br_rows.py",
+    "tests/store/dual_run/test_reference_rows.py"
+  ]
+}

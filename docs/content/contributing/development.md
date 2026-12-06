@@ -41,6 +41,29 @@ and the complete gate for each affected component. For search changes use
 `pixi run docs-test --with-search --only docs/examples/search/ --output .cache/search-docs`.
 The output directory must be fresh. The ordinary system gate is `pixi run test`.
 
+For a Store run, fetch its pinned inputs explicitly with
+`python scripts/store/fetch_opentheory.py`, then run
+`python scripts/suite.py --with-store --report .cache/store-suite.json tests/store/`.
+The direct suite command checks the selected programs' required fixtures before
+building packages or starting the compiler. It checks archive hashes and compares
+extracted articles with the authenticated archive members. Missing or corrupt
+inputs produce a nonzero exit and a `blocked` report with affected checks and
+repair instructions. Path filters and shards check only their own requirements;
+`--plan` remains an inventory operation. The reference scripts also require the
+complete accepted corpus from `table.tsv` when invoked directly.
+
+Suite reports distinguish `passed`, `failed`, `skipped` and `incomplete` program
+outcomes. Python contracts report unittest counts and skip reasons as structured
+data. Skips, expected failures, empty discovery and empty shards do not qualify
+as passes. A report's `complete` status means execution finished; `passed: true`
+requires a passing outcome for every selected check. Reports are published
+atomically during execution, so an interrupted run retains settled outcomes
+without becoming a passing report.
+
+The early fixture check applies to the direct suite entry point. `pixi run
+test-all` also runs its declared fixture-download and documentation-build
+dependencies before entering the suite.
+
 The pinned skill's examples can be checked with the activated compiler using
 `python .agents/skills/mojo-fp-development/scripts/check_examples.py --fp-root PATH`,
 where PATH is a clean FP checkout at the pinned commit with its nightly

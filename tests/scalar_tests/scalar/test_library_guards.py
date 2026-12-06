@@ -11,6 +11,7 @@ from fractions import Fraction as Q
 from itertools import product
 from pathlib import Path
 import re
+import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -270,5 +271,10 @@ def main():
     print(f'{len(rows)} actual library statements; {checked} guard-atom counterexamples checked')
 
 
+class LibraryGuardsTests(unittest.TestCase):
+    def test_each_guard_atom_has_a_counterexample(self):
+        main()
+
+
 if __name__ == '__main__':
-    main()
+    unittest.main()

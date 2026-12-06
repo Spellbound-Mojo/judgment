@@ -33,6 +33,35 @@ def download(url, attempts=6):
             time.sleep(2 ** attempt)
 
 
+def archive_files(package, data):
+    """Authenticate and safely decode one bounded pinned archive."""
+    name = package['name']
+    if len(data) > MAX_ARCHIVE or hashlib.sha256(data).hexdigest() != package['sha256']:
+        raise ValueError(f'{name}: archive size or SHA-256 mismatch')
+    files = {}
+    total = 0
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tar:
+        for i, member in enumerate(tar):
+            if i >= 256:
+                raise ValueError(f'{name}: too many archive entries')
+            path = PurePosixPath(member.name)
+            if path.is_absolute() or '..' in path.parts or member.issym() or member.islnk():
+                raise ValueError(f'{name}: unsafe archive member')
+            if not member.isfile():
+                continue
+            total += member.size
+            if member.size > MAX_MEMBER or total > MAX_TOTAL:
+                raise ValueError(f'{name}: expanded archive exceeds limits')
+            if path.name in files:
+                raise ValueError(f'{name}: duplicate archive basename')
+            stream = tar.extractfile(member)
+            body = stream.read(MAX_MEMBER + 1)
+            if len(body) != member.size:
+                raise ValueError(f'{name}: truncated member')
+            files[path.name] = body
+    return files
+
+
 def fetch():
     manifest = json.loads(MANIFEST.read_text())
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -44,29 +73,7 @@ def fetch():
                 data = cached.read(MAX_ARCHIVE + 1)
         else:
             data = download(f"{manifest['server']}/{name}/{name}.tgz")
-        if len(data) > MAX_ARCHIVE or hashlib.sha256(data).hexdigest() != package['sha256']:
-            raise ValueError(f'{name}: archive size or SHA-256 mismatch')
-        files = {}
-        total = 0
-        with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tar:
-            for i, member in enumerate(tar):
-                if i >= 256:
-                    raise ValueError(f'{name}: too many archive entries')
-                path = PurePosixPath(member.name)
-                if path.is_absolute() or '..' in path.parts or member.issym() or member.islnk():
-                    raise ValueError(f'{name}: unsafe archive member')
-                if not member.isfile():
-                    continue
-                total += member.size
-                if member.size > MAX_MEMBER or total > MAX_TOTAL:
-                    raise ValueError(f'{name}: expanded archive exceeds limits')
-                if path.name in files:
-                    raise ValueError(f'{name}: duplicate archive basename')
-                stream = tar.extractfile(member)
-                body = stream.read(MAX_MEMBER + 1)
-                if len(body) != member.size:
-                    raise ValueError(f'{name}: truncated member')
-                files[path.name] = body
+        files = archive_files(package, data)
         archive.write_bytes(data)
         folder = CACHE / name
         folder.mkdir(exist_ok=True)

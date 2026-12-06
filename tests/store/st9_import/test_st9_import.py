@@ -13,6 +13,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 BINARY = ROOT / 'build' / 'st9_import'
@@ -39,10 +40,12 @@ def lines(out, tag):
     return [l.split() for l in out.splitlines() if l.startswith(tag + ' ')]
 
 
-@unittest.skipUnless(BOOL_INT.exists(), 'bool-int is not in .cache/opentheory')
 class St9ImportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        from store import fixtures
+        fixtures.require([str(Path(__file__).relative_to(ROOT))], ROOT)
         error = build()
         if error:
             raise AssertionError(error)

@@ -37,11 +37,10 @@ from ._ws_rows import TypeExpr, _same
 from ._ws_replay import _ensure_authored
 from ._ws_transactions import _fork_copy_cost
 from ._ws_handles import (
-    Definition, Expr, Fact, Frame, Step, _dag_arith_profile, _dag_convertible, dag_arrow, dag_exists, forall, dag_iff,
+    Definition, Expr, Fact, Frame, Step, _dag_convertible, dag_arrow, dag_exists, forall, dag_iff,
     implies, dag_lambda, _own,
 )
 from .ws_session import Session
-from ._dag_arithmetic import Arithmetic
 from ._authored_format import format_type
 from ._dag_proof_state import (
     _GOAL_DISCARDED, _DagApplyStep, _DagEntry, _DagGoalState, _DagProofState, _fix_variable, _goal_paths, _in_scope,
@@ -2067,35 +2066,98 @@ def _application_mismatch(proof: ArcPointer[_DagProofState], goal: Int, theorem:
     return False
 
 
+# Each operand carries exactly one resolution state. A numeral acquires its
+# type only from its expression partner; rational data remains unsupported.
+# Preserve the resolver's established native LibError boundary (LG6), with
+# ordinary no-match carried by _OperandMissing. A second Result channel would
+# require adapters around the raising session operations and fold. The
+# resolution-order tests pin diagnostics, pruning work and atomic rollback.
 @fieldwise_init
-struct _DataValue(Copyable):
-    # A resolved operand: an expression, an integer numeral, or a rational numeral waiting for a partner's type.
-    var expr: Optional[Expr]
-    var numeral: Optional[Int]
-    var denominator: Int
-
-    def __init__(out self, expr: Optional[Expr], numeral: Optional[Int]):
-        self.expr = expr
-        self.numeral = numeral
-        self.denominator = 1
+struct _OperandExpr(Movable):
+    var value: Expr
 
 
-def _data_numeric(value: _DataValue, partner: Expr) raises LibError -> Expr:
-    if value.expr:
-        return value.expr.value()
-    if value.denominator != 1:
-        var profile = _dag_arith_profile(partner._state, partner._row)
-        var arith = Arithmetic(partner._state, TypeExpr(partner._state, partner._state[].epoch, profile.kind))
-        return arith.rational(value.numeral.value(), value.denominator)
-    return partner._number(value.numeral.value())
+@fieldwise_init
+struct _OperandInteger(Movable):
+    var value: Int
 
 
-def _data_infix(symbol: String, left: _DataValue, right: _DataValue) raises LibError -> Expr:
-    if not left.expr and not right.expr:
-        raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
-    var partner = left.expr.value() if left.expr else right.expr.value()
-    var a = _data_numeric(left, partner)
-    var b = _data_numeric(right, partner)
+@fieldwise_init
+struct _OperandMissing(Movable):
+    pass
+
+
+struct _DataValueForm(Data):
+    comptime Layer[R: Value] = Cases[_OperandExpr, _OperandInteger, _OperandMissing]
+
+
+comptime _DataValue = Choice[_DataValueForm]
+
+
+@fieldwise_init
+struct _Resolving(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _ResolutionStopped(ImplicitlyCopyable):
+    pass
+
+
+struct _ResolutionPhaseForm(Data):
+    comptime Layer[R: Value] = Cases[_Resolving, _ResolutionStopped]
+
+
+comptime _ResolutionPhase = Choice[_ResolutionPhaseForm]
+
+
+def _resolving(value: _Resolving) -> Bool:
+    return True
+
+
+def _resolution_stopped(value: _ResolutionStopped) -> Bool:
+    return False
+
+
+def _is_resolving(phase: _ResolutionPhase) -> Bool:
+    return _match(phase, _resolving, _resolution_stopped)
+
+
+def _require_expression[o: ImmOrigin](value: _OperandExpr, message: StringSlice[o]) raises LibError -> Optional[Expr]:
+    return value.value
+
+
+def _require_integer[o: ImmOrigin](value: _OperandInteger, message: StringSlice[o]) raises LibError -> Optional[Expr]:
+    raise LibError(LibErrorKind.SHAPE, String(message))
+
+
+def _require_missing[o: ImmOrigin](value: _OperandMissing, message: StringSlice[o]) raises LibError -> Optional[Expr]:
+    return None
+
+
+def _data_require_expr(value: _DataValue, message: StringSlice) raises LibError -> Optional[Expr]:
+    # Borrow the diagnostic's bytes; only a rejected numeral materializes it.
+    return _match(value, _require_expression[message.origin], _require_integer[message.origin],
+                  _require_missing[message.origin], context=message)
+
+
+def _numeric_expression(value: _OperandExpr, partner: Expr) raises LibError -> Optional[Expr]:
+    return value.value
+
+
+def _numeric_integer(value: _OperandInteger, partner: Expr) raises LibError -> Optional[Expr]:
+    return partner._number(value.value)
+
+
+def _numeric_missing(value: _OperandMissing, partner: Expr) raises LibError -> Optional[Expr]:
+    return None
+
+
+def _data_numeric(value: _DataValue, partner: Expr) raises LibError -> Optional[Expr]:
+    return _match(value, _numeric_expression, _numeric_integer, _numeric_missing, context=partner)
+
+
+def _infix_operands(symbol: String, a: Expr, b: Expr) raises LibError -> Expr:
     if symbol == "=":
         return a == b
     if symbol == "∧":
@@ -2113,6 +2175,32 @@ def _data_infix(symbol: String, left: _DataValue, right: _DataValue) raises LibE
     if symbol == "-":
         return a - b
     raise LibError(LibErrorKind.SHAPE, "a data program uses an unknown infix symbol")
+
+
+def _infix_expression(value: _OperandExpr, other: _DataValue) raises LibError -> Optional[Expr]:
+    # This operand supplies the partner's type without materializing it yet.
+    return value.value
+
+
+def _infix_integer(value: _OperandInteger, other: _DataValue) raises LibError -> Optional[Expr]:
+    return _data_require_expr(other, "a numeral in a data program needs an operand of known type")
+
+
+def _infix_missing(value: _OperandMissing, other: _DataValue) raises LibError -> Optional[Expr]:
+    return None
+
+
+def _data_infix(symbol: String, left: _DataValue, right: _DataValue) raises LibError -> _DataValue:
+    var partner = _match(left, _infix_expression, _infix_integer, _infix_missing, context=right)
+    if not partner:
+        return _DataValue(_OperandMissing())
+    var a = _data_numeric(left, partner.value())
+    if not a:
+        return _DataValue(_OperandMissing())
+    var b = _data_numeric(right, partner.value())
+    if not b:
+        return _DataValue(_OperandMissing())
+    return _DataValue(_OperandExpr(_infix_operands(symbol, a.value(), b.value())))
 
 
 def _param_named(proof: ArcPointer[_DagProofState], name: String) raises LibError -> Optional[TypeExpr]:
@@ -2142,24 +2230,24 @@ struct _DataTypeResolver(FoldHandler, Movable):
     var state: ArcPointer[_DagState]
     var d: Session
     var goal: Int
-    var missing: Bool
+    var phase: _ResolutionPhase
 
     def __init__(out self, proof: ArcPointer[_DagProofState], goal: Int):
         self.proof = proof.copy()
         self.state = proof[].session.copy()
         self.d = proof[]._session()
         self.goal = goal
-        self.missing = False
+        self.phase = _ResolutionPhase(_Resolving())
 
     @always_inline
     def enter[C: Value](mut self, ref payload: C) raises LibError -> Optional[Optional[TypeExpr]]:
-        if self.missing:
+        if not _is_resolving(self.phase):
             return Optional(Optional[TypeExpr](None))
         self.state[].fmt_charge(1)
         return None
 
     def fold[C: Value](mut self, ref payload: C, children: Span[Optional[TypeExpr], _]) raises LibError -> Optional[TypeExpr]:
-        if self.missing:
+        if not _is_resolving(self.phase):
             return None
         comptime if C == _TypeProp:
             return Optional(self.d.prop_type())
@@ -2185,7 +2273,7 @@ struct _DataTypeResolver(FoldHandler, Movable):
             if variable:
                 raise LibError(LibErrorKind.SHAPE, "a data program uses a variable's name as a type")
             if not self.proof[]._declared(name):
-                self.missing = True
+                self.phase = _ResolutionPhase(_ResolutionStopped())
                 return None
             try:
                 return Optional(self.d.import_type(name))
@@ -2203,7 +2291,7 @@ struct _DataTypeResolver(FoldHandler, Movable):
                     raise error^
             if other:
                 raise LibError(LibErrorKind.SHAPE, "a type name in a data program names something else")
-            self.missing = True
+            self.phase = _ResolutionPhase(_ResolutionStopped())
             return None
 
 
@@ -2249,7 +2337,7 @@ struct _DataExprResolver(FoldHandler, Movable):
     var goal: Int
     var scope: List[Tuple[String, Expr]]
     var binder_frame: Frame
-    var missing: Bool
+    var phase: _ResolutionPhase
 
     def __init__(out self, proof: ArcPointer[_DagProofState], goal: Int):
         self.proof = proof.copy()
@@ -2258,18 +2346,23 @@ struct _DataExprResolver(FoldHandler, Movable):
         self.goal = goal
         self.scope = List[Tuple[String, Expr]]()
         self.binder_frame = proof[].goals[goal].frame
-        self.missing = False
+        self.phase = _ResolutionPhase(_Resolving())
+
+    def _stop(mut self) -> _DataValue:
+        # Keep traversal pruning explicit: a missing name suppresses later
+        # siblings before their charges or diagnostics (G1, G9, LG6).
+        self.phase = _ResolutionPhase(_ResolutionStopped())
+        return _DataValue(_OperandMissing())
 
     def enter[C: Value](mut self, ref payload: C) raises LibError -> Optional[_DataValue]:
-        if self.missing:
-            return Optional(_DataValue(None, None))
+        if not _is_resolving(self.phase):
+            return Optional(_DataValue(_OperandMissing()))
         self.state[].fmt_charge(1)
         comptime if C == _ExprBinder:
             ref b = rebind[_ExprBinder](payload)
             var kind = _data_type(self.proof, self.goal, TypeData(shared=b.type))
             if not kind:
-                self.missing = True
-                return Optional(_DataValue(None, None))
+                return Optional(self._stop())
             self.state[].fmt_charge(UInt64(b.variable.byte_length()) + 1)
             if b.variable.byte_length() == 0:
                 raise LibError(LibErrorKind.SHAPE, "a bound variable in a data program has a name")
@@ -2282,10 +2375,10 @@ struct _DataExprResolver(FoldHandler, Movable):
         return None
 
     def fold[C: Value](mut self, ref payload: C, children: Span[_DataValue, _]) raises LibError -> _DataValue:
-        if self.missing:
+        if not _is_resolving(self.phase):
             comptime if C == _ExprBinder:
                 _ = self.scope.pop()
-            return _DataValue(None, None)
+            return _DataValue(_OperandMissing())
         comptime if C == _ExprName:
             ref name = rebind[_ExprName](payload).name
             self.state[].fmt_charge(UInt64(name.byte_length()) + 1)
@@ -2295,17 +2388,16 @@ struct _DataExprResolver(FoldHandler, Movable):
                 if self.scope[i][0] == name:
                     bound = i
             if bound >= 0:
-                return _DataValue(self.scope[bound][1], None)
+                return _DataValue(_OperandExpr(self.scope[bound][1]))
             if _param_named(self.proof, name):
                 raise LibError(LibErrorKind.SHAPE, "a data program uses a type parameter's name as an expression")
             var local = _variable_named(self.proof, self.goal, name)
             if local:
-                return _DataValue(local.value(), None)
+                return _DataValue(_OperandExpr(local.value()))
             if not self.proof[]._declared(name):
-                self.missing = True
-                return _DataValue(None, None)
+                return self._stop()
             try:
-                return _DataValue(self.d.import_symbol(name), None)
+                return _DataValue(_OperandExpr(self.d.import_symbol(name)))
             except error:
                 if error.kind == LibErrorKind.UNSUPPORTED:
                     raise LibError(LibErrorKind.UNSUPPORTED,
@@ -2322,46 +2414,45 @@ struct _DataExprResolver(FoldHandler, Movable):
                 other = error.kind == LibErrorKind.KERNEL
             if other:
                 raise LibError(LibErrorKind.SHAPE, "a name in a data program names something other than a constant")
-            self.missing = True
-            return _DataValue(None, None)
+            return self._stop()
         elif C == _ExprInt:
-            return _DataValue(None, rebind[_ExprInt](payload).value)
+            return _DataValue(_OperandInteger(rebind[_ExprInt](payload).value))
         elif C == _ExprRational:
             raise LibError(LibErrorKind.UNSUPPORTED, "rational numerals in data programs are not supported yet")
         elif C == _ExprApp:
             self.state[].fmt_charge(1)
             var args = List[Expr](capacity=len(children) - 1)
             for i in range(1, len(children)):
-                ref value = children[i]
-                if not value.expr:
-                    raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
-                args.append(value.expr.value())
-            ref function = children[0]
-            if not function.expr:
-                raise LibError(LibErrorKind.SHAPE, "a numeral is not a function")
+                var value = _data_require_expr(children[i], "a numeral in a data program needs an operand of known type")
+                if not value:
+                    return self._stop()
+                args.append(value.value())
+            var function = _data_require_expr(children[0], "a numeral is not a function")
+            if not function:
+                return self._stop()
             self.state[].fmt_charge(UInt64(len(args)) + 1)
-            return _DataValue(function.expr.value().apply(args), None)
+            return _DataValue(_OperandExpr(function.value().apply(args)))
         elif C == _ExprInfix:
             self.state[].fmt_charge(1)
-            return _DataValue(_data_infix(rebind[_ExprInfix](payload).symbol, children[0], children[1]), None)
+            return _data_infix(rebind[_ExprInfix](payload).symbol, children[0], children[1])
         elif C == _ExprPrefix:
             self.state[].fmt_charge(1)
-            ref operand = children[0]
-            if not operand.expr:
-                raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
+            var operand = _data_require_expr(children[0], "a numeral in a data program needs an operand of known type")
+            if not operand:
+                return self._stop()
             ref sym = rebind[_ExprPrefix](payload).symbol
             if sym == "¬":
-                return _DataValue(~operand.expr.value(), None)
+                return _DataValue(_OperandExpr(~operand.value()))
             if sym == "-":
-                return _DataValue(-operand.expr.value(), None)
+                return _DataValue(_OperandExpr(-operand.value()))
             raise LibError(LibErrorKind.SHAPE, "a data program uses an unknown prefix symbol")
         elif C == _ExprBinder:
             self.state[].fmt_charge(1)
             ref b = rebind[_ExprBinder](payload)
             var entry = self.scope.pop()
-            ref body = children[0]
-            if not body.expr:
-                raise LibError(LibErrorKind.SHAPE, "a binder's body is not a numeral")
+            var body = _data_require_expr(children[0], "a binder's body is not a numeral")
+            if not body:
+                return self._stop()
             var variable = entry[1]
             self.state[].fmt_charge(UInt64(b.variable.byte_length()))
             if _declared(self.d, b.variable):
@@ -2370,21 +2461,21 @@ struct _DataExprResolver(FoldHandler, Movable):
                                "binder name now shadows a global declaration; create a fresh bound_var")
             var bound: Expr
             if b.symbol == "∀":
-                bound = forall(variable, body.expr.value())
+                bound = forall(variable, body.value())
             elif b.symbol == "∃":
-                bound = dag_exists(variable, body.expr.value())
+                bound = dag_exists(variable, body.value())
             else:
-                bound = dag_lambda(variable, body.expr.value())
-            return _DataValue(bound, None)
+                bound = dag_lambda(variable, body.value())
+            return _DataValue(_OperandExpr(bound))
         else:
             self.state[].fmt_charge(1)
-            ref base = children[0]
-            if not base.expr:
-                raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
+            var base = _data_require_expr(children[0], "a numeral in a data program needs an operand of known type")
+            if not base:
+                return self._stop()
             var exp = rebind[_ExprPower](payload).exponent
             if exp < 0:
                 raise LibError(LibErrorKind.SHAPE, "a power's exponent is not negative")
-            return _DataValue(base.expr.value() ** exp, None)
+            return _DataValue(_OperandExpr(base.value() ** exp))
 
 
 def _data_expr(proof: ArcPointer[_DagProofState], goal: Int, data: ExprData) raises LibError -> Optional[Expr]:
@@ -2392,11 +2483,7 @@ def _data_expr(proof: ArcPointer[_DagProofState], goal: Int, data: ExprData) rai
     # fixed on the goal's chain, so its name may repeat the session's variables'.
     var resolver = _DataExprResolver(proof, goal)
     var result = bottom_up_fold_mut(data._node.deref(), resolver)
-    if resolver.missing:
-        return None
-    if not result.expr:
-        raise LibError(LibErrorKind.SHAPE, "a numeral in a data program needs an operand of known type")
-    return result.expr.value()
+    return _data_require_expr(result, "a numeral in a data program needs an operand of known type")
 
 
 def _data_source(proof: ArcPointer[_DagProofState], goal: Int, name: String) raises LibError -> Optional[_ResolvedEvidence]:

@@ -56,11 +56,63 @@ from ._dag_proof_rules import (
 from ._dag_refinement import ProofRecipe, _p_refine_checked
 
 
+# Internal execution outcomes stay distinct from public report statuses.
+@fieldwise_init
+struct _RunReady(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _RunNoMatch(ImplicitlyCopyable):
+    pass
+
+
+struct _RunStatusForm(Data):
+    comptime Layer[R: Value] = Cases[_RunReady, _RunNoMatch]
+
+
+comptime _RunStatus = Choice[_RunStatusForm]
+
+
+def _ready_status(value: _RunReady) -> Bool:
+    return True
+
+
+def _refused_status(value: _RunNoMatch) -> Bool:
+    return False
+
+
+def _can_continue(status: _RunStatus) -> Bool:
+    return _match(status, _ready_status, _refused_status)
+
+
+@fieldwise_init
+struct _StepApplied(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _StepNoMatch(ImplicitlyCopyable):
+    pass
+
+
+@fieldwise_init
+struct _StepSkipped(ImplicitlyCopyable):
+    pass
+
+
+struct _StepOutcomeForm(Data):
+    comptime Layer[R: Value] = Cases[_StepApplied, _StepNoMatch, _StepSkipped]
+
+
+comptime _StepOutcome = Choice[_StepOutcomeForm]
+comptime _APPLIED = _StepOutcome(_StepApplied())
+comptime _NO_MATCH = _StepOutcome(_StepNoMatch())
+comptime _SKIPPED = _StepOutcome(_StepSkipped())
+
+
 # Closed evidence and primitive operands. These values are borrowed when a
 # reusable tactic runs; each case carries all and only its required operands.
-comptime _APPLIED = 0
-comptime _NO_MATCH = 1
-comptime _SKIPPED = 2
 
 @fieldwise_init
 struct _GivenStep(Copyable):
@@ -1179,7 +1231,7 @@ struct _DagRun(Movable):
     var state: ArcPointer[_DagState]
     var active: List[Int]
     var events: List[_DagEvent]
-    var status: Int
+    var status: _RunStatus
     var changes: Int
     var remaining: List[Int]
     var goal: Int
@@ -1192,7 +1244,7 @@ struct _DagRun(Movable):
         self.staged = staged^
         self.active = [selected]
         self.events = [_DagEvent(_RunInstruction(tactic._tree))]
-        self.status = 0
+        self.status = _RunStatus(_RunReady())
         self.changes = 0
         self.remaining = List[Int]()
         self.goal = -1
@@ -1222,7 +1274,7 @@ def _run_instruction(mut run: _DagRun, var value: _DagEvent) raises LibError -> 
 
 def _after_sequence(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
     var event = value^.unwrap[_AfterSequence]()
-    if run.status == 0:
+    if _can_continue(run.status):
         run.events.append(_DagEvent(_MapActive(event.node)))
     return None
 
@@ -1241,7 +1293,7 @@ def _map_active(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneT
 
 def _continue_map(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
     var event = value^.unwrap[_ContinueMap]()
-    if run.status == 1:
+    if not _can_continue(run.status):
         return None
     for id in run.active:
         run._charge()
@@ -1262,26 +1314,26 @@ def _continue_map(mut run: _DagRun, var value: _DagEvent) raises LibError -> Non
 
 def _try_alternative(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
     var event = value^.unwrap[_TryAlternative]()
-    if run.status == 1:
+    if not _can_continue(run.status):
         swap(run.staged, event.saved)
         run.changes = event.changes
         run._charge(UInt64(len(event.goals)))
         # The consumed continuation owns this snapshot. Transfer its buffers;
         # retain the original logical-work charge and restore order (G1/G9).
         swap(run.active, event.goals)
-        run.status = 0
+        run.status = _RunStatus(_RunReady())
         run.events.append(_DagEvent(_RunInstruction(event.node)))
     return None
 
 
 def _repeat_body(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
     var event = value^.unwrap[_RepeatBody]()
-    if run.status == 1:
+    if not _can_continue(run.status):
         swap(run.staged, event.saved)
         run.changes = event.changes
         run._charge(UInt64(len(event.goals)))
         swap(run.active, event.goals)
-        run.status = 0
+        run.status = _RunStatus(_RunReady())
         return None
     if run.changes == event.changes or len(run.active) == 0 or event.iteration >= event.bound:
         return None
@@ -1298,11 +1350,11 @@ def _repeat_body(mut run: _DagRun, var value: _DagEvent) raises LibError -> None
 
 def _require_closed(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
     _ = value^.unwrap[_RequireClosed]()
-    if run.status == 0:
+    if _can_continue(run.status):
         for goal in run.staged[].goals:
             run._charge()
             if goal.outstanding():
-                run.status = 1
+                run.status = _RunStatus(_RunNoMatch())
     return None
 
 
@@ -1355,43 +1407,76 @@ def _interpret(mut run: _DagRun) raises LibError:
         dispatch.execute(run, event^)
 
 
+def _instruction_primitive[o: MutOrigin](p: _TPrimitive, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    _primitive(run[], p.form, p.weight)
+    return None
+
+
+def _instruction_then[o: MutOrigin](t: _TThen, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    run[].events.append(_DagEvent(_AfterSequence(t.second)))
+    run[].events.append(_DagEvent(_RunInstruction(t.first)))
+    return None
+
+
+def _instruction_alternative[o: MutOrigin](t: _TOrElse, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    var saved = _copy_proof(run[].staged)
+    run[]._charge(UInt64(len(run[].active)))
+    run[].events.append(_DagEvent(_TryAlternative(t.alternative, saved, run[].active.copy(), run[].changes)))
+    run[].events.append(_DagEvent(_RunInstruction(t.first)))
+    return None
+
+
+def _instruction_repeat[o: MutOrigin](t: _TRepeat, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    if t.bound == 0 or len(run[].active) == 0:
+        return None
+    var saved = _copy_proof(run[].staged)
+    run[]._charge(UInt64(len(run[].active)))
+    run[].events.append(_DagEvent(_RepeatBody(t.body, saved, run[].active.copy(), run[].changes, 1, t.bound)))
+    run[].events.append(_DagEvent(_MapActive(t.body)))
+    return None
+
+
+def _instruction_all_goals[o: MutOrigin](t: _TAllGoals, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    run[].active = List[Int]()
+    for i in range(len(run[].staged[].goals)):
+        run[]._charge()
+        if run[].staged[].goals[i].is_open():
+            run[].active.append(i)
+    run[].events.append(_DagEvent(_MapActive(t.body)))
+    return None
+
+
+def _instruction_closed[o: MutOrigin](t: _TRequireClosed, run: Pointer[_DagRun, o]) raises LibError -> NoneType:
+    run[].events.append(_DagEvent(_RequireClosed()))
+    run[].events.append(_DagEvent(_RunInstruction(t.body)))
+    return None
+
+
 def _instruction(mut run: _DagRun, node: Indirect[_DagTacticNode]) raises LibError:
-    # One instruction: a primitive in every active goal, or a combinator's events.
-    ref n = node.deref()
-    var kind = n.tag()
-    if kind == 0:
-        ref p = n.get[0]()
-        _primitive(run, p.form, p.weight)
-    elif kind == 1:
-        ref t = n.get[1]()
-        run.events.append(_DagEvent(_AfterSequence(t.second)))
-        run.events.append(_DagEvent(_RunInstruction(t.first)))
-    elif kind == 2:
-        ref o = n.get[2]()
-        var saved = _copy_proof(run.staged)
-        run._charge(UInt64(len(run.active)))
-        run.events.append(_DagEvent(_TryAlternative(o.alternative, saved, run.active.copy(), run.changes)))
-        run.events.append(_DagEvent(_RunInstruction(o.first)))
-    elif kind == 3:
-        ref r = n.get[3]()
-        if r.bound == 0 or len(run.active) == 0:
-            return
-        var saved = _copy_proof(run.staged)
-        run._charge(UInt64(len(run.active)))
-        run.events.append(_DagEvent(_RepeatBody(r.body, saved, run.active.copy(), run.changes, 1, r.bound)))
-        run.events.append(_DagEvent(_MapActive(r.body)))
-    elif kind == 4:
-        ref a = n.get[4]()
-        run.active = List[Int]()
-        for i in range(len(run.staged[].goals)):
-            run._charge()
-            if run.staged[].goals[i].is_open():
-                run.active.append(i)
-        run.events.append(_DagEvent(_MapActive(a.body)))
-    else:
-        ref c = n.get[5]()
-        run.events.append(_DagEvent(_RequireClosed()))
-        run.events.append(_DagEvent(_RunInstruction(c.body)))
+    # Borrow one instruction; each explicit case preserves its LIFO event order.
+    _ = _match(node.deref(),
+        _instruction_primitive[origin_of(run)],
+        _instruction_then[origin_of(run)],
+        _instruction_alternative[origin_of(run)],
+        _instruction_repeat[origin_of(run)],
+        _instruction_all_goals[origin_of(run)],
+        _instruction_closed[origin_of(run)],
+        context=Pointer(to=run),
+    )
+
+
+def _record_applied[o: MutOrigin](outcome: _StepApplied, run: Pointer[_DagRun, o]) -> Bool:
+    run[].changes += 1
+    return True
+
+
+def _record_no_match[o: MutOrigin](outcome: _StepNoMatch, run: Pointer[_DagRun, o]) -> Bool:
+    run[].status = _RunStatus(_RunNoMatch())
+    return False
+
+
+def _record_skipped[o: MutOrigin](outcome: _StepSkipped, run: Pointer[_DagRun, o]) -> Bool:
+    return True
 
 
 def _primitive(mut run: _DagRun, form: _DagForm, weight: UInt64) raises LibError:
@@ -1408,12 +1493,15 @@ def _primitive(mut run: _DagRun, form: _DagForm, weight: UInt64) raises LibError
         run._charge(UInt64(run.state[].syntax[target].label.byte_length()))
         run.label = run.state[].syntax[target].label.copy()
         var outcome = _step(run, form)
-        if outcome == _NO_MATCH:
-            run.status = 1
+        # The step's outcome decides whether to continue this goal loop;
+        # pending interpreter events still run to perform any rollback (G9).
+        if not _match(outcome,
+            _record_applied[origin_of(run)],
+            _record_no_match[origin_of(run)],
+            _record_skipped[origin_of(run)],
+            context=Pointer(to=run),
+        ):
             break
-        if outcome == _SKIPPED:
-            continue
-        run.changes += 1
     swap(run.active, run.remaining)
     run.remaining = List[Int]()
 
@@ -1469,7 +1557,7 @@ def _as_source(source: _ResolvedEvidence) -> _DagSource:
     return _match(source, _promote_step, _promote_fact)
 
 
-def _exact_step[o: MutOrigin](source: _GivenStep, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _exact_step[o: MutOrigin](source: _GivenStep, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     var sel = run[].goal
     _p_exact(run[].staged, sel, False, source.step)
     return _APPLIED
@@ -1487,7 +1575,7 @@ def _rewrite_step[o: MutOrigin](source: _GivenStep, run: Pointer[_DagRun, o]) ra
     return None
 
 
-def _exact_fact[o: MutOrigin](source: _GivenFact, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _exact_fact[o: MutOrigin](source: _GivenFact, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     var sel = run[].goal
     _p_exact(run[].staged, sel, False, source.fact)
     return _APPLIED
@@ -1505,99 +1593,99 @@ def _rewrite_fact[o: MutOrigin](source: _GivenFact, run: Pointer[_DagRun, o]) ra
     return None
 
 
-def _dispatch_intro[o: MutOrigin](form: _StepIntro, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_intro[o: MutOrigin](form: _StepIntro, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_introvar[o: MutOrigin](form: _StepIntroVar, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_introvar[o: MutOrigin](form: _StepIntroVar, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_split[o: MutOrigin](form: _StepSplit, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_split[o: MutOrigin](form: _StepSplit, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_left[o: MutOrigin](form: _StepLeft, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_left[o: MutOrigin](form: _StepLeft, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_right[o: MutOrigin](form: _StepRight, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_right[o: MutOrigin](form: _StepRight, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_witness[o: MutOrigin](form: _StepWitness, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_witness[o: MutOrigin](form: _StepWitness, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_namedwitness[o: MutOrigin](form: _StepNamedWitness, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_namedwitness[o: MutOrigin](form: _StepNamedWitness, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_cases[o: MutOrigin](form: _StepCases, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_cases[o: MutOrigin](form: _StepCases, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_obtain[o: MutOrigin](form: _StepObtain, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_obtain[o: MutOrigin](form: _StepObtain, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_have[o: MutOrigin](form: _StepHave, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_have[o: MutOrigin](form: _StepHave, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_define[o: MutOrigin](form: _StepDefine, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_define[o: MutOrigin](form: _StepDefine, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_exact[o: MutOrigin](form: _StepExact, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_exact[o: MutOrigin](form: _StepExact, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_apply[o: MutOrigin](form: _StepApply, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_apply[o: MutOrigin](form: _StepApply, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_rfl[o: MutOrigin](form: _StepRfl, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_rfl[o: MutOrigin](form: _StepRfl, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_assumption[o: MutOrigin](form: _StepAssumption, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_assumption[o: MutOrigin](form: _StepAssumption, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_rw[o: MutOrigin](form: _StepRw, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_rw[o: MutOrigin](form: _StepRw, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_change[o: MutOrigin](form: _StepChange, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_change[o: MutOrigin](form: _StepChange, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_unfolddefinition[o: MutOrigin](form: _StepUnfoldDefinition, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_unfolddefinition[o: MutOrigin](form: _StepUnfoldDefinition, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_unfoldlocal[o: MutOrigin](form: _StepUnfoldLocal, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_unfoldlocal[o: MutOrigin](form: _StepUnfoldLocal, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_sorry[o: MutOrigin](form: _StepSorry, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_sorry[o: MutOrigin](form: _StepSorry, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_skip[o: MutOrigin](form: _StepSkip, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_skip[o: MutOrigin](form: _StepSkip, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_data[o: MutOrigin](form: _StepData, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_data[o: MutOrigin](form: _StepData, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_refine[o: MutOrigin](form: _StepRefine, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_refine[o: MutOrigin](form: _StepRefine, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _execute(run[], form)
 
 
-def _dispatch_simple[o: MutOrigin](form: _StepSimple, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_simple[o: MutOrigin](form: _StepSimple, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _match(form.value,
         _dispatch_split[o],
         _dispatch_left[o],
@@ -1610,7 +1698,7 @@ def _dispatch_simple[o: MutOrigin](form: _StepSimple, run: Pointer[_DagRun, o]) 
     )
 
 
-def _dispatch_unfold[o: MutOrigin](form: _StepUnfold, run: Pointer[_DagRun, o]) raises LibError -> Int:
+def _dispatch_unfold[o: MutOrigin](form: _StepUnfold, run: Pointer[_DagRun, o]) raises LibError -> _StepOutcome:
     return _match(form.value,
         _dispatch_unfolddefinition[o],
         _dispatch_unfoldlocal[o],
@@ -1618,7 +1706,7 @@ def _dispatch_unfold[o: MutOrigin](form: _StepUnfold, run: Pointer[_DagRun, o]) 
     )
 
 
-def _step(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
+def _step(mut run: _DagRun, form: _DagForm) raises LibError -> _StepOutcome:
     return _match(form,
         _dispatch_intro[origin_of(run)],
         _dispatch_introvar[origin_of(run)],
@@ -1639,7 +1727,7 @@ def _step(mut run: _DagRun, form: _DagForm) raises LibError -> Int:
         context=Pointer(to=run),
     )
 
-def _execute(mut run: _DagRun, form: _StepIntro) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepIntro) raises LibError -> _StepOutcome:
     var sel = run.goal
     if not ((run.form == 2 and run.label == "→") or _negative(run.state[], run.target)):
         return _NO_MATCH
@@ -1648,7 +1736,7 @@ def _execute(mut run: _DagRun, form: _StepIntro) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepIntroVar) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepIntroVar) raises LibError -> _StepOutcome:
     var sel = run.goal
     if run.form != 3:
         return _NO_MATCH
@@ -1657,7 +1745,7 @@ def _execute(mut run: _DagRun, form: _StepIntroVar) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepSplit) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepSplit) raises LibError -> _StepOutcome:
     var sel = run.goal
     if run.form != 2 or (run.label != "∧" and run.label != "↔"):
         return _NO_MATCH
@@ -1667,7 +1755,7 @@ def _execute(mut run: _DagRun, form: _StepSplit) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepLeft) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepLeft) raises LibError -> _StepOutcome:
     var sel = run.goal
     if run.form != 2 or run.label != "∨":
         return _NO_MATCH
@@ -1676,7 +1764,7 @@ def _execute(mut run: _DagRun, form: _StepLeft) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepRight) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepRight) raises LibError -> _StepOutcome:
     var sel = run.goal
     if run.form != 2 or run.label != "∨":
         return _NO_MATCH
@@ -1685,7 +1773,7 @@ def _execute(mut run: _DagRun, form: _StepRight) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepWitness) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepWitness) raises LibError -> _StepOutcome:
     var sel = run.goal
     if run.form != 7:
         return _NO_MATCH
@@ -1695,7 +1783,7 @@ def _execute(mut run: _DagRun, form: _StepWitness) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepNamedWitness) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepNamedWitness) raises LibError -> _StepOutcome:
     var sel = run.goal
     if run.form != 7:
         return _NO_MATCH
@@ -1712,7 +1800,7 @@ def _execute(mut run: _DagRun, form: _StepNamedWitness) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepCases) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepCases) raises LibError -> _StepOutcome:
     var sel = run.goal
     var found = _source(run, form.source)
     if not found:
@@ -1724,7 +1812,7 @@ def _execute(mut run: _DagRun, form: _StepCases) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepObtain) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepObtain) raises LibError -> _StepOutcome:
     var sel = run.goal
     var found = _source(run, form.source)
     if not found:
@@ -1735,7 +1823,7 @@ def _execute(mut run: _DagRun, form: _StepObtain) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepHave) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepHave) raises LibError -> _StepOutcome:
     var sel = run.goal
     var claim = _p_have(run.staged, sel, False, form.name, form.value)
     run.remaining.append(claim[0])
@@ -1743,25 +1831,25 @@ def _execute(mut run: _DagRun, form: _StepHave) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepDefine) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepDefine) raises LibError -> _StepOutcome:
     var sel = run.goal
     _ = _p_define(run.staged, sel, False, form.name, form.value)
     run.remaining.append(sel)
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepExact) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepExact) raises LibError -> _StepOutcome:
     var found = _source(run, form.source)
     if not found:
         return _NO_MATCH
     return _match(found.value(), _exact_step[origin_of(run)], _exact_fact[origin_of(run)], context=Pointer(to=run))
 
 
-def _execute(mut run: _DagRun, form: _StepApply) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepApply) raises LibError -> _StepOutcome:
     return _step_apply(run, form)
 
 
-def _execute(mut run: _DagRun, form: _StepRfl) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepRfl) raises LibError -> _StepOutcome:
     var sel = run.goal
     if run.form != 2 or run.label != "=":
         return _NO_MATCH
@@ -1774,7 +1862,7 @@ def _execute(mut run: _DagRun, form: _StepRfl) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepAssumption) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepAssumption) raises LibError -> _StepOutcome:
     var sel = run.goal
     try:
         _p_assumption(run.staged, sel, False)
@@ -1785,42 +1873,42 @@ def _execute(mut run: _DagRun, form: _StepAssumption) raises LibError -> Int:
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepRw) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepRw) raises LibError -> _StepOutcome:
     return _step_rw(run, form)
 
 
-def _execute(mut run: _DagRun, form: _StepChange) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepChange) raises LibError -> _StepOutcome:
     return _step_change(run, form)
 
 
-def _execute(mut run: _DagRun, form: _StepUnfoldDefinition) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepUnfoldDefinition) raises LibError -> _StepOutcome:
     return _step_unfold(run, form)
 
 
-def _execute(mut run: _DagRun, form: _StepUnfoldLocal) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepUnfoldLocal) raises LibError -> _StepOutcome:
     return _step_unfold(run, form)
 
 
-def _execute(mut run: _DagRun, form: _StepSorry) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepSorry) raises LibError -> _StepOutcome:
     var sel = run.goal
     # Deferred goals remain outstanding, but later steps in this attempt must not select them.
     run.staged[]._defer(sel)
     return _APPLIED
 
 
-def _execute(mut run: _DagRun, form: _StepSkip) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepSkip) raises LibError -> _StepOutcome:
     run.remaining.append(run.goal)
     return _SKIPPED
 
 
-def _execute(mut run: _DagRun, form: _StepData) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepData) raises LibError -> _StepOutcome:
     var resolved = _data_step(run.staged, run.goal, form.primitive)
     if not resolved:
         return _NO_MATCH
     return _step(run, resolved.value())
 
 
-def _execute(mut run: _DagRun, form: _StepRefine) raises LibError -> Int:
+def _execute(mut run: _DagRun, form: _StepRefine) raises LibError -> _StepOutcome:
     var sel = run.goal
     var mismatch = False
     var holes = _p_refine_checked(run.staged, sel, False, form.plan, True, mismatch)
@@ -1832,7 +1920,7 @@ def _execute(mut run: _DagRun, form: _StepRefine) raises LibError -> Int:
     return _APPLIED
 
 
-def _step_rw(mut run: _DagRun, form: _StepRw) raises LibError -> Int:
+def _step_rw(mut run: _DagRun, form: _StepRw) raises LibError -> _StepOutcome:
     var sel = run.goal
     # The evidence is checked in the goal first, so invalid evidence stays an error; a goal that
     # is no equality, or whose left side is not the equation's, is no match.
@@ -1854,7 +1942,7 @@ def _step_rw(mut run: _DagRun, form: _StepRw) raises LibError -> Int:
     return _APPLIED
 
 
-def _step_change(mut run: _DagRun, form: _StepChange) raises LibError -> Int:
+def _step_change(mut run: _DagRun, form: _StepChange) raises LibError -> _StepOutcome:
     # A target that already is the replacement is no logical change, so a repeat stops; one
     # that does not convert is no match. The stored target is checked first: a stale one is KERNEL (G6), never a
     # comparison of a truncated row.
@@ -1870,7 +1958,7 @@ def _step_change(mut run: _DagRun, form: _StepChange) raises LibError -> Int:
     return _APPLIED
 
 
-def _step_unfold(mut run: _DagRun, form: _StepUnfoldLocal) raises LibError -> Int:
+def _step_unfold(mut run: _DagRun, form: _StepUnfoldLocal) raises LibError -> _StepOutcome:
     # Preserve stale-handle validation before comparing a local definition's head (G6).
     var sel = run.goal
     form.symbol._check()
@@ -1891,7 +1979,7 @@ def _step_unfold(mut run: _DagRun, form: _StepUnfoldLocal) raises LibError -> In
     return _APPLIED
 
 
-def _step_unfold(mut run: _DagRun, form: _StepUnfoldDefinition) raises LibError -> Int:
+def _step_unfold(mut run: _DagRun, form: _StepUnfoldDefinition) raises LibError -> _StepOutcome:
     var sel = run.goal
     try:
         _p_unfold(run.staged, sel, False, form.definition)
@@ -1903,7 +1991,7 @@ def _step_unfold(mut run: _DagRun, form: _StepUnfoldDefinition) raises LibError 
     return _APPLIED
 
 
-def _step_apply(mut run: _DagRun, form: _StepApply) raises LibError -> Int:
+def _step_apply(mut run: _DagRun, form: _StepApply) raises LibError -> _StepOutcome:
     # The application is validated first, so invalid inputs stay errors; a no-match is
     # recoverable only when the checked elimination (or its replay) certifies a target mismatch.
     var found = _source(run, form.source)
@@ -2681,7 +2769,7 @@ def _dag_attempt(proof: ArcPointer[_DagProofState], mut sel: Int, tactic: Tactic
         var staged = _copy_proof(proof)
         var run = _DagRun(staged^, sel, tactic)
         _interpret(run)
-        if run.status == 1:
+        if not _can_continue(run.status):
             status = TacticStatus.NO_MATCH
         elif run.changes == 0:
             status = TacticStatus.NO_CHANGE

@@ -23,5 +23,5 @@ jobs:
         run: pixi run test
       - name: Search contracts
         run: pixi run test-search
-      - name: Documentation examples
-        run: pixi run docs-test --with-nat --with-search --output .cache/docs-examples --jobs 1 --compile-timeout 1200
+      - name: Mojo documentation examples
+        run: pixi run docs-test --only .mojo --with-nat --with-search --output .cache/docs-examples --jobs 1 --compile-timeout 1200

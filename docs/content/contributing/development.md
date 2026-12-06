@@ -41,6 +41,17 @@ and the complete gate for each affected component. For search changes use
 `pixi run docs-test --with-search --only docs/examples/search/ --output .cache/search-docs`.
 The output directory must be fresh. The ordinary system gate is `pixi run test`.
 
+Documentation example reports use the same non-passing `skipped` and `incomplete`
+outcomes as the suite. An unmatched `--only` filter fails before compilation.
+Missing Python cores and `--skip-python` leave selected examples skipped and the
+run non-passing; `--require-python` blocks setup if a required core is unavailable.
+Use `--only .mojo` for an explicitly scoped Mojo gate, as CI does. The separate
+`pixi run core-test` gate requires the Python documentation examples.
+Reports are published atomically before setup and after each settled example,
+including out-of-order completions. Interruptions cancel queued checks and drain
+running checks under their existing deadlines, preserving completed results and
+marking the run incomplete. Setup errors also retain a non-passing report.
+
 For a Store run, fetch its pinned inputs explicitly with
 `python scripts/store/fetch_opentheory.py`, then run
 `python scripts/suite.py --with-store --report .cache/store-suite.json tests/store/`.

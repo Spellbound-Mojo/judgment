@@ -49,6 +49,7 @@ from packages import ROOT, build_packages  # noqa: E402
 from commands import Deadline, Result, cpu_jobs, run  # noqa: E402
 import programs  # noqa: E402
 from python_contract import classify as classify_python  # noqa: E402
+from reports import write_report  # noqa: E402
 from store.fixtures import inspect as fixture_issues  # noqa: E402
 from artifacts import pin, toolchain_identity as compiler_identity  # noqa: E402
 from mojo_dependencies import Fingerprints, dependencies, logical_path  # noqa: E402
@@ -455,23 +456,6 @@ def measured_unit(kind, item, result):
                       reused_executable=result.compilation is None)
     # Standalone Outcome values combine compilation and execution; do not invent a split.
     return record
-
-
-def write_report(path, data):
-    """Atomically replace a report so concurrent readers never see partial JSON."""
-    if path is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
-                                             prefix=f'.{path.name}.', delete=False) as output:
-                temporary = Path(output.name)
-                json.dump(data, output, indent=2)
-                output.write('\n')
-            os.replace(temporary, path)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
 
 
 def show_outcome(label, outcome):

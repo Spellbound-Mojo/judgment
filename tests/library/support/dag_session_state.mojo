@@ -114,7 +114,7 @@ struct _LiveState(Movable):
         for item in st.tables.import_identity.items():
             out[String("identity:", item.key)] = String(item.value)
         for item in st.tables.provenance.items():
-            out[String("provenance:", item.key)] = String(item.value.cls.code, ";",
+            out[String("provenance:", item.key)] = String(item.value.cls.code(), ";",
                 item.value.source.byte_length(), ":", item.value.source, ";", item.value.trusted_layer)
         for item in st.tables.rigid_scopes.items():
             out[String("rigid:", item.key)] = String(item.value.scope, ";", item.value.type_row)

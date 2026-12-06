@@ -126,7 +126,7 @@ def _classes(deps: List[Dependency]) -> String:
     for i in range(len(deps)):
         if i:
             out += ","
-        out += String(deps[i].cls.code)
+        out += String(deps[i].cls.code())
     return out
 
 

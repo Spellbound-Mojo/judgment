@@ -1396,7 +1396,7 @@ def enc_UInt8(mut w: Writer, v: UInt8, p: Int) raises Fail:
 
 
 def enc_DependencyClass(mut w: Writer, v: DependencyClass, p: Int) raises Fail:
-    enc_UInt8(w, v.code, p)
+    w.u8(v.code())
 
 
 def dec_UInt8(mut r: Reader, p: Int) raises Fail -> UInt8:
@@ -1404,13 +1404,19 @@ def dec_UInt8(mut r: Reader, p: Int) raises Fail -> UInt8:
 
 
 def dec_DependencyClass(mut r: Reader, p: Int) raises Fail -> DependencyClass:
-    var f_code = dec_UInt8(r, p)
-    return DependencyClass(f_code)
+    var code = r.u8()
+    try:
+        return DependencyClass(code)
+    except e:
+        raise Fail(e)
 
 
 def dec_EvidenceLevel(mut r: Reader, p: Int) raises Fail -> EvidenceLevel:
-    var f_code = dec_UInt8(r, p)
-    return EvidenceLevel(f_code)
+    var code = r.u8()
+    try:
+        return EvidenceLevel(code)
+    except e:
+        raise Fail(e)
 
 
 def dec_LiteralImpl(mut r: Reader, p: Int) raises Fail -> LiteralImpl:
@@ -1579,7 +1585,7 @@ def enc_TypeExprView(mut w: Writer, v: TypeExprView, p: Int) raises Fail:
 
 
 def enc_EvidenceLevel(mut w: Writer, v: EvidenceLevel, p: Int) raises Fail:
-    enc_UInt8(w, v.code, p)
+    w.u8(v.code())
 
 
 def enc_List_DependencyClass(mut w: Writer, v: List[DependencyClass], p: Int) raises Fail:

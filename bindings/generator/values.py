@@ -182,6 +182,11 @@ class Values:
                 body = [f'return {"Int64(r.int())" if t == "Int64" else "r." + SCALAR_CODEC[t] + "()"}']
             elif t == 'String':
                 body = ['return r.string()']
+            elif 'code_constants' in T.info.get(t, {}):
+                # Reader failures retain their existing domain; only the native
+                # constructor's LibError is translated to the C error carrier.
+                body = ['var code = r.u8()', 'try:', f'    return {t}(code)',
+                        'except e:', '    raise Fail(e)']
             elif T.info.get(t, {}).get('custom') or t in APN:
                 if t == 'ComplexBall':
                     raise ValueError('a ComplexBall argument (it is only ever a result)')
@@ -219,6 +224,8 @@ class Values:
                 body = [f'w.int(Int(v))' if t == 'Int64' else f'w.{SCALAR_CODEC[t]}(v)']
             elif t == 'String':
                 body = ['w.string(v)']
+            elif 'code_constants' in T.info.get(t, {}):
+                body = ['w.u8(v.code())']
             elif T.info.get(t, {}).get('custom') or t in APN:
                 body = [f'enc_{snake(t)}(w, v)']
             elif self.own(t) == 'copyable':

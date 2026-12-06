@@ -13,7 +13,8 @@
 from std.atomic import Atomic
 from std.ffi import external_call
 
-from judgment import LibErrorKind, Session, StopSignal
+from judgment import DependencyClass, EvidenceLevel, LibErrorKind, Session, StopSignal
+from std.testing import assert_equal
 
 comptime SESSIONS = 100
 """Live sessions at once in the registry test; each facade session holds its own workspace."""
@@ -314,10 +315,27 @@ def test_client() raises:
     print("ok client: an object outlives its Session value:", kept.value())
 
 
+def test_code_transport_display() raises:
+    # Mutable client records are transport values. Their formatter remains
+    # total; the core independently validates bytes crossing the C boundary.
+    var names: List[String] = ["CORE", "PROFILE_AXIOM", "LITERAL_KIND", "ACU", "DEFINITION", "THEOREM",
+                              "INSTANCE", "IMPORTED_STATEMENT", "EXTERNAL", "CHECKER", "UNCLASSIFIED"]
+    var levels: List[String] = ["CHECKED", "UNCHECKED"]
+    for code in range(256):
+        var cls = DependencyClass.CORE
+        cls.code = UInt8(code)
+        assert_equal(String(cls), names[code] if code < len(names) else String("UNKNOWN"))
+        var level = EvidenceLevel.CHECKED
+        level.code = UInt8(code)
+        assert_equal(String(level), levels[code] if code < len(levels) else String("UNKNOWN"))
+    print("ok client: evidence transport display is total for every byte")
+
+
 def main() raises:
     test_registry()
     test_handles()
     test_atomic_failure()
     test_concurrency()
     test_client()
+    test_code_transport_display()
     print("all handle tests passed")

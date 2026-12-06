@@ -496,7 +496,12 @@ def _check_section4(meta: _St9MetaView[_], content: List[UInt8]) raises StoreErr
         at += length
         var known = False
         for code in range(11):
-            if name == String(DependencyClass(UInt8(code))):
+            var cls: DependencyClass
+            try:
+                cls = DependencyClass(UInt8(code))
+            except error:
+                raise StoreError(StoreErrorKind.FORMAT, String(error), at - length)
+            if name == String(cls):
                 known = True
         if not known:
             raise StoreError(StoreErrorKind.FORMAT, "section 4 names an unknown dependency class", at - length)

@@ -53,11 +53,11 @@ def test_labels() raises:
     assert_true(plain.level == EvidenceLevel.CHECKED, "checked")
     var names = List[Int]()
     for c in plain.classes:
-        names.append(Int(c.code))
-    assert_true(Int(DependencyClass.THEOREM.code) in names, "a theorem")
-    assert_true(Int(DependencyClass.EXTERNAL.code) not in names, "no claim")
+        names.append(Int(c.code()))
+    assert_true(Int(DependencyClass.THEOREM.code()) in names, "a theorem")
+    assert_true(Int(DependencyClass.EXTERNAL.code()) not in names, "no claim")
     for i in range(1, len(plain.classes)):
-        assert_true(plain.classes[i - 1].code < plain.classes[i].code, "code order")
+        assert_true(plain.classes[i - 1].code() < plain.classes[i].code(), "code order")
     assert_equal(len(plain.claims), 0, "no claims")
     # An open claim, then the same exported as a guard.
     var h = d.assume(d.base(), q)

@@ -164,6 +164,50 @@ class ValueTypes(unittest.TestCase):
         self.assertIn('_need_record(v, FilterConfig, name)', py)
 
 
+class ClosedCodeRecords(unittest.TestCase):
+    def model(self, codes=('FIRST', 'SECOND')):
+        manifest = {'types': {'Closed': {'ownership': 'record', 'code_constants': list(codes)}}}
+        t = generate.Types(manifest, {})
+        decl = {'fields': [{'name': '_form', 'type': 'Choice[_ClosedForm]'}],
+                'aliases': [{'name': n, 'value': 'native closed constructor'} for n in codes],
+                'parentTraits': [{'name': n} for n in ('Equatable', 'ImplicitlyCopyable', 'Writable')]}
+        return t, {'Closed': decl}
+
+    def test_native_storage_does_not_change_the_wire_record(self):
+        t, decls = self.model()
+        records = generate.records_of(t, decls, {})
+        self.assertEqual(records['Closed']['fields'], [('code', 'UInt8')])
+        self.assertIsNone(records['Closed']['init'])
+        self.assertEqual(records['Closed']['constants'], [('FIRST', 'Closed(0)'), ('SECOND', 'Closed(1)')])
+        v = values.Values(t, records)
+        self.assertEqual(v.closure([('dec', 'Closed')]), [('dec', 'UInt8'), ('dec', 'Closed')])
+        # Foreign records keep their public byte field; only the core projects
+        # and validates the native representation.
+        self.assertIn('v.code()', v.core_codec('enc', 'Closed'))
+        self.assertIn('v.code)', v.client_codec('enc', 'Closed'))
+        self.assertIn('v.code,', v.py_codec('enc', 'Closed'))
+        decoder = v.core_codec('dec', 'Closed')
+        self.assertLess(decoder.index('r.u8()'), decoder.index('try:'))
+        self.assertIn('return Closed(code)', decoder)
+        self.assertIn('raise Fail(e)', decoder)
+
+    def test_new_native_alternative_requires_a_wire_decision(self):
+        t, decls = self.model()
+        decls['Closed']['aliases'].append({'name': 'THIRD', 'value': 'native constructor'})
+        with self.assertRaisesRegex(SystemExit, 'native constants differ'):
+            generate.records_of(t, decls, {})
+
+    def test_code_order_and_byte_capacity_are_checked(self):
+        for codes in ((), ('SAME', 'SAME'), tuple(f'C{i}' for i in range(257))):
+            t, decls = self.model(codes)
+            with self.assertRaisesRegex(SystemExit, 'distinct byte-code names'):
+                generate.records_of(t, decls, {})
+        t, decls = self.model()
+        decls['Closed']['aliases'].reverse()
+        with self.assertRaisesRegex(SystemExit, 'native constants differ'):
+            generate.records_of(t, decls, {})
+
+
 class Dispatch(unittest.TestCase):
     def test_kinds_of_the_new_marshals(self):
         k = emit_python.kind_of

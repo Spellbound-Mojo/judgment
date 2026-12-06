@@ -8590,20 +8590,20 @@ struct ClaimTable(Movable, _FromHandle):
         _check(status, err)
 
 struct DependencyClass(ImplicitlyCopyable, Equatable, Writable):
-    """Name a dependency category in stable label display order."""
+    """Name one of the dependency categories in stable display order."""
 
     var code: UInt8
-    comptime CORE = DependencyClass(UInt8(0))
-    comptime PROFILE_AXIOM = DependencyClass(UInt8(1))
-    comptime LITERAL_KIND = DependencyClass(UInt8(2))
-    comptime ACU = DependencyClass(UInt8(3))
-    comptime DEFINITION = DependencyClass(UInt8(4))
-    comptime THEOREM = DependencyClass(UInt8(5))
-    comptime INSTANCE = DependencyClass(UInt8(6))
-    comptime IMPORTED_STATEMENT = DependencyClass(UInt8(7))
-    comptime EXTERNAL = DependencyClass(UInt8(8))
-    comptime CHECKER = DependencyClass(UInt8(9))
-    comptime UNCLASSIFIED = DependencyClass(UInt8(10))
+    comptime CORE = DependencyClass(0)
+    comptime PROFILE_AXIOM = DependencyClass(1)
+    comptime LITERAL_KIND = DependencyClass(2)
+    comptime ACU = DependencyClass(3)
+    comptime DEFINITION = DependencyClass(4)
+    comptime THEOREM = DependencyClass(5)
+    comptime INSTANCE = DependencyClass(6)
+    comptime IMPORTED_STATEMENT = DependencyClass(7)
+    comptime EXTERNAL = DependencyClass(8)
+    comptime CHECKER = DependencyClass(9)
+    comptime UNCLASSIFIED = DependencyClass(10)
 
     def __init__(out self, code: UInt8):
         """The fieldwise constructor, as the facade's."""
@@ -8626,26 +8626,48 @@ struct DependencyClass(ImplicitlyCopyable, Equatable, Writable):
         return not self == other
 
     def write_to(self, mut writer: Some[Writer]):
-        """Write the value as the facade does (the core writes it).
-
-        Args:
-            writer: The destination.
-        """
-        var w = _Writer()
-        _enc_DependencyClass(w, self)
-        var err = 0
-        var p = 0
-        var n = 0
-        var status = _sym_or_abort["jd_dependency_class_write", Int32]()(w.address(), len(w.buf), Int(Pointer(to=p)), Int(Pointer(to=n)), Int(Pointer(to=err)))
-        _ = w^
-        _write_status(writer, status, err, p, n)
+        """Write a transport code name; UNKNOWN does not validate a native value."""
+        if self.code == 0:
+            writer.write("CORE")
+            return
+        if self.code == 1:
+            writer.write("PROFILE_AXIOM")
+            return
+        if self.code == 2:
+            writer.write("LITERAL_KIND")
+            return
+        if self.code == 3:
+            writer.write("ACU")
+            return
+        if self.code == 4:
+            writer.write("DEFINITION")
+            return
+        if self.code == 5:
+            writer.write("THEOREM")
+            return
+        if self.code == 6:
+            writer.write("INSTANCE")
+            return
+        if self.code == 7:
+            writer.write("IMPORTED_STATEMENT")
+            return
+        if self.code == 8:
+            writer.write("EXTERNAL")
+            return
+        if self.code == 9:
+            writer.write("CHECKER")
+            return
+        if self.code == 10:
+            writer.write("UNCLASSIFIED")
+            return
+        writer.write("UNKNOWN")
 
 struct EvidenceLevel(ImplicitlyCopyable, Equatable, Writable):
-    """Distinguish a checked judgment from an unexecuted recipe."""
+    """Distinguish checked evidence from an unexecuted recipe."""
 
     var code: UInt8
-    comptime CHECKED = EvidenceLevel(UInt8(0))
-    comptime UNCHECKED = EvidenceLevel(UInt8(1))
+    comptime CHECKED = EvidenceLevel(0)
+    comptime UNCHECKED = EvidenceLevel(1)
 
     def __init__(out self, code: UInt8):
         """The fieldwise constructor, as the facade's."""
@@ -8668,19 +8690,14 @@ struct EvidenceLevel(ImplicitlyCopyable, Equatable, Writable):
         return not self == other
 
     def write_to(self, mut writer: Some[Writer]):
-        """Write the value as the facade does (the core writes it).
-
-        Args:
-            writer: The destination.
-        """
-        var w = _Writer()
-        _enc_EvidenceLevel(w, self)
-        var err = 0
-        var p = 0
-        var n = 0
-        var status = _sym_or_abort["jd_evidence_level_write", Int32]()(w.address(), len(w.buf), Int(Pointer(to=p)), Int(Pointer(to=n)), Int(Pointer(to=err)))
-        _ = w^
-        _write_status(writer, status, err, p, n)
+        """Write a transport code name; UNKNOWN does not validate a native value."""
+        if self.code == 0:
+            writer.write("CHECKED")
+            return
+        if self.code == 1:
+            writer.write("UNCHECKED")
+            return
+        writer.write("UNKNOWN")
 
 struct ClaimSnapshot(Copyable):
     """A step's claim occurrences, as `ClaimSnapshot`: untrusted metadata, not a proof."""

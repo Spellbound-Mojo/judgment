@@ -1,6 +1,6 @@
 {
  "abi_version": 6,
- "generator_hash": "208169676a0b9ae1",
+ "generator_hash": "25d0c4c66966e534",
  "statuses": {
   "OK": 0,
   "ERROR": 1,
@@ -39967,6 +39967,38 @@
   {
    "key": "DefinitionBuilder.__init__(Proof, Bool)",
    "reason": "internal constructor (rule)"
+  },
+  {
+   "key": "DependencyClass.__init__(Choice[_DependencyForm])",
+   "reason": "internal constructor (rule)"
+  },
+  {
+   "key": "DependencyClass.__init__(UInt8)",
+   "reason": "native checked constructor; foreign code records are validated on core decode"
+  },
+  {
+   "key": "DependencyClass.from_code(UInt8)",
+   "reason": "native closed-code API; foreign records use checked core decoding"
+  },
+  {
+   "key": "DependencyClass.code()",
+   "reason": "native closed-code API; foreign records use checked core decoding"
+  },
+  {
+   "key": "EvidenceLevel.__init__(Choice[_EvidenceForm])",
+   "reason": "internal constructor (rule)"
+  },
+  {
+   "key": "EvidenceLevel.__init__(UInt8)",
+   "reason": "native checked constructor; foreign code records are validated on core decode"
+  },
+  {
+   "key": "EvidenceLevel.from_code(UInt8)",
+   "reason": "native closed-code API; foreign records use checked core decoding"
+  },
+  {
+   "key": "EvidenceLevel.code()",
+   "reason": "native closed-code API; foreign records use checked core decoding"
   },
   {
    "key": "Expr.__init__(ArcPointer[_DagState], UInt32, Int)",

@@ -1209,6 +1209,16 @@ def records_of(types, decls, docs):
             out[name] = {'fields': CUSTOM_FIELDS[name], 'init': None, 'constants': [], 'traits': CUSTOM_TRAITS[name]}
             continue
         d = decls[name]
+        if 'code_constants' in info:
+            codes = info['code_constants']
+            if not 1 <= len(codes) <= 256 or len(set(codes)) != len(codes):
+                raise SystemExit(f'{name}: code_constants must be distinct byte-code names')
+            if codes != [a['name'] for a in d.get('aliases', [])]:
+                raise SystemExit(f'{name}: native constants differ from the stable code record')
+            out[name] = {'fields': [('code', 'UInt8')], 'init': None,
+                         'constants': [(n, f'{name}({i})') for i, n in enumerate(codes)],
+                         'traits': [x['name'] for x in d['parentTraits']]}
+            continue
         fields = [(f['name'], types.resolve(f['type'], name)) for f in d.get('fields', []) if not f['name'].startswith('_')]
         if len(fields) != len(d.get('fields', [])):
             raise SystemExit(f'{name}: a record with private fields')
@@ -1303,11 +1313,17 @@ def plan(manifest):
                 if owner and types.own(owner) == 'record' and fname not in extra.get(owner, []):
                     # A record is a value the clients hold: its constructor and comparison run in the client,
                     # and its text comes from the core (one shim decodes it and writes it).
-                    if fname == 'write_to':
+                    if 'code_constants' in types.info[owner] and internal(fname, o):
+                        skipped.append((key, 'internal constructor (rule)'))
+                    elif 'code_constants' in types.info[owner] and fname == '__init__':
+                        skipped.append((key, 'native checked constructor; foreign code records are validated on core decode'))
+                    elif fname == 'write_to':
                         bound.append(('record_write', owner, key, o))
                     elif fname in ('__init__', '__eq__', '__ne__') and not any(
                             a['passingKind'] == 'kw' and a['name'] == 'copy' for a in args):
                         bound.append(('record', owner, key, o))
+                    elif 'code_constants' in types.info[owner]:
+                        skipped.append((key, 'native closed-code API; foreign records use checked core decoding'))
                     else:
                         skipped.append((key, 'a record copy; the clients copy records by value'))
                     continue
@@ -1836,7 +1852,16 @@ def emit_client_record(T, name, decl, methods):
                 '        var a = _Writer()', f'        _enc_{mangle(name)}(a, self)', '        var b = _Writer()',
                 f'        _enc_{mangle(name)}(b, other)', '        return a.buf == b.buf', '',
                 '    def __ne__(self, other: Self) -> Bool:', '        """Not `==`."""', '        return not self == other']
-    if 'record_write' in kinds:
+    if 'record_write' in kinds and 'code_constants' in T.info[name]:
+        # These client values are mutable transport records. Preserve their
+        # historical UNKNOWN display for invalid bytes, instead of displaying
+        # the core's new checked refusal through _write_status.
+        out += ['', '    def write_to(self, mut writer: Some[Writer]):',
+                '        """Write a transport code name; UNKNOWN does not validate a native value."""']
+        for i, code_name in enumerate(T.info[name]['code_constants']):
+            out += [f'        if self.code == {i}:', f'            writer.write("{code_name}")', '            return']
+        out += ['        writer.write("UNKNOWN")']
+    elif 'record_write' in kinds:
         out += ['', '    def write_to(self, mut writer: Some[Writer]):',
                 '        """Write the value as the facade does (the core writes it).\n\n        Args:\n            writer: The destination.\n        """',
                 '        var w = _Writer()', f'        _enc_{mangle(name)}(w, self)',

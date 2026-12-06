@@ -140,8 +140,11 @@ ClassCase = { ownership = "record", package = "scalar" }
 TypeImage = { ownership = "record", package = "judgment_store", variant = "store", field_sessions = { constructor = "source", parameters = "target", body = "target" } }
 PreparedInterpretation = { ownership = "object", package = "judgment_store", variant = "store" }
 ClaimTable = { ownership = "movable" }
-DependencyClass = { ownership = "record" }
-EvidenceLevel = { ownership = "record" }
+# Stable transport records; native values use closed alternatives. The core
+# validates the code on decode and projects it on encode. Client record fields
+# remain unchanged and are not themselves evidence or native validated values.
+DependencyClass = { ownership = "record", code_constants = ["CORE", "PROFILE_AXIOM", "LITERAL_KIND", "ACU", "DEFINITION", "THEOREM", "INSTANCE", "IMPORTED_STATEMENT", "EXTERNAL", "CHECKER", "UNCLASSIFIED"] }
+EvidenceLevel = { ownership = "record", code_constants = ["CHECKED", "UNCHECKED"] }
 ClaimSnapshot = { ownership = "record" }
 EvidenceLabel = { ownership = "record" }
 ExprView = { ownership = "record" }

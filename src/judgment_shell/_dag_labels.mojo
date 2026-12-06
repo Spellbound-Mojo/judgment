@@ -76,7 +76,7 @@ def label(session: Session, claims: ClaimTable, step: Step, mut budget: Budget) 
     var flags = List[Bool](length=DEPENDENCY_CLASS_COUNT, fill=False)
     for dep in declarations:
         _charge(budget, UInt64(dep.source.byte_length()) + 1)
-        flags[Int(dep.cls.code)] = True
+        flags[Int(dep.cls.code())] = True
     var snapshot = claims.inspect(session, step, budget)
     # The open claims, then the exported ones, each claim once by its original frame (L2.5): a frame open in the
     # context and also exported as a guard is listed at its first occurrence. A frame carries one claim per decider
@@ -88,7 +88,7 @@ def label(session: Session, claims: ClaimTable, step: Step, mut budget: Budget) 
     for item in snapshot.guards:
         _once(found, seen, item, budget)
     if len(found) > 0:
-        flags[Int(DependencyClass.EXTERNAL.code)] = True
+        flags[Int(DependencyClass.EXTERNAL.code())] = True
     var classes = List[DependencyClass]()
     for code in range(DEPENDENCY_CLASS_COUNT):
         if flags[code]:

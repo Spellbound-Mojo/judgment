@@ -4,6 +4,7 @@ Run with `pixi run python-test` (the core must be built: `pixi run build-core`).
 """
 
 from fractions import Fraction
+import ctypes
 import threading
 import unittest
 
@@ -39,6 +40,54 @@ from judgment import (
     open_binder_at,
     session,
 )
+
+
+class EvidenceCodeBoundaries(unittest.TestCase):
+    classes = ('CORE', 'PROFILE_AXIOM', 'LITERAL_KIND', 'ACU', 'DEFINITION', 'THEOREM',
+               'INSTANCE', 'IMPORTED_STATEMENT', 'EXTERNAL', 'CHECKER', 'UNCLASSIFIED')
+    levels = ('CHECKED', 'UNCHECKED')
+
+    def test_transport_constants_keep_codes_names_and_equality(self):
+        for typ, names in ((DependencyClass, self.classes), (EvidenceLevel, self.levels)):
+            for code, name in enumerate(names):
+                value = getattr(typ, name)
+                self.assertEqual(value.code, code)
+                self.assertEqual(typ(code), value)
+                self.assertEqual(str(value), name)
+
+    def test_every_raw_byte_is_checked_by_the_core(self):
+        from judgment import _api, _core
+        for fn, names in ((_api._W_DependencyClass, self.classes), (_api._W_EvidenceLevel, self.levels)):
+            for code in range(256):
+                p, n, err = ctypes.c_int64(), ctypes.c_int64(), ctypes.c_int64()
+                status = fn(bytes([code]), 1, ctypes.byref(p), ctypes.byref(n), ctypes.byref(err))
+                if code < len(names):
+                    _core._check(status, err)
+                    self.assertEqual(_core._take_text(p.value, n.value), names[code])
+                else:
+                    with self.assertRaises(JudgmentError) as caught:
+                        _core._check(status, err)
+                    self.assertEqual(caught.exception.kind, LibErrorKind.SHAPE)
+                    self.assertIsNone(caught.exception.kernel_kind)
+                    self.assertEqual((p.value, n.value), (0, 0))
+
+    def test_mutated_transport_record_is_revalidated(self):
+        for typ in (DependencyClass, EvidenceLevel):
+            value = typ(0)
+            value.code = 255
+            with self.assertRaises(JudgmentError) as caught:
+                str(value)
+            self.assertEqual(caught.exception.kind, LibErrorKind.SHAPE)
+
+    def test_truncated_code_preserves_the_reader_failure(self):
+        from judgment import _api, _core
+        for fn in (_api._W_DependencyClass, _api._W_EvidenceLevel):
+            p, n, err = ctypes.c_int64(), ctypes.c_int64(), ctypes.c_int64()
+            status = fn(b'', 0, ctypes.byref(p), ctypes.byref(n), ctypes.byref(err))
+            with self.assertRaises(JudgmentError) as caught:
+                _core._check(status, err)
+            self.assertEqual(caught.exception.kind, LibErrorKind.SHAPE)
+            self.assertEqual(caught.exception.message, 'a value buffer that ends early')
 
 
 class InspectionAndProvenance(unittest.TestCase):

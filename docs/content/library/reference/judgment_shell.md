@@ -583,6 +583,20 @@ registrations raise `FORMAT`, a mismatched claim proposition `SHAPE`.
 
 <!-- example: docs/examples/library/labels.mojo -->
 
+`DependencyClass` and `EvidenceLevel` are closed native values. Use their
+named constants, or validate an external byte with `from_code`, which returns
+a typed `Result`. The legacy numeric constructors raise `LibErrorKind.SHAPE`
+for unknown codes. Read a native value's stable byte with `code()`; the old
+writable `code` field is no longer part of the native API. Category codes
+0–10, level codes 0–1, and their display names are unchanged (E-1 and E-2).
+
+The C value encoding still carries one byte. Python and prebuilt Mojo clients
+retain their existing `.code` transport fields and constants; these records
+are not validated native values. Core decoding checks the byte independently,
+including after a client mutates it. The Mojo transport formatter remains
+total and displays `UNKNOWN` for invalid bytes; that text does not validate
+the record. Native evidence labels remain descriptions, never proof evidence.
+
 <!-- api: src/judgment_shell/dependency_class.mojo DependencyClass -->
 
 <!-- api: src/judgment_shell/dependency_class.mojo EvidenceLevel -->

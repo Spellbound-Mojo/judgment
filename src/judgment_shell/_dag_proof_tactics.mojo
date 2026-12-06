@@ -1117,20 +1117,60 @@ struct TacticReport(ImplicitlyCopyable):
 
 
 @fieldwise_init
-struct _DagEvent(Copyable):
-    # Stage 0 runs `node`; 8 maps `node` over the active goals and 5 continues that map; 1 follows a sequence's first
-    # part with `node`; 2 retries with the alternative `node`; 3 repeats `node` up to `bound` times; 4 checks closure.
+struct _RunInstruction(Movable):
     var node: Indirect[_DagTacticNode]
-    var stage: Int
+
+
+@fieldwise_init
+struct _AfterSequence(Movable):
+    var node: Indirect[_DagTacticNode]
+
+
+@fieldwise_init
+struct _MapActive(Movable):
+    var node: Indirect[_DagTacticNode]
+
+
+@fieldwise_init
+struct _ContinueMap(Movable):
+    var node: Indirect[_DagTacticNode]
+    # Original input goals form the prefix; produced goals accumulate after it.
     var goals: List[Int]
-    var saved: Optional[ArcPointer[_DagProofState]]
+    var original_count: Int
+    var iteration: Int
+
+
+@fieldwise_init
+struct _TryAlternative(Movable):
+    var node: Indirect[_DagTacticNode]
+    var saved: ArcPointer[_DagProofState]
+    var goals: List[Int]
+    var changes: Int
+
+
+@fieldwise_init
+struct _RepeatBody(Movable):
+    var node: Indirect[_DagTacticNode]
+    var saved: ArcPointer[_DagProofState]
+    var goals: List[Int]
     var changes: Int
     var iteration: Int
     var bound: Int
 
 
-def _event(node: Indirect[_DagTacticNode], stage: Int) -> _DagEvent:
-    return _DagEvent(node, stage, List[Int](), None, 0, 0, 0)
+@fieldwise_init
+struct _RequireClosed(Movable):
+    pass
+
+
+struct _EventForm(Data):
+    comptime Layer[R: Value] = Cases[
+        _RunInstruction, _AfterSequence, _MapActive, _ContinueMap,
+        _TryAlternative, _RepeatBody, _RequireClosed,
+    ]
+
+
+comptime _DagEvent = Choice[_EventForm]
 
 
 struct _DagRun(Movable):
@@ -1151,7 +1191,7 @@ struct _DagRun(Movable):
         self.state = staged[].session.copy()
         self.staged = staged^
         self.active = [selected]
-        self.events = [_event(tactic._tree, 0)]
+        self.events = [_DagEvent(_RunInstruction(tactic._tree))]
         self.status = 0
         self.changes = 0
         self.remaining = List[Int]()
@@ -1164,82 +1204,155 @@ struct _DagRun(Movable):
         self.state[].fmt_charge(amount)
 
 
-def _interpret(mut run: _DagRun) raises LibError:
-    # One event at a time, each charged.
-    while len(run.events):
+comptime _EventExecutor = def(mut _DagRun, var _DagEvent) raises LibError thin -> NoneType
+
+
+@fieldwise_init
+struct _EventDispatch(ImplicitlyCopyable):
+    # A nominal carrier keeps the pinned compiler's match-result normalization
+    # independent of native function-type trait queries.
+    var execute: _EventExecutor
+
+
+def _run_instruction(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
+    var event = value^.unwrap[_RunInstruction]()
+    _instruction(run, event.node)
+    return None
+
+
+def _after_sequence(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
+    var event = value^.unwrap[_AfterSequence]()
+    if run.status == 0:
+        run.events.append(_DagEvent(_MapActive(event.node)))
+    return None
+
+
+def _map_active(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
+    var event = value^.unwrap[_MapActive]()
+    if len(run.active) == 0:
+        return None
+    run._charge(UInt64(len(run.active)))
+    var mapping = _ContinueMap(event.node, run.active.copy(), len(run.active), 0)
+    run.active = [run.active[0]]
+    run.events.append(_DagEvent(mapping^))
+    run.events.append(_DagEvent(_RunInstruction(event.node)))
+    return None
+
+
+def _continue_map(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
+    var event = value^.unwrap[_ContinueMap]()
+    if run.status == 1:
+        return None
+    for id in run.active:
         run._charge()
-        # A fork's stop request takes effect between steps, as exhaustion does.
+        event.goals.append(id)
+    event.iteration += 1
+    if event.iteration < event.original_count:
+        run.active = [event.goals[event.iteration]]
+        var body = event.node
+        run.events.append(_DagEvent(event^))
+        run.events.append(_DagEvent(_RunInstruction(body)))
+    else:
+        run.active = List[Int]()
+        for i in range(event.original_count, len(event.goals)):
+            run._charge()
+            run.active.append(event.goals[i])
+    return None
+
+
+def _try_alternative(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
+    var event = value^.unwrap[_TryAlternative]()
+    if run.status == 1:
+        swap(run.staged, event.saved)
+        run.changes = event.changes
+        run._charge(UInt64(len(event.goals)))
+        # The consumed continuation owns this snapshot. Transfer its buffers;
+        # retain the original logical-work charge and restore order (G1/G9).
+        swap(run.active, event.goals)
+        run.status = 0
+        run.events.append(_DagEvent(_RunInstruction(event.node)))
+    return None
+
+
+def _repeat_body(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
+    var event = value^.unwrap[_RepeatBody]()
+    if run.status == 1:
+        swap(run.staged, event.saved)
+        run.changes = event.changes
+        run._charge(UInt64(len(event.goals)))
+        swap(run.active, event.goals)
+        run.status = 0
+        return None
+    if run.changes == event.changes or len(run.active) == 0 or event.iteration >= event.bound:
+        return None
+    event.iteration += 1
+    event.changes = run.changes
+    event.saved = _copy_proof(run.staged)
+    run._charge(UInt64(len(run.active)))
+    event.goals = run.active.copy()
+    var body = event.node
+    run.events.append(_DagEvent(event^))
+    run.events.append(_DagEvent(_MapActive(body)))
+    return None
+
+
+def _require_closed(mut run: _DagRun, var value: _DagEvent) raises LibError -> NoneType:
+    _ = value^.unwrap[_RequireClosed]()
+    if run.status == 0:
+        for goal in run.staged[].goals:
+            run._charge()
+            if goal.outstanding():
+                run.status = 1
+    return None
+
+
+def _dispatch_instruction(event: _RunInstruction) -> _EventDispatch:
+    return _EventDispatch(_run_instruction)
+
+
+def _dispatch_sequence(event: _AfterSequence) -> _EventDispatch:
+    return _EventDispatch(_after_sequence)
+
+
+def _dispatch_map(event: _MapActive) -> _EventDispatch:
+    return _EventDispatch(_map_active)
+
+
+def _dispatch_mapping(event: _ContinueMap) -> _EventDispatch:
+    return _EventDispatch(_continue_map)
+
+
+def _dispatch_alternative(event: _TryAlternative) -> _EventDispatch:
+    return _EventDispatch(_try_alternative)
+
+
+def _dispatch_repeat(event: _RepeatBody) -> _EventDispatch:
+    return _EventDispatch(_repeat_body)
+
+
+def _dispatch_closed(event: _RequireClosed) -> _EventDispatch:
+    return _EventDispatch(_require_closed)
+
+
+def _interpret(mut run: _DagRun) raises LibError:
+    while len(run.events):
+        # Keep the G1/G9 charge and stop check before every event, including
+        # no-op continuations, and before removing the event from the stack.
+        run._charge()
         if run.state[].stop and run.state[].stop.value().requested():
             raise LibError(LibErrorKind.LIMIT, "the fork was asked to stop")
         var event = run.events.pop()
-        if event.stage == 0:
-            _instruction(run, event.node)
-            continue
-        if event.stage == 1:
-            if run.status == 0:
-                run.events.append(_event(event.node, 8))
-            continue
-        if event.stage == 8:
-            if len(run.active) == 0:
-                continue
-            run._charge(UInt64(len(run.active)))
-            var mapping = _DagEvent(event.node, 5, run.active.copy(), None, len(run.active), 0, 0)
-            run.active = [run.active[0]]
-            run.events.append(mapping^)
-            run.events.append(_event(event.node, 0))
-            continue
-        if event.stage == 5:
-            if run.status == 1:
-                continue
-            for id in run.active:
-                run._charge()
-                event.goals.append(id)
-            event.iteration += 1
-            if event.iteration < event.changes:
-                run.active = [event.goals[event.iteration]]
-                var body = event.node
-                run.events.append(event^)
-                run.events.append(_event(body, 0))
-            else:
-                run.active = List[Int]()
-                for i in range(event.changes, len(event.goals)):
-                    run._charge()
-                    run.active.append(event.goals[i])
-            continue
-        if event.stage == 2:
-            if run.status == 1:
-                run.staged = event.saved.value()
-                run.changes = event.changes
-                run._charge(UInt64(len(event.goals)))
-                run.active = event.goals.copy()
-                run.status = 0
-                run.events.append(_event(event.node, 0))
-            continue
-        if event.stage == 3:
-            if run.status == 1:
-                run.staged = event.saved.value()
-                run.changes = event.changes
-                run._charge(UInt64(len(event.goals)))
-                run.active = event.goals.copy()
-                run.status = 0
-                continue
-            if run.changes == event.changes or len(run.active) == 0 or event.iteration >= event.bound:
-                continue
-            event.iteration += 1
-            event.changes = run.changes
-            event.saved = _copy_proof(run.staged)
-            run._charge(UInt64(len(run.active)))
-            event.goals = run.active.copy()
-            var body = event.node
-            run.events.append(event^)
-            run.events.append(_event(body, 8))
-            continue
-        # Stage 4: the draft must have no open or deferred goal.
-        if run.status == 0:
-            for goal in run.staged[].goals:
-                run._charge()
-                if goal.outstanding():
-                    run.status = 1
+        # Pinned fp.match borrows; Choice.unwrap consumes. Match selects an
+        # executor for this exact alternative, then the SAME unchanged value
+        # moves into it. Each executor unwraps only its paired constructor.
+        # This preserves exhaustive coverage without copying owned goal lists
+        # or snapshots, and without borrowing and consuming an aliased event.
+        var dispatch: _EventDispatch = _match(event,
+            _dispatch_instruction, _dispatch_sequence, _dispatch_map,
+            _dispatch_mapping, _dispatch_alternative, _dispatch_repeat,
+            _dispatch_closed,
+        )
+        dispatch.execute(run, event^)
 
 
 def _instruction(mut run: _DagRun, node: Indirect[_DagTacticNode]) raises LibError:
@@ -1251,22 +1364,22 @@ def _instruction(mut run: _DagRun, node: Indirect[_DagTacticNode]) raises LibErr
         _primitive(run, p.form, p.weight)
     elif kind == 1:
         ref t = n.get[1]()
-        run.events.append(_event(t.second, 1))
-        run.events.append(_event(t.first, 0))
+        run.events.append(_DagEvent(_AfterSequence(t.second)))
+        run.events.append(_DagEvent(_RunInstruction(t.first)))
     elif kind == 2:
         ref o = n.get[2]()
         var saved = _copy_proof(run.staged)
         run._charge(UInt64(len(run.active)))
-        run.events.append(_DagEvent(o.alternative, 2, run.active.copy(), saved, run.changes, 1, 0))
-        run.events.append(_event(o.first, 0))
+        run.events.append(_DagEvent(_TryAlternative(o.alternative, saved, run.active.copy(), run.changes)))
+        run.events.append(_DagEvent(_RunInstruction(o.first)))
     elif kind == 3:
         ref r = n.get[3]()
         if r.bound == 0 or len(run.active) == 0:
             return
         var saved = _copy_proof(run.staged)
         run._charge(UInt64(len(run.active)))
-        run.events.append(_DagEvent(r.body, 3, run.active.copy(), saved, run.changes, 1, r.bound))
-        run.events.append(_event(r.body, 8))
+        run.events.append(_DagEvent(_RepeatBody(r.body, saved, run.active.copy(), run.changes, 1, r.bound)))
+        run.events.append(_DagEvent(_MapActive(r.body)))
     elif kind == 4:
         ref a = n.get[4]()
         run.active = List[Int]()
@@ -1274,11 +1387,11 @@ def _instruction(mut run: _DagRun, node: Indirect[_DagTacticNode]) raises LibErr
             run._charge()
             if run.staged[].goals[i].is_open():
                 run.active.append(i)
-        run.events.append(_event(a.body, 8))
+        run.events.append(_DagEvent(_MapActive(a.body)))
     else:
         ref c = n.get[5]()
-        run.events.append(_event(c.body, 4))
-        run.events.append(_event(c.body, 0))
+        run.events.append(_DagEvent(_RequireClosed()))
+        run.events.append(_DagEvent(_RunInstruction(c.body)))
 
 
 def _primitive(mut run: _DagRun, form: _DagForm, weight: UInt64) raises LibError:

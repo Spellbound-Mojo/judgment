@@ -23,7 +23,7 @@ from ._ws_rows import _same
 from ._ws_handles import Expr, Fact, Frame, Step, _dag_convertible
 from .ws_session import Session
 from ._dag_proof_state import (
-    _BY_APPLICATION, _GOAL_SOLVED, _DagApplyStep, _DagGoalState, _DagProofState, _DagRule, _at,
+    _BY_APPLICATION, _GOAL_SOLVED, _ApplyGoal, _DagApplyStep, _DagGoalState, _DagProofState, _DagRule, _at,
 )
 
 
@@ -530,7 +530,7 @@ def _p_refine_checked(proof: ArcPointer[_DagProofState], mut sel: Int, root: Boo
                 proof[]._charge(UInt64(names[i].byte_length()) + 6)
                 children.append(_DagGoalState(parent, selected.entry, propositions[i], label + i))
                 rule.children.append(first + i)
-                rule.steps.append(_DagApplyStep(2, None, None, first + i, None))
+                rule.steps.append(_DagApplyStep(_ApplyGoal(first + i)))
                 result.labels.append(names[i].copy())
                 result.goals.append(first + i)
             rule.step = judgment

@@ -43,6 +43,7 @@ from ._ws_handles import (
 from .ws_session import Session
 from ._authored_format import format_type
 from ._dag_proof_state import (
+    _ApplyArgument, _ApplyEvidence, _ApplyGoal, _ApplyUnfold,
     _GOAL_DISCARDED, _DagApplyStep, _DagEntry, _DagGoalState, _DagProofState, _fix_variable, _goal_paths, _in_scope,
     _negative,
 )
@@ -3002,6 +3003,27 @@ def _fork_step(step: Optional[Step], f: ArcPointer[_DagState]) -> Optional[Step]
     return None
 
 
+def _fork_argument[o: ImmOrigin](step: _ApplyArgument, state: Pointer[ArcPointer[_DagState], o]) -> _DagApplyStep:
+    return _DagApplyStep(_ApplyArgument(_fork_expr(step.term, state[])))
+
+
+def _fork_evidence[o: ImmOrigin](step: _ApplyEvidence, state: Pointer[ArcPointer[_DagState], o]) -> _DagApplyStep:
+    return _DagApplyStep(_ApplyEvidence(_fork_step(step.evidence, state[])))
+
+
+def _fork_pending_goal[o: ImmOrigin](step: _ApplyGoal, state: Pointer[ArcPointer[_DagState], o]) -> _DagApplyStep:
+    return _DagApplyStep(step)
+
+
+def _fork_unfold[o: ImmOrigin](step: _ApplyUnfold, state: Pointer[ArcPointer[_DagState], o]) -> _DagApplyStep:
+    return _DagApplyStep(_ApplyUnfold(_fork_expr(step.term, state[]), _fork_expr(step.unfold, state[])))
+
+
+def _fork_application(step: _DagApplyStep, state: ArcPointer[_DagState]) -> _DagApplyStep:
+    return _match(step, _fork_argument[origin_of(state)], _fork_evidence[origin_of(state)],
+                  _fork_pending_goal[origin_of(state)], _fork_unfold[origin_of(state)], context=Pointer(to=state))
+
+
 def _fork_goal(goal: _DagGoalState, f: ArcPointer[_DagState]) -> _DagGoalState:
     # Every form of a goal, with its handles translated; indices of goals and records are kept.
     var result = goal.copy()
@@ -3021,8 +3043,7 @@ def _fork_goal(goal: _DagGoalState, f: ArcPointer[_DagState]) -> _DagGoalState:
         rule.witness = _fork_expr(r.witness, f)
         rule.steps = List[_DagApplyStep](capacity=len(r.steps))
         for s in r.steps:
-            rule.steps.append(_DagApplyStep(s.kind, _fork_expr(s.term, f), _fork_step(s.evidence, f), s.goal,
-                                            _fork_expr(s.unfold, f)))
+            rule.steps.append(_fork_application(s, f))
         result.rule = rule^
     return result^
 
@@ -3064,8 +3085,12 @@ def _scan(mut n: UInt64, cap: UInt64, check: Bool, e: Optional[Expr]) raises Lib
     # (LIMIT). Nothing is charged: the fork charges its whole cost at once only when it proceeds.
     if not e:
         return
+    _scan(n, cap, check, e.value())
+
+
+def _scan(mut n: UInt64, cap: UInt64, check: Bool, e: Expr) raises LibError:
     _read(n, cap, check)
-    if check and not _live_handle(e.value()):
+    if check and not _live_handle(e):
         raise _draft_stale_error()
 
 
@@ -3092,10 +3117,14 @@ def _scan(mut n: UInt64, cap: UInt64, check: Bool, frame: Optional[Frame]) raise
 def _scan(mut n: UInt64, cap: UInt64, check: Bool, step: Optional[Step]) raises LibError:
     if not step:
         return
+    _scan(n, cap, check, step.value())
+
+
+def _scan(mut n: UInt64, cap: UInt64, check: Bool, step: Step) raises LibError:
     _read(n, cap, check)
     if check:
         try:
-            step.value()._check()
+            step._check()
         except:
             raise _draft_stale_error()
 
@@ -3110,6 +3139,37 @@ def _read(mut n: UInt64, cap: UInt64, check: Bool) raises LibError:
 def _draft_stale_error() -> LibError:
     return LibError(LibErrorKind.KERNEL,
                     "stale handle (G6): the draft holds a handle whose row was truncated or is not verified")
+
+
+@fieldwise_init
+struct _ApplicationScan(ImplicitlyCopyable):
+    var count: UInt64
+    var cap: UInt64
+    var check: Bool
+
+
+def _scan_argument(step: _ApplyArgument, context: _ApplicationScan) raises LibError -> UInt64:
+    var count = context.count
+    _scan(count, context.cap, context.check, step.term)
+    return count
+
+
+def _scan_evidence(step: _ApplyEvidence, context: _ApplicationScan) raises LibError -> UInt64:
+    var count = context.count
+    _scan(count, context.cap, context.check, step.evidence)
+    return count
+
+
+def _scan_pending_goal(step: _ApplyGoal, context: _ApplicationScan) raises LibError -> UInt64:
+    return context.count
+
+
+def _scan_unfold(step: _ApplyUnfold, context: _ApplicationScan) raises LibError -> UInt64:
+    var count = context.count
+    # Preserve per-handle budget/staleness precedence: expanded target before negation constant (G6/G9).
+    _scan(count, context.cap, context.check, step.term)
+    _scan(count, context.cap, context.check, step.unfold)
+    return count
 
 
 def _draft_handles(proof: ArcPointer[_DagProofState], premise: Optional[Step], check: Bool,
@@ -3137,9 +3197,8 @@ def _draft_handles(proof: ArcPointer[_DagProofState], premise: Optional[Step], c
             _scan(n, cap, check, r.body)
             _scan(n, cap, check, r.witness)
             for step in r.steps:
-                _scan(n, cap, check, step.term)
-                _scan(n, cap, check, step.evidence)
-                _scan(n, cap, check, step.unfold)
+                n = _match(step, _scan_argument, _scan_evidence, _scan_pending_goal, _scan_unfold,
+                           context=_ApplicationScan(n, cap, check))
     for e in p.entries:
         _scan(n, cap, check, Optional(e.frame))
         _scan(n, cap, check, Optional(e.expr))

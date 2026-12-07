@@ -4,7 +4,8 @@ public face; `_dag_proof_core`, `_dag_proof_rules` and `_dag_proof_infer` hold i
 """
 from std.collections import Dict
 from std.memory import ArcPointer
-from fp.adt import GraphFoldHandler, GraphScratch, GraphVisitor, dag_fold, dag_visit_memoized
+from fp import `match` as _match
+from fp.adt import Cases, Choice, Data, Value, GraphFoldHandler, GraphScratch, GraphVisitor, dag_fold, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
     NONE, ANSWER_SIGNATURE, AnswerKey, AnswerRow, CtxId, DagView, DeclId, HeadId, LocalId, NodeId, PoolId, ProofId,
@@ -124,15 +125,108 @@ comptime _BY_IFF = 16
 
 
 @fieldwise_init
-struct _DagApplyStep(Copyable):
-    # One step of an application: a universal's argument (0), a supplied premise (1), a
-    # premise left as a goal (2), or a negation unfolded to its implication (3, `term` the implication and `unfold`
-    # the negation's constant).
-    var kind: Int
-    var term: Optional[Expr]
-    var evidence: Optional[Step]
+struct _ApplyArgument(Copyable):
+    var term: Expr
+
+
+@fieldwise_init
+struct _ApplyEvidence(Copyable):
+    var evidence: Step
+
+
+@fieldwise_init
+struct _ApplyGoal(ImplicitlyCopyable):
     var goal: Int
-    var unfold: Optional[Expr]
+
+
+@fieldwise_init
+struct _ApplyUnfold(Copyable):
+    var term: Expr
+    var unfold: Expr
+
+
+struct _ApplicationForm(Data):
+    comptime Layer[R: Value] = Cases[_ApplyArgument, _ApplyEvidence, _ApplyGoal, _ApplyUnfold]
+
+
+# Exactly one application step with its required payload. Checked proof operations establish handle
+# validity and goal bounds; the choice alone does not. Copyability preserves checkpoint/fork snapshots;
+# matching borrows the payload.
+# LG6 retains native LibError at the existing checked-rule/rollback boundaries.
+comptime _DagApplyStep = Choice[_ApplicationForm]
+
+
+@fieldwise_init
+struct _ApplicationReplay[do_: ImmOrigin, bo: ImmOrigin, so: ImmOrigin](ImplicitlyCopyable):
+    var session: Pointer[Session, Self.do_]
+    var built: Pointer[Step, Self.bo]
+    var solutions: Pointer[List[Optional[Step]], Self.so]
+
+
+def _replay_argument[do_: ImmOrigin, bo: ImmOrigin, so: ImmOrigin](
+    step: _ApplyArgument, context: _ApplicationReplay[do_, bo, so]
+) raises LibError -> Step:
+    return context.session[].forall_elim(context.built[], step.term)
+
+
+def _replay_evidence[do_: ImmOrigin, bo: ImmOrigin, so: ImmOrigin](
+    step: _ApplyEvidence, context: _ApplicationReplay[do_, bo, so]
+) raises LibError -> Step:
+    return context.session[].imp_elim(context.built[], step.evidence)
+
+
+def _replay_goal[do_: ImmOrigin, bo: ImmOrigin, so: ImmOrigin](
+    step: _ApplyGoal, context: _ApplicationReplay[do_, bo, so]
+) raises LibError -> Step:
+    return context.session[].imp_elim(context.built[], context.solutions[][step.goal].value())
+
+
+def _replay_unfold[do_: ImmOrigin, bo: ImmOrigin, so: ImmOrigin](
+    step: _ApplyUnfold, context: _ApplicationReplay[do_, bo, so]
+) raises LibError -> Step:
+    return context.session[].convert(context.built[], step.term, [step.unfold])
+
+
+def _replay_application(step: _DagApplyStep, session: Session, built: Step,
+                        solutions: List[Optional[Step]]) raises LibError -> Step:
+    var context = _ApplicationReplay(Pointer(to=session), Pointer(to=built), Pointer(to=solutions))
+    return _match(step,
+        _replay_argument[origin_of(session), origin_of(built), origin_of(solutions)],
+        _replay_evidence[origin_of(session), origin_of(built), origin_of(solutions)],
+        _replay_goal[origin_of(session), origin_of(built), origin_of(solutions)],
+        _replay_unfold[origin_of(session), origin_of(built), origin_of(solutions)], context=context)
+
+
+def _argument_is_premise(step: _ApplyArgument) -> Bool:
+    return False
+
+
+def _evidence_is_premise(step: _ApplyEvidence) -> Bool:
+    return True
+
+
+def _goal_is_premise(step: _ApplyGoal) -> Bool:
+    return True
+
+
+def _unfold_is_premise(step: _ApplyUnfold) -> Bool:
+    return False
+
+
+def _argument_goal(step: _ApplyArgument) -> Optional[Int]:
+    return None
+
+
+def _evidence_goal(step: _ApplyEvidence) -> Optional[Int]:
+    return None
+
+
+def _pending_goal(step: _ApplyGoal) -> Optional[Int]:
+    return step.goal
+
+
+def _unfold_goal(step: _ApplyUnfold) -> Optional[Int]:
+    return None
 
 
 struct _DagRule(Copyable):
@@ -870,14 +964,7 @@ struct _DagProofState(Movable):
                 built = rule.step.value()
                 for step in rule.steps:
                     self._charge()
-                    if step.kind == 0:
-                        built = d.forall_elim(built, step.term.value())
-                    elif step.kind == 1:
-                        built = d.imp_elim(built, step.evidence.value())
-                    elif step.kind == 3:
-                        built = d.convert(built, step.term.value(), [step.unfold.value()])
-                    else:
-                        built = d.imp_elim(built, solutions[step.goal].value())
+                    built = _replay_application(step, d, built, solutions)
             elif rule.kind == _BY_DEFINITION:
                 var value = rule.witness.value()
                 var general = d.forall_intro(rule.frame.value(),
@@ -1142,18 +1229,19 @@ def _goal_paths(proof: ArcPointer[_DagProofState]) raises LibError -> Dict[Int, 
             var number = 0
             for step in rule.steps:
                 state[].fmt_charge(1)
-                if step.kind == 1 or step.kind == 2:
+                if _match(step, _argument_is_premise, _evidence_is_premise, _goal_is_premise, _unfold_is_premise):
                     number += 1
-                if step.kind != 2:
+                var goal = _match(step, _argument_goal, _evidence_goal, _pending_goal, _unfold_goal)
+                if not goal:
                     continue
-                var label = proof[].goals[step.goal].label
+                var label = proof[].goals[goal.value()].label
                 var path: List[String]
                 if label != own:
                     path = _extend_goal_path(state, visit.parts, proof[].goal_labels[label], "hole")
                 else:
                     state[].fmt_charge(32)
                     path = _extend_goal_path(state, visit.parts, String("premise_", number))
-                pending.append(_PathItem(step.goal, path^))
+                pending.append(_PathItem(goal.value(), path^))
     return result^
 
 

@@ -38,6 +38,7 @@ from ._dag_derived import (
     _rewrite,
 )
 from ._dag_proof_state import (
+    _ApplyArgument, _ApplyEvidence, _ApplyGoal, _ApplyUnfold,
     Goal, _BY_APPLICATION, _BY_CASES, _BY_DEFINITION, _BY_HAVE, _BY_OBTAIN, _DagApplyStep, _DagEntry, _DagGoalState,
     _DagProofState, _fix_variable, _goal_snapshot, _GOAL_SOLVED, _in_scope, _negative, _open_universal, _own_definition,
     _part, _relabel, _term_type,
@@ -852,25 +853,25 @@ def _p_apply_checked(proof: ArcPointer[_DagProofState], mut sel: Int, root: Bool
                                    "apply requires an explicit argument for the next universal quantifier")
                 var argument = arguments[term_index]
                 judgment = d.forall_elim(judgment, argument)
-                steps.append(_DagApplyStep(0, Optional(argument), None, -1, None))
+                steps.append(_DagApplyStep(_ApplyArgument(argument)))
                 term_index += 1
             elif _negative(d._state[], row):
                 var negation = judgment.statement()
                 var expanded = implies(_part(negation, 0), d.false_())
                 judgment = d.convert(judgment, expanded, [negation])
-                steps.append(_DagApplyStep(3, Optional(expanded), None, -1, Optional(negation)))
+                steps.append(_DagApplyStep(_ApplyUnfold(expanded, negation)))
             elif _infix(d._state[], row, "→"):
                 var premise = _part(judgment.statement(), 0)
                 if premise_index < len(evidence):
                     judgment = d.imp_elim(judgment, evidence[premise_index])
-                    steps.append(_DagApplyStep(1, None, Optional(evidence[premise_index]), -1, None))
+                    steps.append(_DagApplyStep(_ApplyEvidence(evidence[premise_index])))
                     premise_index += 1
                 else:
                     proof[]._proposition(premise, goal.frame)
                     # A temporary assumption checks the whole elimination path; it never enters the proof.
                     staging = d.assume(staging, premise)
                     judgment = d.imp_elim(judgment, d.hypothesis(staging))
-                    steps.append(_DagApplyStep(2, None, None, first + len(children), None))
+                    steps.append(_DagApplyStep(_ApplyGoal(first + len(children))))
                     children.append(premise)
             else:
                 if term_index < len(arguments) or premise_index < len(using):

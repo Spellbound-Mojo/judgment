@@ -6,6 +6,7 @@ proof's `change` and `unfold`.
 """
 from std.collections import Dict
 from std.memory import ArcPointer
+from fp import `match` as _match
 from fp.adt import GraphFoldHandler, dag_fold
 from termbank import Budget
 from termbank.dag import (
@@ -43,7 +44,7 @@ from ._dag_proof_state import (
 )
 from ._dag_proof_infer import (
     _application_diagnostic, _binder, _copy_proof, _DagInference, _endpoint_diagnostic, _has_parameters,
-    _inference_issue, _rewrite_diagnostic, _Theorem,
+    _inference_issue, _rewrite_diagnostic, _Theorem, _GivenFact, _GivenStep,
 )
 from ._dag_function_acu import function_acu_move
 from ._dag_binder_congruence import _close_binder_body, _freshen_binder_names, _open_binder_body
@@ -521,6 +522,96 @@ def _p_obtain(proof: ArcPointer[_DagProofState], mut sel: Int, root: Bool, exist
     return (opened[1], hyp)
 
 
+@fieldwise_init
+struct _TheoremUseContext[po: ImmOrigin, to: ImmOrigin, fo: ImmOrigin, ro: ImmOrigin, so: ImmOrigin, do_: ImmOrigin](ImplicitlyCopyable):
+    # Match callbacks borrow the caller's session, metadata and arguments, without copying vectors.
+    var proof: Pointer[ArcPointer[_DagProofState], Self.po]
+    var goal: Int
+    var theorem: Pointer[_Theorem, Self.to]
+    var frame: Pointer[Frame, Self.fo]
+    var resolved: Pointer[List[TypeExpr], Self.ro]
+    var state: Pointer[ArcPointer[_DagState], Self.so]
+    var session: Pointer[Session, Self.do_]
+
+
+def _instantiate_fact[po: ImmOrigin, to: ImmOrigin, fo: ImmOrigin, ro: ImmOrigin, so: ImmOrigin, do_: ImmOrigin](
+    source: _GivenFact, context: _TheoremUseContext[po, to, fo, ro, so, do_]
+) raises LibError -> Step:
+    ref proof = context.proof[]
+    var sel = context.goal
+    ref theorem = context.theorem[]
+    ref frame = context.frame[]
+    ref resolved = context.resolved[]
+    ref state = context.state[]
+    ref d = context.session[]
+    if not len(theorem.params):
+        return proof[]._evidence(sel, source.fact)
+    var judgment: Step
+    proof[]._fact_visible(frame, source.fact)
+    # Checked USE takes the full explicit declared header when recorded (including unused parameters),
+    # or occurring parameters in statement order otherwise.
+    proof[]._charge(UInt64(len(theorem.params)) * 3 + UInt64(len(theorem.statement_params)))
+    var taus = List[Int](capacity=len(resolved))
+    for t in resolved:
+        taus.append(t._row)
+    var fact = source.fact
+    if _fact_key(fact._decl, fact._part) in state[].tables.header_params:
+        judgment = d.use(frame, fact, List[Expr](), resolved)
+    else:
+        var ordered = List[TypeExpr](capacity=len(theorem.statement_params))
+        for p in theorem.statement_params:
+            var found = False
+            for i in range(len(theorem.params)):
+                proof[]._charge()
+                if theorem.params[i] == p:
+                    ordered.append(resolved[i])
+                    found = True
+                    break
+            if not found:
+                raise LibError(LibErrorKind.SHAPE, "the statement contains an undeclared type parameter")
+        judgment = d.use(frame, fact, List[Expr](), ordered)
+    _begin(state[])
+    var row: Int
+    try:
+        row = _substitute_types(state[], theorem.row, theorem.params, taus)
+        _settle(state[])
+    except e:
+        var kind = LibErrorKind.SHAPE if e.kind == LibErrorKind.SHAPE else _failure(state[], e)
+        raise _failed(state[], e, String("instantiating the authored theorem header: ", e), kind)
+    if state[].syntax[row].node != state[].syntax[judgment._row].node:
+        var target = Expr(state, state[].epoch, row)
+        var moved = function_acu_move(d, judgment, target, state[].budget, frame)
+        if not moved:
+            raise LibError(LibErrorKind.SHAPE, "authored statement differs from kernel evidence")
+        judgment = moved.value()
+    if state[].syntax[row].node != state[].syntax[judgment._row].node:
+        raise LibError(LibErrorKind.SHAPE, "authored statement differs from kernel evidence")
+    proof[]._authored_rigid_scope(row)
+    proof[]._charge(UInt64(len(judgment._hyps[])))
+    judgment = _relabel(judgment, row)
+    return judgment
+
+
+def _instantiate_step[po: ImmOrigin, to: ImmOrigin, fo: ImmOrigin, ro: ImmOrigin, so: ImmOrigin, do_: ImmOrigin](
+    source: _GivenStep, context: _TheoremUseContext[po, to, fo, ro, so, do_]
+) raises LibError -> Step:
+    return context.proof[][]._evidence(context.goal, source.step)
+
+
+def _instantiate_theorem(proof: ArcPointer[_DagProofState], goal: Int, theorem: _Theorem,
+                         frame: Frame, resolved: List[TypeExpr], state: ArcPointer[_DagState],
+                         session: Session) raises LibError -> Step:
+    var context = _TheoremUseContext(Pointer(to=proof), goal, Pointer(to=theorem), Pointer(to=frame),
+                                    Pointer(to=resolved), Pointer(to=state), Pointer(to=session))
+    return _match(theorem.source,
+        _instantiate_fact[origin_of(proof), origin_of(theorem), origin_of(frame), origin_of(resolved),
+                          origin_of(state), origin_of(session)],
+        _instantiate_step[origin_of(proof), origin_of(theorem), origin_of(frame), origin_of(resolved),
+                          origin_of(state), origin_of(session)],
+        context=context,
+    )
+
+
 def _p_use(proof: ArcPointer[_DagProofState], mut sel: Int, root: Bool, theorem: Step,
            type_args: List[TypeExpr] = List[TypeExpr](), terms: List[Expr] = List[Expr](),
            using: List[Step] = List[Step]()) raises LibError -> Step:
@@ -567,54 +658,7 @@ def _p_use(proof: ArcPointer[_DagProofState], mut sel: Int, root: Bool, theorem:
         for fact in using:
             proof[]._charge()
             evidence.append(proof[]._evidence(sel, fact))
-        var judgment: Step
-        if len(theorem.params):
-            proof[]._fact_visible(frame, theorem.fact.value())
-            # Checked USE takes the full explicit declared header when recorded (including unused parameters),
-            # or occurring parameters in statement order otherwise.
-            proof[]._charge(UInt64(len(theorem.params)) * 3 + UInt64(len(theorem.statement_params)))
-            var taus = List[Int](capacity=len(resolved))
-            for t in resolved:
-                taus.append(t._row)
-            var fact = theorem.fact.value()
-            if _fact_key(fact._decl, fact._part) in state[].tables.header_params:
-                judgment = d.use(frame, fact, List[Expr](), resolved)
-            else:
-                var ordered = List[TypeExpr](capacity=len(theorem.statement_params))
-                for p in theorem.statement_params:
-                    var found = False
-                    for i in range(len(theorem.params)):
-                        proof[]._charge()
-                        if theorem.params[i] == p:
-                            ordered.append(resolved[i])
-                            found = True
-                            break
-                    if not found:
-                        raise LibError(LibErrorKind.SHAPE, "the statement contains an undeclared type parameter")
-                judgment = d.use(frame, fact, List[Expr](), ordered)
-            _begin(state[])
-            var row: Int
-            try:
-                row = _substitute_types(state[], theorem.row, theorem.params, taus)
-                _settle(state[])
-            except e:
-                var kind = LibErrorKind.SHAPE if e.kind == LibErrorKind.SHAPE else _failure(state[], e)
-                raise _failed(state[], e, String("instantiating the authored theorem header: ", e), kind)
-            if state[].syntax[row].node != state[].syntax[judgment._row].node:
-                var target = Expr(state, state[].epoch, row)
-                var moved = function_acu_move(d, judgment, target, state[].budget, frame)
-                if not moved:
-                    raise LibError(LibErrorKind.SHAPE, "authored statement differs from kernel evidence")
-                judgment = moved.value()
-            if state[].syntax[row].node != state[].syntax[judgment._row].node:
-                raise LibError(LibErrorKind.SHAPE, "authored statement differs from kernel evidence")
-            proof[]._authored_rigid_scope(row)
-            proof[]._charge(UInt64(len(judgment._hyps[])))
-            judgment = _relabel(judgment, row)
-        elif theorem.fact:
-            judgment = proof[]._evidence(sel, theorem.fact.value())
-        else:
-            judgment = proof[]._evidence(sel, theorem.step.value())
+        var judgment = _instantiate_theorem(proof, sel, theorem, frame, resolved, state, d)
         var term_index = 0
         var premise_index = 0
         while term_index < len(terms) or premise_index < len(using):
@@ -1571,10 +1615,8 @@ def _focus_to(focus: Focus, replacement: Expr, using: _Theorem,
         var equality: Step
         if len(premises) or len(using.params) or not _infix(state[], using.row, "="):
             equality = _endpoint_equality(proof, goal, selected._row, replacement._row, using, premises, "to")
-        elif using.fact:
-            equality = proof[]._evidence(goal, using.fact.value())
         else:
-            equality = proof[]._evidence(goal, using.step.value())
+            equality = using.evidence(proof, goal)
         ref x = state[].syntax[equality._row]
         if (not _infix(state[], equality._row, "=") or len(x.args) != 2
                 or state[].syntax[x.args[0]].node != state[].syntax[selected._row].node
@@ -1669,10 +1711,8 @@ def _focus_rw(focus: Focus, rule: _Theorem, reverse: Bool, type_args: List[TypeE
                     if explanation:
                         raise error._with_message(explanation.value())
                 raise error^
-        elif rule.fact:
-            adapted = proof[]._evidence(goal, rule.fact.value())
         else:
-            adapted = proof[]._evidence(goal, rule.step.value())
+            adapted = rule.evidence(proof, goal)
         ref x = state[].syntax[adapted._row]
         if x.label != "=" or x.function < 0:
             raise LibError(LibErrorKind.SHAPE, "rw requires equality evidence")

@@ -4,7 +4,8 @@ diagnostics.
 """
 from std.collections import Dict
 from std.memory import ArcPointer
-from fp.adt import GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
+from fp import `match` as _match
+from fp.adt import Cases, Choice, Data, Value, GraphScratch, GraphView, GraphVisitor, dag_visit_memoized
 from termbank import Budget
 from termbank.dag import (
     NONE, CtxId, DagView, DeclId, HeadId, LocalId, NodeId, PoolId, ProofId, TheoryId, DECL_DEFINITION, DECL_PROVEN, T_DECL,
@@ -37,14 +38,88 @@ from ._dag_proof_state import (
 # ---------------------------------------------------------------- theorems, inference and diagnostics
 
 
+@fieldwise_init
+struct _GivenStep(Copyable):
+    var step: Step
+
+
+@fieldwise_init
+struct _GivenFact(Copyable):
+    var fact: Fact
+
+
+struct _EvidenceForm(Data):
+    comptime Layer[R: Value] = Cases[_GivenStep, _GivenFact]
+
+
+comptime _ResolvedEvidence = Choice[_EvidenceForm]
+
+
+def _fact_state(source: _GivenFact) -> ArcPointer[_DagState]:
+    return source.fact._state.copy()
+
+
+def _step_state(source: _GivenStep) -> ArcPointer[_DagState]:
+    return source.step._state.copy()
+
+
+def _fact_statement(source: _GivenFact, row: Int) -> Expr:
+    return Expr(source.fact._state, source.fact._generation, row)
+
+
+def _step_statement(source: _GivenStep, row: Int) -> Expr:
+    return Expr(source.step._state, source.step._generation, row)
+
+
+@fieldwise_init
+struct _EvidenceContext[o: ImmOrigin](ImplicitlyCopyable):
+    var proof: Pointer[ArcPointer[_DagProofState], Self.o]
+    var goal: Int
+
+
+def _fact_evidence[o: ImmOrigin](source: _GivenFact, context: _EvidenceContext[o]) raises LibError -> Step:
+    return context.proof[][]._evidence(context.goal, source.fact)
+
+
+def _step_evidence[o: ImmOrigin](source: _GivenStep, context: _EvidenceContext[o]) raises LibError -> Step:
+    return context.proof[][]._evidence(context.goal, source.step)
+
+
+@fieldwise_init
+struct _EvidenceValidation[po: ImmOrigin, fo: ImmOrigin](ImplicitlyCopyable):
+    var proof: Pointer[ArcPointer[_DagProofState], Self.po]
+    var goal: Int
+    var frame: Pointer[Frame, Self.fo]
+    var parameterized: Bool
+
+
+def _validate_fact[po: ImmOrigin, fo: ImmOrigin](
+    source: _GivenFact, context: _EvidenceValidation[po, fo]
+) raises LibError -> NoneType:
+    if context.parameterized:
+        context.proof[][]._fact_visible(context.frame[], source.fact)
+    else:
+        _ = context.proof[][]._evidence(context.goal, source.fact)
+    return None
+
+
+def _validate_step[po: ImmOrigin, fo: ImmOrigin](
+    source: _GivenStep, context: _EvidenceValidation[po, fo]
+) raises LibError -> NoneType:
+    _ = context.proof[][]._evidence(context.goal, source.step)
+    return None
+
+
 struct _Theorem(Copyable):
     # A theorem a rule applies: a declared fact (cited or used where it applies) or a proof-local step, its statement
     # as authored, and its type parameters: in its proof header's order, unused ones included, when a proof declared
     # it, else its statement's type variables in first-occurrence order (Definition S-3); a
     # forward step carries its checked scheme, and an ordinary local step has no parameters. `statement_params`
     # are the statement's, the order `Session.use` takes.
-    var fact: Optional[Fact]
-    var step: Optional[Step]
+    # The choice enforces one source. Constructors establish its relationship to the header vectors;
+    # inference retains an independent copy of those vectors. LG6 keeps native LibError and the existing
+    # session rollback boundary; matching borrows metadata and adds no checks or work charges.
+    var source: _ResolvedEvidence
     var row: Int
     var params: List[UInt32]
     var statement_params: List[UInt32]
@@ -55,8 +130,7 @@ struct _Theorem(Copyable):
         var row = fact._state[].tables.fact_rows.get(_fact_key(fact._decl, fact._part))
         if not row:
             raise LibError(LibErrorKind.UNSUPPORTED, "using a fact with no authored statement")
-        self.fact = fact
-        self.step = None
+        self.source = _ResolvedEvidence(_GivenFact(fact))
         self.row = row.value()
         try:
             self.statement_params = _first_tvars(fact._state[], fact._state[].syntax[self.row].node)
@@ -90,23 +164,25 @@ struct _Theorem(Copyable):
         if step._scheme:
             self = Self(step._scheme.value())
             return
-        self.fact = None
-        self.step = step
+        self.source = _ResolvedEvidence(_GivenStep(step))
         self.row = step._row
         self.params = List[UInt32]()
         self.statement_params = List[UInt32]()
 
     def state(self) -> ArcPointer[_DagState]:
-        if self.fact:
-            return self.fact.value()._state.copy()
-        return self.step.value()._state.copy()
+        return _match(self.source, _fact_state, _step_state)
 
     def statement(self) -> Expr:
-        if self.fact:
-            var f = self.fact.value()
-            return Expr(f._state, f._generation, self.row)
-        var s = self.step.value()
-        return Expr(s._state, s._generation, self.row)
+        return _match(self.source, _fact_statement, _step_statement, context=self.row)
+
+    def evidence(self, proof: ArcPointer[_DagProofState], goal: Int) raises LibError -> Step:
+        return _match(self.source, _fact_evidence[origin_of(proof)], _step_evidence[origin_of(proof)],
+                      context=_EvidenceContext(Pointer(to=proof), goal))
+
+    def validate_evidence(self, proof: ArcPointer[_DagProofState], goal: Int, frame: Frame) raises LibError:
+        var context = _EvidenceValidation(Pointer(to=proof), goal, Pointer(to=frame), len(self.params) > 0)
+        _match(self.source, _validate_fact[origin_of(proof), origin_of(frame)],
+               _validate_step[origin_of(proof), origin_of(frame)], context=context)
 
 
 def _logical(form: Int, text: String) -> Bool:

@@ -111,10 +111,8 @@ struct _DagCalculation(Movable):
         var reason: Step
         if len(premises) or len(using.params) or not _infix(self._proof[].session[], using.row, "="):
             reason = _endpoint_equality(self._proof, 0, self._current._row, to._row, using, premises, "eq")
-        elif using.fact:
-            reason = self._proof[]._evidence(0, using.fact.value())
         else:
-            reason = self._proof[]._evidence(0, using.step.value())
+            reason = using.evidence(self._proof, 0)
         reason = _calculation_reason(self._proof, self._current, to, reason)
         # Preserve this append's authored target, including an alternative convertible presentation.
         reason = self._proof[]._session().convert(reason, target)

@@ -46,7 +46,7 @@ from ._dag_proof_state import (
     _GOAL_DISCARDED, _DagApplyStep, _DagEntry, _DagGoalState, _DagProofState, _fix_variable, _goal_paths, _in_scope,
     _negative,
 )
-from ._dag_proof_infer import _DagInference, _Theorem, _copy_proof
+from ._dag_proof_infer import _DagInference, _Theorem, _copy_proof, _GivenFact, _GivenStep, _ResolvedEvidence
 from ._dag_proof_core import _p_choose, _p_exact, _p_intro, _p_intro_var, _p_split, _p_witness_checked
 from ._dag_proof_rules import (
     _exhausted, _p_apply_checked, _p_assumption, _p_cases, _p_change, _p_define, _p_fact, _p_have, _p_lhs, _p_obtain,
@@ -114,24 +114,12 @@ comptime _SKIPPED = _StepOutcome(_StepSkipped())
 # reusable tactic runs; each case carries all and only its required operands.
 
 @fieldwise_init
-struct _GivenStep(Copyable):
-    var step: Step
-
-@fieldwise_init
-struct _GivenFact(Copyable):
-    var fact: Fact
-
-@fieldwise_init
 struct _NamedEvidence(Copyable):
     var name: String
-
-struct _EvidenceForm(Data):
-    comptime Layer[R: Value] = Cases[_GivenStep, _GivenFact]
 
 struct _SourceForm(Data):
     comptime Layer[R: Value] = Cases[_GivenStep, _GivenFact, _NamedEvidence]
 
-comptime _ResolvedEvidence = Choice[_EvidenceForm]
 comptime _DagSource = Choice[_SourceForm]
 
 
@@ -2023,12 +2011,7 @@ def _validate_application(proof: ArcPointer[_DagProofState], goal: Int, theorem:
     # the arguments' liveness and scope, and the supplied evidence, before any target comparison.
     var state = proof[].session.copy()
     var frame = proof[].goals[goal].frame
-    if len(theorem.params):
-        proof[]._fact_visible(frame, theorem.fact.value())
-    elif theorem.fact:
-        _ = proof[]._evidence(goal, theorem.fact.value())
-    else:
-        _ = proof[]._evidence(goal, theorem.step.value())
+    theorem.validate_evidence(proof, goal, frame)
     for type_arg in form.type_args:
         proof[]._charge()
         _own(state, type_arg)

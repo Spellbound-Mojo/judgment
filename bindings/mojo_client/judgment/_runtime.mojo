@@ -230,11 +230,16 @@ struct _SessionRef(Movable):
     """Owns a core session id; frees the session when the last client object of it goes."""
 
     var id: UInt64
+    var owned: Bool
 
-    def __init__(out self, id: UInt64):
+    def __init__(out self, id: UInt64, owned: Bool = True):
         self.id = id
+        self.owned = owned
 
     def __deinit__(deinit self):
+        # Borrowed session references (e.g. across a shared-library boundary) must not close the owner's session.
+        if not self.owned or self.id == 0:
+            return
         # Only a raw caller can hold the session busy here; wait for it rather than leak the session.
         while _sym_or_abort["jd_session_free", Int32]()(self.id) == BUSY:
             _ = external_call["sched_yield", Int32]()
@@ -245,14 +250,16 @@ struct _Handle(Movable):
 
     var session: ArcPointer[_SessionRef]
     var h: UInt64
+    var owned: Bool
 
-    def __init__(out self, session: ArcPointer[_SessionRef], h: UInt64):
+    def __init__(out self, session: ArcPointer[_SessionRef], h: UInt64, owned: Bool = True):
         self.session = session.copy()
         self.h = h
+        self.owned = owned
 
     def __deinit__(deinit self):
         # On a busy session the core queues the free and releases it on the session's next call.
-        if self.h != 0:
+        if self.owned and self.h != 0:
             _ = _sym_or_abort["jd_handle_free", Int32]()(self.session[].id, self.h)
 
 
@@ -260,12 +267,14 @@ struct _DataHandle(Movable):
     """Owns one slot of the process-wide data arena."""
 
     var h: UInt64
+    var owned: Bool
 
-    def __init__(out self, h: UInt64):
+    def __init__(out self, h: UInt64, owned: Bool = True):
         self.h = h
+        self.owned = owned
 
     def __deinit__(deinit self):
-        if self.h != 0:
+        if self.owned and self.h != 0:
             _ = _sym_or_abort["jd_data_free", Int32]()(self.h)
 
 

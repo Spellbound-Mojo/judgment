@@ -103,6 +103,13 @@ def main():
         step('Mojo client: zero-flag mojo build via dlopen',
              ['mojo', 'build', '-I', str(client_pkg), 'docs/examples/library/quick_start_goal.mojo', '-o', dl_bin])
         step('Mojo client: run zero-flag binary via dlopen', [dl_bin], dl_env)
+        raw_plugin = str(Path(folder) / f'libraw_handles_plugin{SHLIB_EXT}')
+        step('Mojo client: raw handles plugin via dlopen',
+             ['mojo', 'build', '--emit', 'shared-lib', '-I', str(client_pkg),
+              'bindings/mojo_client/tests/_raw_handles_plugin.mojo', '-o', raw_plugin])
+        step('Mojo client: raw handles',
+             run + ['bindings/mojo_client/tests/test_raw_handles.mojo', '-o',
+                    str(Path(folder) / 'test_raw_handles'), raw_plugin])
         step('Python documentation examples', [sys.executable, 'scripts/verify_docs_examples.py', '--output',
                                                str(Path(folder) / 'report'), '--only', 'docs/examples/python',
                                                '--require-python', '--example-library', library])

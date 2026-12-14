@@ -312,7 +312,8 @@ def _st9_load_input[Input: _St9Input](rows: _St9Rows, input: Input, exports: Lis
                     refs: Dict[Identity, UInt32], base: List[UInt32], mut bank: DagBank,
                     mut w: DagWriter, mut chain: _St9LoadChain, mut budget: Budget,
                     prefix: Optional[List[UInt32]] = None,
-                    continuing: Optional[Tuple[SegId, Int]] = None) raises StoreError -> _St9Loaded:
+                    continuing: Optional[Tuple[SegId, Int]] = None,
+                    allow_duplicate_rows: Bool = False) raises StoreError -> _St9Loaded:
     """Shared reconstruction for validated disk sections and in-memory snapshot records.
 
     All row order, reference resolution, binding-site uniqueness, segment continuation and
@@ -558,7 +559,7 @@ def _st9_load_input[Input: _St9Input](rows: _St9Rows, input: Input, exports: Lis
             out.ids[i] = id
             if w.sequence() > s0 and out.seqs[i] == UInt64.MAX:
                 out.seqs[i] = w.sequence() - 1
-            if table >= 0 and table != T_DECL and not chain.commit(table, id):
+            if table >= 0 and table != T_DECL and not chain.commit(table, id) and not allow_duplicate_rows:
                 raise BankError(BankErrorKind.ARITY, String("row ", r, " (tag ", tag, ") repeats a row of this load"))
         if not declaration_failure:
             _ = w.publish()

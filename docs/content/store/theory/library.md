@@ -88,11 +88,12 @@ x is as circular in a proof of x as a theorem that cites x.
 
 **Canonical names.** A `Proven` or `Axiom` provider of the library is named
 `judgment.stmt.` followed by the 64 lowercase hexadecimal digits of its
-statement identity. An `Axiom`
-provider with at most six type variables is declared stating its key
-(Definition I-5). Providers of kinds 3 and 4 keep their names: the
-profile's names are part of its contract, and a definitional statement is
-named by its definition.
+statement identity. An `Axiom` provider from an article with at most six type
+variables is declared stating its key (Definition I-5); an `Axiom` transcribed
+from a sealed snapshot (`LibraryChange.add_snapshot`) is written as declared
+(Definition I-1) while keeping its canonical name and statement identity.
+Providers of kinds 3 and 4 keep their names: the profile's names are part of
+its contract, and a definitional statement is named by its definition.
 
 By Definition I-1, the identity of a `Proven` or `Axiom` provider with at
 most six type variables depends only on its statement's key, so its

@@ -152,10 +152,12 @@ is not published (Rule L1): the writer leaves it out, and what cites it cites
 the provider. Providers of other kinds keep their names: a
 definition's equation is named by the definition, and the profile's names are
 its own. The name is in the declaration's bytes, so it is part of the
-declaration's identity; with at most six type variables, a theorem's or
-axiom's identity therefore depends only on its statement's key. An axiom with
-one to six type variables MUST be declared stating its key, since it is
-written as declared.
+declaration's identity; with at most six type variables, a theorem's (and an
+article axiom's) identity therefore depends only on its statement's key. An
+axiom is written as declared (Definition I-1): articles declare axioms stating
+their keys, while a sealed snapshot published via `LibraryChange.add_snapshot`
+preserves its axioms' declared type-variable names, still keyed by statement
+identity for Rule L1 and canonical naming.
 
 The names a source or a user gives theorems are kept as *aliases*
 ([manifest section 4](library.md#section-4-names)).

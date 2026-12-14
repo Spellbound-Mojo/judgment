@@ -16,7 +16,7 @@ just to hand those bytes to the reconstruction loop.
 from std.collections import Array, Dict, Set
 from std.memory import ArcPointer
 from termbank import Budget
-from termbank.dag import DECL_AXIOM, DECL_PROVEN, DagBank, DagWriter, DeclId, ProofId, T_DECL
+from termbank.dag import DECL_AXIOM, DECL_PROVEN, DagBank, DagView, DagWriter, DeclId, NONE, ProofId, T_DECL
 from judgment_core import Scratch, ScratchLimits, check_theory
 from judgment_shell import DependencyClass, SnapshotRows, valid_theorem_name
 
@@ -35,6 +35,22 @@ from ._st9_loader import _St9LoadChain, _st9_core_refs, _st9_load_input
 from ._theorem_names import _normalized_name
 from ._st9_writer import _LayoutOperands, _St9Selection, _st9_rows_from_bank
 from .errors import StoreError, StoreErrorKind
+
+
+def _same_params(view: DagView, a: UInt32, b: UInt32) raises StoreError -> Bool:
+    var ka = Int(view.decl_operand(DeclId(a), 2))
+    if ka != Int(view.decl_operand(DeclId(b), 2)):
+        return False
+    for i in range(ka):
+        if view.decl_operand(DeclId(a), 3 + i) != view.decl_operand(DeclId(b), 3 + i):
+            return False
+    return True
+
+
+def _append_alias(mut aliases: List[_St9Alias], raw_name: String, decl: UInt32):
+    var alias = Optional(raw_name) if valid_theorem_name(raw_name) else _normalized_name(raw_name)
+    if alias:
+        aliases.append(_St9Alias(alias.value(), decl, Identity(Array[UInt8, 32](fill=0)), List[String]()))
 
 
 struct _SnapshotBank(Movable):
@@ -88,6 +104,8 @@ struct _SnapshotBank(Movable):
         var count = view.counts_at(view.top())[T_DECL]
         if Int(first) != len(prefix_decls):
             raise StoreError(StoreErrorKind.LIBRARY, "the snapshot's core is not the logic core")
+        var last_kept_in_seg = Dict[UInt32, UInt32]()
+        var provider_by_stmt = Dict[UInt32, UInt32]()
         for d in range(Int(first), Int(rows.profile_end)):
             var id = identity(_dag_declaration_bytes(view, DeclId(UInt32(d)), ids, keys, budget))
             if not self.core.refs.get(id):
@@ -95,13 +113,21 @@ struct _SnapshotBank(Movable):
             ids.set(UInt32(d), id)
             prefix_decls.append(UInt32(d))
             prefix_ids.append(id)
+            last_kept_in_seg[view.decl(DeclId(UInt32(d))).segment.index] = UInt32(d)
+            var pkind = view.decl_kind(DeclId(UInt32(d)))
+            if pkind == DECL_PROVEN or pkind == DECL_AXIOM:
+                var stmt = view.decl_operand(DeclId(UInt32(d)), 1)
+                if stmt not in provider_by_stmt:
+                    provider_by_stmt[stmt] = UInt32(d)
         if len(prefix_ids) != len(self.core.decls):
             raise StoreError(StoreErrorKind.LIBRARY, "the snapshot's profile is not the library's")
         if count <= rows.profile_end:
             raise StoreError(StoreErrorKind.LIBRARY, "the snapshot has no declaration past the core and the profile")
 
-        # The partition's selection: the prefix imported, every later declaration own, each `Proven`'s proof
-        # exported so that its rows are carried with it.
+        # The partition's selection: the prefix imported, every kept declaration own, each kept `Proven`'s proof
+        # exported so that its rows are carried with it. A `Proven` restating an earlier provider's exact canonical
+        # statement and parameters is left out (Rule L1), its citations redirected to the earlier provider, and its
+        # name retained as an alias.
         var sel = _St9Selection(Int(count), snap.base[0])
         var sorted = _sorted_identities(prefix_ids, budget)
         var position = Dict[Identity, Int]()
@@ -110,17 +136,42 @@ struct _SnapshotBank(Movable):
         for i in range(len(prefix_decls)):
             sel.import_declaration(DeclId(prefix_decls[i]), position[prefix_ids[i]])
         var own = List[UInt32]()
+        var own_pos = Dict[UInt32, Int]()
         var proven_at = List[Int]()
-        for d in range(Int(rows.profile_end), Int(count)):
-            sel.own_declaration(DeclId(UInt32(d)), len(own))
-            if view.decl_kind(DeclId(UInt32(d))) == DECL_PROVEN:
-                sel.export(ProofId(_proof_of(view, UInt32(d))))
+        var decl_redirect = Dict[UInt32, UInt32]()
+        var dropped_aliases = List[Tuple[UInt32, UInt32]]()
+        for d_idx in range(Int(rows.profile_end), Int(count)):
+            var d = UInt32(d_idx)
+            var kind = view.decl_kind(DeclId(d))
+            if kind == DECL_PROVEN:
+                var stmt = view.decl_operand(DeclId(d), 1)
+                var earlier = provider_by_stmt.get(stmt)
+                if earlier and _same_params(view, earlier.value(), d):
+                    var target = earlier.value()
+                    decl_redirect[d] = target
+                    sel.redirect_declaration(DeclId(d), DeclId(target))
+                    var seg = view.decl(DeclId(d)).segment.index
+                    sel.redirect_theory(DeclId(d), last_kept_in_seg.get(seg, NONE))
+                    dropped_aliases.append((d, target))
+                    continue
+            own_pos[d] = len(own)
+            sel.own_declaration(DeclId(d), len(own))
+            if kind == DECL_PROVEN:
+                sel.export(ProofId(_proof_of(view, d)))
                 proven_at.append(len(own))
-            own.append(UInt32(d))
+            own.append(d)
+            last_kept_in_seg[view.decl(DeclId(d)).segment.index] = d
+            if kind == DECL_PROVEN or kind == DECL_AXIOM:
+                var stmt = view.decl_operand(DeclId(d), 1)
+                if stmt not in provider_by_stmt:
+                    provider_by_stmt[stmt] = d
+        if len(own) == 0:
+            raise StoreError(StoreErrorKind.LIBRARY, "the snapshot has no declaration past the core and the profile")
         var transcribed = _st9_rows_from_bank(view, sel, _LayoutOperands(), budget, require_verified=True)
         var declarations = List[_St9Declaration]()
         for d in own:
-            var record = _St9Declaration(_dag_declaration_bytes(view, DeclId(d), ids, keys, budget))
+            var record = _St9Declaration(_dag_declaration_bytes(view, DeclId(d), ids, keys, budget,
+                                                                redirect=decl_redirect))
             ids.set(d, record.id)
             declarations.append(record^)
         var exports = List[_St9Export]()
@@ -129,7 +180,7 @@ struct _SnapshotBank(Movable):
         var input = _St9SnapshotInput(sorted^, declarations)
         var chain = _St9LoadChain()
         var loaded = _st9_load_input(transcribed, input, exports, self.core.refs, self.core.prefix,
-                                     self.bank, self.w[], chain, budget)
+                                     self.bank, self.w[], chain, budget, allow_duplicate_rows=True)
         if len(loaded.decls) != len(own):
             raise StoreError(StoreErrorKind.LIBRARY, "the transcription did not declare every snapshot declaration")
         self.decls = loaded^.take_declarations()
@@ -169,11 +220,17 @@ struct _SnapshotBank(Movable):
                 # alias: as it is when it is a theorem name, else normalized (Definition L-3b).
                 name.clear()
                 bank_view.append_bytes(bank_view.decl(DeclId(self.decls[i])).name, name)
-                var text = String(unsafe_from_utf8=name)
-                var alias = Optional(text) if valid_theorem_name(text) else _normalized_name(text)
-                if alias:
-                    self.aliases.append(_St9Alias(alias.value(), self.decls[i], Identity(Array[UInt8, 32](fill=0)),
-                                                  List[String]()))
+                _append_alias(self.aliases, String(unsafe_from_utf8=name), self.decls[i])
+        for pair in dropped_aliases:
+            name.clear()
+            view.append_bytes(view.decl(DeclId(pair[0])).name, name)
+            var pos = own_pos.get(pair[1])
+            var target_decl: UInt32
+            if pos:
+                target_decl = self.decls[pos.value()]
+            else:
+                target_decl = self.core.refs[ids.get(pair[1])]
+            _append_alias(self.aliases, String(unsafe_from_utf8=name), target_decl)
 
 
 def _publish_snapshot(path: String, mut sb: _SnapshotBank, var aliases: List[_St9Alias]) raises StoreError -> Identity:

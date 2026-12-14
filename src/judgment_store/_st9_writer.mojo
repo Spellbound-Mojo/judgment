@@ -160,6 +160,10 @@ struct _St9Selection(Movable):
     """After `_st9_rows_from_bank`: the row number of each export-table entry's proof."""
     var core_segment: UInt32
     """The logic core's segment, whose entries are not generators."""
+    var decl_redirect: Dict[UInt32, UInt32]
+    """Optional remap for dropped restatement citations (`D` operands and `DSET` decl deps)."""
+    var theory_redirect: Dict[UInt32, UInt32]
+    """Optional remap for `THEORY` generators naming a dropped restatement (to the last kept decl in that segment, or `NONE`)."""
 
     def __init__(out self, declarations: Int, core_segment: UInt32):
         self.own = List[Int](length=declarations, fill=-1)
@@ -168,6 +172,8 @@ struct _St9Selection(Movable):
         self.proofs = List[UInt32]()
         self.proof_rows = List[Int]()
         self.core_segment = core_segment
+        self.decl_redirect = Dict[UInt32, UInt32]()
+        self.theory_redirect = Dict[UInt32, UInt32]()
 
     def own_declaration(mut self, decl: DeclId, position: Int):
         self.own[Int(decl.index)] = position
@@ -175,6 +181,24 @@ struct _St9Selection(Movable):
     def import_declaration(mut self, decl: DeclId, position: Int, part: UInt32 = 0):
         self.imported[Int(decl.index)] = position
         self.parts[Int(decl.index)] = part
+
+    def redirect_declaration(mut self, dropped: DeclId, target: DeclId):
+        self.decl_redirect[dropped.index] = target.index
+
+    def redirect_theory(mut self, dropped: DeclId, target: UInt32):
+        self.theory_redirect[dropped.index] = target
+
+    @always_inline
+    def decl_target(self, decl: UInt32) -> UInt32:
+        if len(self.decl_redirect) == 0:
+            return decl
+        return self.decl_redirect.get(decl, decl)
+
+    @always_inline
+    def theory_target(self, decl: UInt32) -> UInt32:
+        if len(self.theory_redirect) == 0:
+            return decl
+        return self.theory_redirect.get(decl, decl)
 
     def export(mut self, proof: ProofId):
         self.proofs.append(proof.index)
@@ -339,7 +363,7 @@ def _references[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int,
             out.append(_ref(T_NODE, view.hset_item(HSetId(id), i).index))
     elif table == T_DSET:
         for i in range(view.dset_count(DSetId(id))):
-            out.append(_dset_ref(view.dset_item(DSetId(id), i)))
+            out.append(_dset_ref(view.dset_item(DSetId(id), i), sel))
     elif table == T_THEORY:
         var t = TheoryId(id)
         for i in range(view.theory_count(t)):
@@ -348,7 +372,9 @@ def _references[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int,
                 var d = view.decl_at(e[0], e[1])
                 if not d:
                     raise _refuse("a theory entry names no declaration")
-                out.append(_ref(T_DECL, d.value().index))
+                var target = sel.theory_target(d.value().index)
+                if target != NONE:
+                    out.append(_ref(T_DECL, target))
         if view.theory_kind(t) == 2:
             out.append(_ref(T_THEORY, view.theory_ambient(t)))
     elif table == T_HEAD:
@@ -360,7 +386,12 @@ def _references[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int,
             raise _refuse("a part of a declaration the partition neither owns nor imports")
     elif table == T_DECL:
         if sel.own[Int(id)] >= 0:
+            var before = len(out)
             w.decls.references(view, DeclId(id), out)
+            if len(sel.decl_redirect) > 0:
+                for k in range(before, len(out)):
+                    if Int(out[k] >> 32) == T_DECL:
+                        out[k] = _ref(T_DECL, sel.decl_target(UInt32(out[k] & 0xFFFF_FFFF)))
         elif sel.imported[Int(id)] < 0:
             raise _refuse("a published row cites a declaration the partition neither owns nor imports")
     elif table == T_PROOF:
@@ -372,6 +403,14 @@ def _references[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int,
             # A `thm` of an imported `Proven`: its proof is the importer's, never this partition's (ST9.3).
             at = 1
             i = 1
+        elif p.rule == RULE_THM and len(sel.decl_redirect) > 0:
+            var orig = view.proof_operand(ProofId(id), 1)
+            var target = sel.decl_target(orig)
+            if target != orig:
+                var target_proof = view.decl_operand(DeclId(target), Int(view.decl(DeclId(target)).ops_count) - 1)
+                out.append(_ref(T_PROOF, target_proof))
+                at = 1
+                i = 1
         while i < len(layout):
             var c = layout[i]
             if c == 42 or c == 63:  # `*` and `?`: a count or flag, then its group that many times
@@ -382,11 +421,11 @@ def _references[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int,
                 at += 1
                 for _ in range(n):
                     for j in range(i + 1, end):
-                        _proof_letter(view, ProofId(id), layout[j], at, out)
+                        _proof_letter(view, sel, ProofId(id), layout[j], at, out)
                         at += 1
                 i = end + 1
             else:
-                _proof_letter(view, ProofId(id), c, at, out)
+                _proof_letter(view, sel, ProofId(id), c, at, out)
                 at += 1
                 i += 1
         out.append(_ref(T_NODE, p.conclusion.index))
@@ -401,15 +440,15 @@ def _implicit_premise(view: DagView, sel: _St9Selection, p: ProofId) raises Bank
     """Whether `p` is a `thm` row whose declaration is imported: its `J` is the declaration's proof, not published."""
     if view.proof(p).rule != RULE_THM:
         return False
-    return sel.imported[Int(view.proof_operand(p, 1))] >= 0
+    return sel.imported[Int(sel.decl_target(view.proof_operand(p, 1)))] >= 0
 
 
-def _dset_ref(item: UInt64) raises BankError -> UInt64:
+def _dset_ref(item: UInt64, sel: _St9Selection) raises BankError -> UInt64:
     """A dependency item `tag << 32 | id` as the row it names (TD1.7's tags 1 to 4)."""
     var tag = item >> 32
     var id = UInt32(item & 0xFFFF_FFFF)
     if tag == 1:
-        return _ref(T_DECL, id)
+        return _ref(T_DECL, sel.decl_target(id))
     if tag == 2:
         return _ref(T_NODE, id)
     if tag == 3:
@@ -419,14 +458,14 @@ def _dset_ref(item: UInt64) raises BankError -> UInt64:
     raise _refuse("a dependency item of a tag no partition publishes")
 
 
-def _proof_letter(view: DagView, p: ProofId, letter: UInt8, at: Int, mut out: List[UInt64]) raises BankError:
+def _proof_letter(view: DagView, sel: _St9Selection, p: ProofId, letter: UInt8, at: Int, mut out: List[UInt64]) raises BankError:
     var v = view.proof_operand(p, at)
     if letter == 74:  # J
         out.append(_ref(T_PROOF, v))
     elif letter == 82 or letter == 84:  # R, T
         out.append(_ref(T_NODE, v))
     elif letter == 68:  # D
-        out.append(_ref(T_DECL, v))
+        out.append(_ref(T_DECL, sel.decl_target(v)))
     elif letter == 76:  # L
         out.append(_ref(T_LOCAL, v))
     elif letter == 67 or letter == 72:  # C, H
@@ -951,21 +990,22 @@ def _emit[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int, id: U
         rows.add(_T_HSET, w.ops)
     elif table == T_DSET:
         # Four groups by tag, each sorted by row number: across a chain, numbers need not follow bank ids (ST9.1).
-        var counts = InlineArray[Int, 4](fill=0)
         var n = view.dset_count(DSetId(id))
-        for i in range(n):
-            counts[Int(view.dset_item(DSetId(id), i) >> 32) - 1] += 1
-        for g in range(4):
-            w.ops.append(UInt64(counts[g]))
+        for _ in range(4):
+            w.ops.append(0)
         for g in range(4):
             w.items.clear()
             for i in range(n):
-                var r = _dset_ref(view.dset_item(DSetId(id), i))
                 if Int(view.dset_item(DSetId(id), i) >> 32) == g + 1:
+                    var r = _dset_ref(view.dset_item(DSetId(id), i), sel)
                     w.items.append(w.number(Int(r >> 32), UInt32(r & 0xFFFF_FFFF)))
             _sort(w.items)
-            for x in w.items:
-                w.ops.append(x)
+            var kept = 0
+            for k in range(len(w.items)):
+                if k == 0 or w.items[k] != w.items[k - 1]:
+                    w.ops.append(w.items[k])
+                    kept += 1
+            w.ops[g] = UInt64(kept)
         rows.add(_T_DSET, w.ops)
     elif table == T_THEORY:
         _references(view, sel, T_THEORY, id, w, refs)
@@ -976,6 +1016,12 @@ def _emit[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int, id: U
             if Int(x >> 32) == T_DECL:
                 w.items.append(w.number(T_DECL, UInt32(x & 0xFFFF_FFFF)))
         _sort(w.items)
+        var unique = 0
+        for k in range(len(w.items)):
+            if k == 0 or w.items[k] != w.items[k - 1]:
+                w.items[unique] = w.items[k]
+                unique += 1
+        w.items.shrink(unique)
         w.ops.append(UInt64(len(w.items)))
         for x in w.items:
             w.ops.append(x)
@@ -1012,6 +1058,14 @@ def _emit[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int, id: U
             w.ops.append(_NONE)
             at = 1
             i = 1
+        elif p.rule == RULE_THM and len(sel.decl_redirect) > 0:
+            var orig = view.proof_operand(ProofId(id), 1)
+            var target = sel.decl_target(orig)
+            if target != orig:
+                var target_proof = view.decl_operand(DeclId(target), Int(view.decl(DeclId(target)).ops_count) - 1)
+                w.ops.append(w.number(T_PROOF, target_proof))
+                at = 1
+                i = 1
         while i < len(layout):
             var c = layout[i]
             if c == 42 or c == 63:
@@ -1023,11 +1077,11 @@ def _emit[D: _DeclOperands](view: DagView, sel: _St9Selection, table: Int, id: U
                 at += 1
                 for _ in range(n):
                     for j in range(i + 1, end):
-                        w.ops.append(_operand(view, w, ProofId(id), layout[j], at))
+                        w.ops.append(_operand(view, sel, w, ProofId(id), layout[j], at))
                         at += 1
                 i = end + 1
             else:
-                w.ops.append(_operand(view, w, ProofId(id), c, at))
+                w.ops.append(_operand(view, sel, w, ProofId(id), c, at))
                 at += 1
                 i += 1
         w.ops.append(w.number(T_NODE, p.conclusion.index))
@@ -1046,14 +1100,14 @@ def _head_number[D: _DeclOperands](w: _Writer[D], head: HeadId, decl: UInt32, pa
     return w.number(T_DECL, decl)
 
 
-def _operand[D: _DeclOperands](view: DagView, w: _Writer[D], p: ProofId, letter: UInt8, at: Int) raises BankError -> UInt64:
+def _operand[D: _DeclOperands](view: DagView, sel: _St9Selection, w: _Writer[D], p: ProofId, letter: UInt8, at: Int) raises BankError -> UInt64:
     var v = view.proof_operand(p, at)
     if letter == 74:
         return w.number(T_PROOF, v)
     if letter == 82 or letter == 84:
         return w.number(T_NODE, v)
     if letter == 68:
-        return w.number(T_DECL, v)
+        return w.number(T_DECL, sel.decl_target(v))
     if letter == 76:
         return w.number(T_LOCAL, v)
     if letter == 67 or letter == 72:

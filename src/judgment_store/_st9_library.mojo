@@ -9,10 +9,10 @@ or `Axiom` provider is published under its canonical name,
 bytes never cite either, so only its own identity changes. A `Proven`
 whose statement an earlier provider states is not published (Rule L1);
 an article names no theorems, so it leaves no alias. Two providers of
-one statement otherwise, an `Axiom` with at most six type variables not
-stated as its key, and the forms the construction engine does not
-produce (type definitions, specifications, instance definitions) are
-refused.
+one statement otherwise are refused; an `Axiom` is written as declared
+(Definition I-1), named after its statement's key (`judgment.stmt.<sid>`),
+and keyed by `provided_statement` so Rule L1 still deduplicates up to
+renaming.
 
 **Sub-partitions** (ST9.1). The declarations are split, in commit order,
 into runs whose rows' size estimate stays within 2²⁴ bytes, and each run's
@@ -297,6 +297,15 @@ def _st9_meta(w: ArcPointer[DagWriter], mut engine: Constructor, core: _St9Core,
                     out.stated_names[Int(c)] = _key_names(w[].view(), engine, d, params, budget)
                 except e:
                     raise _context(e, String("a keyed theorem's type variables: "))
+            elif writing and params >= 1:
+                try:
+                    var view = w[].view()
+                    var names = List[String]()
+                    for t in engine.statement_type_variables(c, budget):
+                        names.append(_tvar_name(view, t))
+                    out.stated_names[Int(c)] = names^
+                except e:
+                    raise _context(e, String("a provider's type variables: "))
             # A replacement mirrors the writer's rule: a superseded `Axiom` by a `Proven`, or a `Proven` declared again
             # with a new proof (I4b), whose identity is checked below.
             var replaces = False
@@ -321,13 +330,6 @@ def _st9_meta(w: ArcPointer[DagWriter], mut engine: Constructor, core: _St9Core,
             var bytes: List[UInt8]
             if kind == DECL_AXIOM:
                 out.axioms += 1
-                var stated: UInt32
-                try:
-                    stated = w[].view().decl_operand(d, 1)
-                except e:
-                    raise _context(e, "")
-                if params <= _PERMUTED and stated != key.index:
-                    raise _refuse("an axiom with at most six type variables does not state its key")
             var canonical = _canonical_name(sid)
             if writing:
                 bytes = _cited(w, d, ids, keys, budget, Optional(canonical))
@@ -1392,18 +1394,18 @@ struct _St9Alias(Copyable, Movable):
 def _provider_names(view: DagView, mut engine: Constructor, d: UInt32, part: UInt32,
                     mut budget: Budget) raises StoreError -> List[String]:
     """The type-variable names, in key order, of the statement a declaration provides at a part (Definition L-3): a
-    keyed theorem's or axiom's the article gave (`_key_names`), any other provider's as it states them."""
+    keyed theorem's the article gave (`_key_names`), any other provider's as it states them in key order."""
     var kind: UInt8
     var params = 0
     try:
         kind = view.decl_kind(DeclId(d))
-        if kind == DECL_PROVEN or kind == DECL_AXIOM:
+        if kind == DECL_PROVEN:
             params = Int(view.decl_operand(DeclId(d), 2))
     except e:
         raise _context(e, String("a provider's type-variable names: "))
     var out = List[String]()
     try:
-        if part == 0 and (kind == DECL_PROVEN or kind == DECL_AXIOM):
+        if part == 0 and kind == DECL_PROVEN and params >= 1 and params <= _PERMUTED:
             return _key_names(view, engine, DeclId(d), params, budget)
         for t in engine.statement_type_variables(d, budget, part=part):
             out.append(_tvar_name(view, t))
@@ -2679,10 +2681,12 @@ def _check_alias_variables(m: _Manifest, view: DagView, mut engine: Constructor,
         var keyed = False
         try:
             var kind = view.decl_kind(DeclId(d.value()))
-            if st.provider.part == 0 and (kind == DECL_PROVEN or kind == DECL_AXIOM):
-                keyed = True
-                for j in range(Int(view.decl_operand(DeclId(d.value()), 2))):
-                    nodes.append(view.decl_operand(DeclId(d.value()), 3 + j))
+            if st.provider.part == 0 and kind == DECL_PROVEN:
+                var count = Int(view.decl_operand(DeclId(d.value()), 2))
+                if count <= _PERMUTED:
+                    keyed = True
+                    for j in range(count):
+                        nodes.append(view.decl_operand(DeclId(d.value()), 3 + j))
         except e:
             raise StoreError(StoreErrorKind.FORMAT, String("alias ", a.name, ": its statement's type variables: ", e))
         if not keyed:

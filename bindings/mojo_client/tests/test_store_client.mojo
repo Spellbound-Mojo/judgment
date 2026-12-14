@@ -8,7 +8,10 @@ LIBRARY is the library `bindings/python/tests/example_library.mojo` publishes.
 from std.sys import argv
 from std.tempfile import mkdtemp
 
-from judgment import Article, Budget, Identity, Library, Session, TheoremExport, fetch_mathlib, write_article
+from judgment import (
+    Article, Budget, Identity, Library, ProfileLevel, Session, TheoremExport, acu_operators, build_scalar,
+    build_scalar_poly, fetch_mathlib, lambda_, write_article,
+)
 
 
 def check(label: String, ok: Bool) raises:
@@ -81,4 +84,44 @@ def main() raises:
     except:
         bad_mathlib = True
     check("fetch_mathlib exported from judgment", bad_mathlib)
+    # Round-trip a sealed Scalar + polynomial + custom definition snapshot through Library.
+    var scalar_budget = Budget(UInt64(1) << 40)
+    var profile = build_scalar(scalar_budget, ProfileLevel.EXACT_ARITHMETIC)
+    var poly = build_scalar_poly(profile, scalar_budget)
+    var ext = Session.open(poly.sealed_snapshot(), work=UInt64(1) << 30)
+    var scalar_ty = ext.import_type("scalar.Scalar")
+    var ite = ext.import_symbol("scalar.ite", [scalar_ty])
+    var lt = ext.import_symbol("scalar.lt")
+    var zero = ext.import_symbol("scalar.zero")
+    var neg = ext.import_symbol("scalar.neg")
+    var x = ext.bound_var("abs.x", scalar_ty)
+    _ = ext.define("scalar.abs", lambda_(x, ite(lt(x, zero), neg(x), x)))
+    var scalar_snap = ext.seal()
+    var scalar_lib_dir = String(directory, "/scalar_library")
+    var scalar_lib = Library.create(scalar_lib_dir, "none")
+    var scalar_change = scalar_lib.change()
+    scalar_change.add_snapshot(scalar_snap, "mojo_client_scalar_exact_poly", scalar_budget)
+    var scalar_ver = scalar_change.publish()
+    var scalar_reopened = Library.open(scalar_lib_dir)
+    check("scalar snapshot published", scalar_reopened.version() == scalar_ver)
+    check("scalar classical.funext indexed", Bool(scalar_reopened.find("classical.funext")))
+    check("scalar classical.choice indexed", Bool(scalar_reopened.find("classical.choice")))
+    check("scalar.abs indexed", Bool(scalar_reopened.find("scalar.abs")))
+    var scalar_loaded = Session.open(scalar_reopened.snapshot(scalar_budget, workers=4), work=UInt64(1) << 30)
+    _ = scalar_loaded.import_type("scalar.Scalar")
+    var loaded_plus = scalar_loaded.import_symbol("scalar.plus")
+    _ = scalar_loaded.import_symbol("scalar.times")
+    _ = scalar_loaded.import_symbol("scalar.poly.peval")
+    _ = scalar_loaded.import_symbol("scalar.zero")
+    var loaded_one = scalar_loaded.import_symbol("scalar.one")
+    var loaded_abs = scalar_loaded.import_symbol("scalar.abs")
+    _ = scalar_loaded.definition_equation(loaded_abs)
+    check("scalar ACU operators preserved", len(acu_operators(scalar_loaded, scalar_budget)) == 4)
+    _ = scalar_loaded.literal_kind_named("scalar.rationals")
+    _ = scalar_loaded.literal_kind_named("scalar.poly.polynomials")
+    var sx = scalar_loaded.symbol("user.x", scalar_loaded.import_type("scalar.Scalar"))
+    var sy = scalar_loaded.symbol("user.y", scalar_loaded.import_type("scalar.Scalar"))
+    var reorder = scalar_loaded.theorem("user.reorder_sum", loaded_plus(sx, loaded_plus(sy, loaded_one)) == loaded_plus(loaded_plus(loaded_one, sx), sy))
+    reorder.rfl()
+    check("scalar ACU reflexivity on loaded session", len(reorder.finish().admissions()) == 0)
     print("STORE CLIENT PASS")

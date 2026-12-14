@@ -418,7 +418,7 @@ struct _DagTables(Movable):
 
 
 def _fields(view: DagView, d: DeclId, kind: UInt8, mut tables: _DagTables, collecting: Bool,
-            mut out: List[UInt8], mut budget: Budget) raises BankError:
+            mut out: List[UInt8], mut budget: Budget, redirect: Dict[UInt32, UInt32] = Dict[UInt32, UInt32]()) raises BankError:
     """Walk the row's operands by `decl_layout`: collect the roots, or write ST1.4's fields."""
     var layout = decl_layout(kind).as_bytes()
     var at = 0
@@ -439,10 +439,10 @@ def _fields(view: DagView, d: DeclId, kind: UInt8, mut tables: _DagTables, colle
                 end += 1
             for _ in range(n):
                 for j in range(i + 1, end):
-                    at = _field(view, d, kind, layout[j], at, tables, collecting, out, bytes, budget)
+                    at = _field(view, d, kind, layout[j], at, tables, collecting, out, bytes, budget, redirect)
             i = end + 1
             continue
-        at = _field(view, d, kind, c, at, tables, collecting, out, bytes, budget)
+        at = _field(view, d, kind, c, at, tables, collecting, out, bytes, budget, redirect)
         i += 1
 
 
@@ -487,7 +487,8 @@ def _dag_declaration_names(view: DagView, d: DeclId, name: Optional[String] = No
 
 
 def _field(view: DagView, d: DeclId, kind: UInt8, letter: UInt8, at: Int, mut tables: _DagTables, collecting: Bool,
-           mut out: List[UInt8], mut bytes: List[UInt8], mut budget: Budget) raises BankError -> Int:
+           mut out: List[UInt8], mut bytes: List[UInt8], mut budget: Budget,
+           redirect: Dict[UInt32, UInt32] = Dict[UInt32, UInt32]()) raises BankError -> Int:
     """One field at operand `at`; returns the next operand."""
     budget.charge(1)
     if letter == _J:
@@ -511,17 +512,21 @@ def _field(view: DagView, d: DeclId, kind: UInt8, letter: UInt8, at: Int, mut ta
             else:
                 out.append(UInt8(v))
         elif letter == _D:
-            _u32(out, tables.reference(v))
+            var target = redirect.get(v, v) if len(redirect) > 0 else v
+            _u32(out, tables.reference(target))
     return at + 1
 
 
 def _dag_declaration_bytes(view: DagView, d: DeclId, ids: _DeclIds, mut keys: Scratch, mut budget: Budget,
-                           name: Optional[String] = None) raises StoreError -> List[UInt8]:
+                           name: Optional[String] = None,
+                           redirect: Dict[UInt32, UInt32] = Dict[UInt32, UInt32]()) raises StoreError -> List[UInt8]:
     """A `DECL` row as ST1.4's version-one declaration bytes; its identity is `identity` of them (Definition I-2).
 
     `name`, when given, replaces the row's own name, the first field of
     the forms that start with one: a library writes a `Proven` or `Axiom`
-    provider under its canonical name (theory/library.md).
+    provider under its canonical name (theory/library.md). `redirect`, when
+    nonempty, remaps cited declaration operands (e.g. a dropped Rule-L1
+    restatement to its earlier provider during snapshot transcription).
 
     Raises:
         StoreError: `MISSING_DEPENDENCY` for a cited declaration with no identity yet; `LIBRARY` for a `Proven`
@@ -539,9 +544,9 @@ def _dag_declaration_bytes(view: DagView, d: DeclId, ids: _DeclIds, mut keys: Sc
             if params >= 1 and params <= PERMUTED and not _in_key_form(view, d, params, keys, budget):
                 raise _refuse("a theorem with one to six type variables is declared as its statement's key")
         var arrow = view.head(HeadId(view.core().arrow)).decl
-        _fields(view, d, kind, tables, True, fields, budget)
+        _fields(view, d, kind, tables, True, fields, budget, redirect)
         tables.write_nodes(view, arrow, nodes, budget)
-        _fields(view, d, kind, tables, False, fields, budget)
+        _fields(view, d, kind, tables, False, fields, budget, redirect)
     except e:
         raise _bank(e)
     if name:

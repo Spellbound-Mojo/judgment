@@ -272,7 +272,11 @@ struct Fact(ImplicitlyCopyable, Writable):
         var row = self._state[].tables.fact_rows.get(_fact_key(self._decl, self._part))
         if not row:
             raise LibError(LibErrorKind.UNSUPPORTED, "a fact with no authored statement")
-        return Expr(self._state, self._generation, row.value())
+        # `_ensure_authored` authors a snapshot fact's row at the session's current epoch, and may
+        # intern a fresh post-snapshot node (e.g. an ACU-canonicalized statement) under the current
+        # base signature. Stamping `st.epoch` keeps the newly returned `Expr` live across prior
+        # truncations while invalidating it on any subsequent rollback or closed transaction (G6).
+        return Expr(self._state, self._state[].epoch, row.value())
 
     def step(self) raises LibError -> Step:
         """The checked step backing this fact: its captured judgment if retained, else its citation.

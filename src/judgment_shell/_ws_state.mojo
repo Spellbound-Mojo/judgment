@@ -8,8 +8,8 @@ from std.memory import ArcPointer
 from termbank import Budget
 from apn_mojo import Integer, Rational
 from termbank.dag import (
-    DagView, DECL_LITERAL_KIND, DeclId, LocalId, NONE, PoolId, ProofId, T_CONTEXT, T_DECL, T_LOCAL, T_NODE, T_PROOF, TABLES,
-    Translation, Workspace, WorkspaceMark,
+    DagView, DECL_LITERAL_KIND, DeclId, LocalId, NONE, PoolId, ProofId, T_CONTEXT, T_DECL, T_LOCAL, T_NODE, T_PROOF,
+    T_THEORY, TABLES, Translation, Workspace, WorkspaceMark,
 )
 from termbank.dag import RULE_ND_LIFT
 from judgment_core import (
@@ -891,10 +891,13 @@ def _truncate(mut st: _DagState, m: _Marks) raises LibError:
             kept_names[item.key] = item.value
     st.tables.names = kept_names^
     var kept_rows = Dict[Int, Int]()
-    # An entry also needs its row's node: a snapshot fact authored inside an operation that this truncation undoes
-    # keeps its declaration, but its rows' nodes are dropped; it is authored again when next used.
+    # An entry also needs its row's node and construction signature: a snapshot fact authored inside an operation that
+    # this truncation undoes keeps its declaration, but its authored node or signature was dropped; it is authored
+    # again when next used (G6).
+    var theories = Int(m.ws.counts[T_THEORY])
     for item in st.tables.fact_rows.items():
-        if (item.key & 0xFFFF_FFFF) < decls and Int(st.syntax[item.value].node) < nodes:
+        if ((item.key & 0xFFFF_FFFF) < decls and Int(st.syntax[item.value].node) < nodes
+                and Int(st.syntax[item.value].signature) < theories):
             kept_rows[item.key] = item.value
     st.tables.fact_rows = kept_rows^
     var kept_provenance = Dict[Int, _Provenance]()

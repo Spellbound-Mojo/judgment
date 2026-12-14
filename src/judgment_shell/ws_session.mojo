@@ -1225,26 +1225,29 @@ struct Session(Movable):
         if known and known.value() != d:
             raise LibError(LibErrorKind.SHAPE, "a fact with this name is already registered")
         _ensure_authored(self._state, d, 0)
-        # The authored statement's node is the stored one (`_author_term` checks it). An axiom's or a theorem's of the
-        # snapshot is the snapshot's own row, as the declaration is: the handle is issued at generation 0, below every
-        # transaction and truncation, so it stays valid whatever the session does. A definition's equation may be a
-        # node the session made (its defining row's conclusion), and a statement-only import is the session's own
-        # declaration: their handles have the session's generation.
+        # An axiom's or a theorem's declaration of the snapshot is the snapshot's own row: the fact handle is issued at
+        # generation 0 over its immutable stored statement (`decl_operand(d, 1)`), below every transaction and
+        # truncation, so it stays valid whatever the session does (even if `_ensure_authored` interned a fresh
+        # ACU-canonical node at `st.epoch`). A definition's equation may be a node the session made (its defining row's
+        # conclusion), and a statement-only import is the session's own declaration: their handles have the session's
+        # generation.
         var row = st.tables.fact_rows.get(_fact_key(d, 0))
         if not row:
             raise LibError(LibErrorKind.UNSUPPORTED, "importing the fact: no statement to author")
         var generation = st.epoch
+        var statement = st.syntax[row.value()].node
         try:
             var view = st.ws[][].view()
             if view.decl_kind(DeclId(d)) != DECL_DEFINITION and d < view.counts_at(st.snapshot_seq)[T_DECL]:
                 generation = 0
+                statement = view.decl_operand(DeclId(d), 1)
         except e:
             raise _kernel_error("importing the fact: ", e)
         # Registered under its name: `fact(name)` finds it, and the
         # session's registered facts list it in import order. Importing it again returns it.
         if not known:
             st.tables.names[name] = d
-        return Fact(self._state, generation, d, st.syntax[row.value()].node)
+        return Fact(self._state, generation, d, statement)
 
     def snapshot_fact(self, name: String) raises LibError -> Fact:
         """Look up a fact declared in this session's immutable base snapshot.

@@ -13,12 +13,13 @@ from std.memory import ArcPointer
 from std.testing import assert_equal, assert_true
 
 from termbank import Budget
-from termbank.dag import DagBank, DagWriter
+from termbank.dag import DagBank, DagWriter, T_NODE
 from judgment_core.checker import DagCheckView, check_dag_chunk, core_prefix, rows_verdict
 from judgment_core.checker.theory import check_theory
 from judgment_core.checker_base import Chunk
 from judgment_core.checker_scratch import Scratch, ScratchLimits
 from judgment_shell.errors import LibErrorKind
+from judgment_shell._dag_proof import dag_theorem
 from judgment_shell._ws_snapshots import Snapshot, _snapshot
 from judgment_shell._ws_state import _Marks, _rollback
 from judgment_shell._ws_handles import dag_arrow, dag_exists, dag_lambda, forall, implies
@@ -193,6 +194,109 @@ def test_registered_name_shadowed() raises:
     assert_true(d.snapshot_fact("f_fixes")._decl != earlier, "the name alone resolves to the later declaration")
 
 
+def _acu_library() raises -> Snapshot:
+    # A snapshot declaring an axiom over `add` BEFORE `add` becomes an ACU operator.
+    var bank = DagBank()
+    var w = ArcPointer(bank.writer())
+    checked_bank(bank, w)
+    var core_end = UInt64(bank.committed())
+    var d = Session.open(_snapshot(bank^, w, 0, core_end))
+    var t = d.declare_type("T")
+    var add = d.symbol("add", dag_arrow(t, dag_arrow(t, t)))
+    var zero = d.symbol("zero", t)
+    var x = d.bound_var("x", t)
+    var y = d.bound_var("y", t)
+    var z = d.bound_var("z", t)
+    var assoc = d.axiom("assoc", forall(x, forall(y, forall(z, add(add(x, y), z) == add(x, add(y, z))))))
+    var comm = d.axiom("comm", forall(x, forall(y, add(x, y) == add(y, x))))
+    var unit = d.axiom("unit", forall(x, add(zero, x) == x))
+    # Stored before `add` is ACU: nested spine with unit folds to a fresh node once authored post-ACU.
+    _ = d.axiom("pre_acu", forall(x, forall(y, add(add(x, zero), y) == add(y, x))))
+    _ = d.acu_operator(add, zero, assoc, comm, unit)
+    return d.seal()
+
+
+def test_post_acu_snapshot_statement_after_truncation() raises:
+    # 1. A failed lookup records a truncation (`epoch > 0`), and a new symbol advances `T_THEORY`.
+    #    Importing a pre-ACU snapshot fact afterward interns a fresh ACU-canonical node at `st.epoch`,
+    #    whose `statement()` must remain live at `st.epoch` (never falsely stamped with `generation = 0`).
+    var snap = _acu_library()
+    var d = Session.open(snap)
+    var missed = False
+    try:
+        _ = d.import_symbol("no_such_symbol")
+    except e:
+        missed = e.kind == LibErrorKind.NO_MATCH
+    assert_true(missed, "missing symbol lookup records a truncation")
+    _ = d.symbol("extra", d.import_type("T"))
+
+    var f = d.import_fact("pre_acu")
+    var stmt = f.statement()
+    assert_true(stmt.node() > 0, "freshly authored post-ACU statement is live")
+    var proof = dag_theorem(d, "alias_pre_acu", stmt)
+    proof.exact(f)
+    _ = proof.finish()
+
+    # Same via `snapshot_fact` on a fresh session after rollback.
+    var d2 = Session.open(snap)
+    var mark = d2.snapshot()
+    var f_pre = d2.snapshot_fact("pre_acu")
+    var e_before = f_pre.statement()
+    assert_true(e_before.node() > 0)
+    d2.checkout(mark)
+    # 2. Checkout dropped the authored post-ACU node: `e_before` MUST be stale (G6), while `f_pre` stays live.
+    var e_stale = False
+    try:
+        _ = e_before.node()
+    except e:
+        e_stale = e.kind == LibErrorKind.KERNEL
+    assert_true(e_stale, "rollback past an authored post-ACU statement invalidates its Expr (G6)")
+    var e_after = f_pre.statement()
+    var proof2 = dag_theorem(d2, "alias_after_checkout", e_after)
+    proof2.exact(f_pre)
+    _ = proof2.finish()
+
+    # 3. Importing a pre-ACU snapshot fact inside a discarded transaction:
+    #    its `Expr` handle goes stale on discard (G6), while the `Fact` itself keeps its immutable
+    #    snapshot `statement_node` and re-authors cleanly after discard.
+    var d3 = Session.open(snap)
+    var tx = d3.transaction()
+    _ = d3.symbol("tx_sym", d3.import_type("T"))
+    var inside_f = d3.import_fact("pre_acu")
+    var inside_e = inside_f.statement()
+    tx.discard()
+    var tx_e_stale = False
+    try:
+        _ = inside_e.node()
+    except e:
+        tx_e_stale = e.kind == LibErrorKind.KERNEL
+    assert_true(tx_e_stale, "statement() returned inside a discarded transaction is stale (G6)")
+    assert_true(inside_f.statement_node() < d3._state[].ws[][].view().counts_at(d3._state[].snapshot_seq)[T_NODE])
+    assert_equal(len(inside_f.type_params()), 0, "Fact.type_params stays live after transaction discard")
+    var after_tx_e = inside_f.statement()
+    var proof3 = dag_theorem(d3, "alias_after_tx_discard", after_tx_e)
+    proof3.exact(inside_f)
+    _ = proof3.finish()
+
+    # 4. Non-ACU snapshot fact whose node survived in the snapshot, first authored inside a rolled-back
+    #    transaction that advanced `T_THEORY`: `_truncate` must drop the stale-signature `fact_rows` entry
+    #    so a later `statement()` re-authors under the live signature and survives a subsequent epoch bump.
+    var lib = _library()
+    var d4 = Session.open(lib)
+    var tx4 = d4.transaction()
+    _ = d4.symbol("rolled_back_sym", d4.import_type("T"))
+    var non_acu_f = d4.import_fact("f_fixes")
+    _ = non_acu_f.statement()
+    tx4.discard()
+    var live_e = non_acu_f.statement()
+    # Bump epoch via a failed lookup so `Expr._check` also validates `T_THEORY` (`generation != epoch`).
+    try:
+        _ = d4.import_symbol("another_missing")
+    except _err:
+        pass
+    assert_true(live_e.node() > 0, "re-authored statement after signature rollback survives next epoch bump")
+
+
 def run() raises:
     """Run the test's checks."""
     test_import_and_cite()
@@ -200,6 +304,7 @@ def run() raises:
     test_rollback_drops_authoring()
     test_failure_and_forks()
     test_registered_name_shadowed()
+    test_post_acu_snapshot_statement_after_truncation()
     print("test_ws_session_import_fact: ok")
 
 
